@@ -1,5 +1,10 @@
+mod auth;
 mod config;
+mod db;
+mod error;
 mod routes;
+
+use std::sync::Arc;
 
 use axum::http::{HeaderValue, Method, header};
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -10,6 +15,7 @@ use tracing_subscriber::EnvFilter;
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
+    pub config: Arc<config::Config>,
 }
 
 #[tokio::main]
@@ -39,12 +45,13 @@ async fn main() -> anyhow::Result<()> {
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
         .allow_credentials(true);
 
-    let app = routes::router(AppState { db })
+    let addr = config.addr.clone();
+    let app = routes::router(AppState { db, config: Arc::new(config) })
         .layer(cors)
         .layer(TraceLayer::new_for_http());
 
-    let listener = tokio::net::TcpListener::bind(&config.addr).await?;
-    tracing::info!("sunucu çalışıyor: http://{}", config.addr);
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    tracing::info!("sunucu çalışıyor: http://{addr}");
     axum::serve(listener, app).await?;
     Ok(())
 }

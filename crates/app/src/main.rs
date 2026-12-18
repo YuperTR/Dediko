@@ -1,9 +1,31 @@
 mod api;
+mod components;
+mod pages;
+mod session;
 
 use dioxus::prelude::*;
-use shared::Layout;
+use shared::{Density, Theme};
+
+use pages::{Home, Login, Register, Settings};
+use session::{Session, use_session};
 
 const MAIN_CSS: Asset = asset!("/assets/main.css");
+
+#[derive(Routable, Clone, PartialEq, Debug)]
+#[rustfmt::skip]
+pub enum Route {
+    // Bu gruptaki sayfalar giriş gerektirir.
+    #[layout(RequireAuth)]
+        #[route("/")]
+        Home {},
+        #[route("/settings")]
+        Settings {},
+    #[end_layout]
+    #[route("/login")]
+    Login {},
+    #[route("/register")]
+    Register {},
+}
 
 fn main() {
     dioxus::launch(App);
@@ -11,39 +33,49 @@ fn main() {
 
 #[component]
 fn App() -> Element {
-    // Şimdilik düzen sadece bu ekranda seçiliyor; 2. günden sonra
-    // kullanıcı ayarlarından ve veritabanından gelecek.
-    let mut layout = use_signal(Layout::default);
-    let health = use_resource(api::health);
+    let session = use_context_provider(|| Signal::new(Session::Loading));
+    // Açılışta mevcut oturumu (çerez) sunucuya sor.
+    use_future(move || session::refresh(session));
+
+    // Tema, düzen, yoğunluk ve yazı boyutu tüm sayfaya kök elemandan uygulanır.
+    let (class, font) = match session.read().me() {
+        Some(me) => {
+            let s = &me.settings;
+            let theme = match s.theme { Theme::Light => "light", Theme::Dark => "dark" };
+            let density = match s.density { Density::Compact => "compact", Density::Cozy => "cozy" };
+            (format!("root theme-{theme} layout-{} density-{density}", s.layout.as_str()), s.font_scale * 100.0)
+        }
+        None => ("root theme-dark".to_string(), 100.0),
+    };
 
     rsx! {
         document::Stylesheet { href: MAIN_CSS }
-        main { class: "splash layout-{layout().as_str()}",
-            h1 { "Dediko" }
-            p { class: "tagline", "Herkes alıştığı arayüzde, herkes aynı sohbette." }
-
-            div { class: "layout-picker",
-                for l in Layout::ALL {
-                    button {
-                        class: if layout() == l { "active" },
-                        onclick: move |_| layout.set(l),
-                        "{l.label()}"
-                    }
-                }
-            }
-
-            div { class: "health",
-                match &*health.read() {
-                    None => rsx! { span { "Sunucu kontrol ediliyor..." } },
-                    Some(Ok(h)) => rsx! {
-                        span { class: "ok", "Sunucu: {h.status} · sürüm {h.version}" }
-                        span { class: if h.database { "ok" } else { "err" },
-                            if h.database { "Veritabanı: bağlı" } else { "Veritabanı: bağlı değil" }
-                        }
-                    },
-                    Some(Err(e)) => rsx! { span { class: "err", "Sunucuya ulaşılamadı: {e}" } },
-                }
-            }
+        div { class: "{class}", style: "font-size: {font}%;",
+            Router::<Route> {}
         }
+    }
+}
+
+/// Giriş yapılmamışsa giriş ekranına yönlendirir.
+#[component]
+fn RequireAuth() -> Element {
+    let session = use_session();
+    let nav = navigator();
+    use_effect(move || {
+        if matches!(*session.read(), Session::Anonymous) {
+            nav.replace(Route::Login {});
+        }
+    });
+
+    match &*session.read() {
+        Session::User(_) => rsx! { Outlet::<Route> {} },
+        Session::Error(msg) => rsx! {
+            main { class: "splash",
+                h1 { "Dediko" }
+                p { class: "err", "{msg}" }
+                button { onclick: move |_| { spawn(session::refresh(session)); }, "Tekrar dene" }
+            }
+        },
+        _ => rsx! { main { class: "splash", h1 { "Dediko" } p { class: "muted", "Yükleniyor..." } } },
     }
 }

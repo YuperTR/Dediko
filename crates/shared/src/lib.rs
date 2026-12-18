@@ -2,32 +2,56 @@
 //! Bu crate hem tarayıcıda (WASM) hem sunucuda derlenir, o yüzden
 //! sadece platformdan bağımsız bağımlılıklar kullanır.
 
+pub mod auth;
+pub mod user;
+
 use serde::{Deserialize, Serialize};
 
-/// Kullanıcının seçtiği arayüz düzeni.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Layout {
-    /// WhatsApp tarzı
-    Chat,
-    /// Discord tarzı
-    #[default]
-    Server,
-    /// Slack tarzı
-    Workspace,
+pub use auth::*;
+pub use user::*;
+
+/// Ayarlarda ve veritabanında metin olarak saklanan enum'lar için ortak yardımcı.
+macro_rules! text_enum {
+    ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident => $text:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name { $($(#[$vmeta])* $variant),+ }
+
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            pub fn as_str(self) -> &'static str {
+                match self { $($name::$variant => $text),+ }
+            }
+
+            pub fn parse(s: &str) -> Option<Self> {
+                match s { $($text => Some($name::$variant),)+ _ => None }
+            }
+        }
+    };
+}
+pub(crate) use text_enum;
+
+text_enum! {
+    /// Kullanıcının seçtiği arayüz düzeni.
+    Layout {
+        /// WhatsApp tarzı
+        Chat => "chat",
+        /// Discord tarzı
+        Server => "server",
+        /// Slack tarzı
+        Workspace => "workspace",
+    }
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout::Server
+    }
 }
 
 impl Layout {
-    pub const ALL: [Layout; 3] = [Layout::Chat, Layout::Server, Layout::Workspace];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Layout::Chat => "chat",
-            Layout::Server => "server",
-            Layout::Workspace => "workspace",
-        }
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             Layout::Chat => "Sohbet düzeni",
@@ -43,4 +67,19 @@ pub struct Health {
     pub status: String,
     pub database: bool,
     pub version: String,
+}
+
+/// Sunucunun hata yanıtı. Tüm hatalı isteklerde gövde bu biçimdedir.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApiError {
+    /// Makine için: "invalid_credentials", "username_taken" vb.
+    pub code: String,
+    /// Kullanıcıya gösterilecek Türkçe mesaj.
+    pub message: String,
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
 }

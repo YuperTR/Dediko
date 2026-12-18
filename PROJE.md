@@ -41,8 +41,8 @@ Proje **tamamen Rust** ile yazılır. Discord'un masaüstü uygulamasını Rust 
 | Arayüz | **Dioxus**: 1. dönemde web (WASM), 2. dönemde masaüstü ve mobil |
 | Sunucu | **Axum** + **Tokio** |
 | Gerçek zamanlı iletişim | WebSocket (Axum) |
-| Veritabanı | **PostgreSQL** (Docker) + **SQLx** (derleme zamanında kontrol edilen sorgular) |
-| Kimlik doğrulama | E-posta + şifre, **Argon2** ile hash, oturum token'ı (HttpOnly cookie) |
+| Veritabanı | **PostgreSQL** (Docker) + **SQLx** |
+| Kimlik doğrulama | E-posta + şifre, **Argon2** ile hash. Oturum token'ı web'de HttpOnly çerezde, 2. dönemde masaüstü ve mobilde `Authorization: Bearer` başlığında. Veritabanında token'ın sadece SHA-256 hash'i tutulur |
 | Dosya depolama | Yerel disk (`uploads/`). 2. dönemde S3 uyumlu depolamaya geçilebilir |
 | Ses ve görüntü | Tarayıcı WebRTC (eşler arası), sinyalleşme sunucunun WebSocket'i üzerinden |
 | Ortak tipler | `shared` crate'i: istemci ve sunucu aynı veri tiplerini kullanır |
@@ -293,7 +293,7 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 | Gün | İş |
 |---|---|
 | 1 ✅ | Workspace kurulumu, Docker + PostgreSQL, ilk migration'lar, Axum iskeleti, Dioxus web iskeleti |
-| 2 | Kayıt, giriş, oturum. Profil ve durum |
+| 2 ✅ | Kayıt, giriş, oturum. Profil ve durum |
 | 3 | Sunucu, kategori ve kanal CRUD. Davet bağlantıları |
 | 4 | WebSocket altyapısı, gerçek zamanlı mesajlaşma, mesaj geçmişi |
 | 5 | DM, arkadaşlık sistemi, kullanıcı arama |
