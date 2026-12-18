@@ -28,6 +28,10 @@ impl AppError {
         Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "Oturum açmanız gerekiyor.")
     }
 
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", message)
+    }
+
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", message)
     }
@@ -60,4 +64,12 @@ impl From<std::io::Error> for AppError {
     fn from(err: std::io::Error) -> Self {
         Self::internal(err)
     }
+}
+
+/// Metin uzunluğu (karakter sayısı) kontrolü.
+pub fn check_len(value: &str, max: usize, field: &str) -> AppResult<()> {
+    if value.chars().count() > max {
+        return Err(AppError::bad_request("too_long", format!("{field} en fazla {max} karakter olabilir.")));
+    }
+    Ok(())
 }

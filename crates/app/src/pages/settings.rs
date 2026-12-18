@@ -10,7 +10,7 @@ use shared::{
 use crate::{
     Route, api,
     api::ApiResult,
-    components::{Avatar, ErrorBox, presence_of},
+    components::{Avatar, ErrorBox, local_time, presence_of},
     session::{Session, use_session},
 };
 
@@ -335,7 +335,7 @@ fn AccountSettings() -> Element {
         section { class: "card",
             h3 { "Hesap" }
             p { "E-posta: " strong { "{me.email}" } }
-            p { class: "muted", "Hesap oluşturma: {me.created_at.format(\"%d.%m.%Y\")}" }
+            p { class: "muted", "Hesap oluşturma: {local_time(me.created_at, \"%d.%m.%Y\")}" }
             button { class: "danger", onclick: logout, "Çıkış yap" }
             ErrorBox { message: error() }
         }

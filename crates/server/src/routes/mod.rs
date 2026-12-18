@@ -1,11 +1,14 @@
 mod auth;
+mod channels;
 mod health;
+mod invites;
+mod servers;
 mod users;
 
 use axum::{
     Router,
     extract::DefaultBodyLimit,
-    routing::{get, post, put},
+    routing::{get, patch, post, put},
 };
 use shared::AVATAR_MAX_BYTES;
 use tower_http::services::ServeDir;
@@ -13,22 +16,36 @@ use tower_http::services::ServeDir;
 use crate::AppState;
 
 pub fn router(state: AppState) -> Router {
+    // Resim yüklenen uç noktalar için gövde sınırı (varsayılan 2 MB).
+    let image_limit = || DefaultBodyLimit::max(AVATAR_MAX_BYTES + 1024);
+
     let api = Router::new()
         .route("/health", get(health::health))
+        // Kimlik doğrulama
         .route("/auth/register", post(auth::register))
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
+        // Kullanıcılar
         .route("/users/me", get(users::me).patch(users::update_profile))
         .route("/users/me/status", put(users::update_status))
-        .route("/users/me/settings", axum::routing::patch(users::update_settings))
-        .route(
-            "/users/me/avatar",
-            put(users::upload_avatar)
-                .delete(users::delete_avatar)
-                // Varsayılan gövde sınırı 2 MB; avatar için biraz daha fazla.
-                .layer(DefaultBodyLimit::max(AVATAR_MAX_BYTES + 1024)),
-        )
-        .route("/users/{id}", get(users::get_user));
+        .route("/users/me/settings", patch(users::update_settings))
+        .route("/users/me/avatar", put(users::upload_avatar).delete(users::delete_avatar).layer(image_limit()))
+        .route("/users/{id}", get(users::get_user))
+        // Sunucular
+        .route("/servers", get(servers::list).post(servers::create))
+        .route("/servers/{id}", get(servers::get).patch(servers::update).delete(servers::delete))
+        .route("/servers/{id}/icon", put(servers::upload_icon).delete(servers::delete_icon).layer(image_limit()))
+        .route("/servers/{id}/members", get(servers::members))
+        .route("/servers/{id}/leave", post(servers::leave))
+        .route("/servers/{id}/categories", post(channels::create_category))
+        .route("/servers/{id}/channels", post(channels::create_channel))
+        .route("/servers/{id}/invites", get(invites::list).post(invites::create))
+        // Kategoriler ve kanallar
+        .route("/categories/{id}", patch(channels::update_category).delete(channels::delete_category))
+        .route("/channels/{id}", patch(channels::update_channel).delete(channels::delete_channel))
+        // Davetler
+        .route("/invites/{code}", get(invites::preview).delete(invites::delete))
+        .route("/invites/{code}/accept", post(invites::accept));
 
     Router::new()
         .nest("/api", api)

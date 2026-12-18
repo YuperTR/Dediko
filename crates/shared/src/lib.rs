@@ -3,11 +3,14 @@
 //! sadece platformdan bağımsız bağımlılıklar kullanır.
 
 pub mod auth;
+mod double_option;
+pub mod server;
 pub mod user;
 
 use serde::{Deserialize, Serialize};
 
 pub use auth::*;
+pub use server::*;
 pub use user::*;
 
 /// Ayarlarda ve veritabanında metin olarak saklanan enum'lar için ortak yardımcı.

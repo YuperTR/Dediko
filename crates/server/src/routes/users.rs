@@ -2,10 +2,10 @@ use axum::{
     Json,
     body::Bytes,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode, header},
+    http::HeaderMap,
 };
 use shared::{
-    ABOUT_MAX, AVATAR_MAX_BYTES, CUSTOM_STATUS_MAX, DISPLAY_NAME_MAX, Me, PublicUser,
+    ABOUT_MAX, CUSTOM_STATUS_MAX, DISPLAY_NAME_MAX, Me, PublicUser,
     UpdateProfile, UpdateSettings, UpdateStatus,
 };
 use uuid::Uuid;
@@ -14,7 +14,8 @@ use crate::{
     AppState,
     auth::AuthUser,
     db::users::UserRow,
-    error::{AppError, AppResult},
+    error::{AppError, AppResult, check_len},
+    uploads,
 };
 
 /// `GET /api/users/me`
@@ -140,29 +141,13 @@ pub async fn upload_avatar(
     headers: HeaderMap,
     body: Bytes,
 ) -> AppResult<Json<Me>> {
-    let content_type = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default();
-    let ext = image_extension(content_type, &body).ok_or_else(|| {
-        AppError::bad_request("invalid_image", "Sadece PNG, JPEG, WebP ya da GIF yüklenebilir.")
-    })?;
-    if body.len() > AVATAR_MAX_BYTES {
-        return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "Resim en fazla 5 MB olabilir."));
-    }
-
-    let dir = state.config.upload_dir.join("avatars");
-    tokio::fs::create_dir_all(&dir).await?;
-    let file_name = format!("{}.{ext}", Uuid::new_v4());
-    tokio::fs::write(dir.join(&file_name), &body).await?;
-
+    let url = uploads::save_image(&state, "avatars", &headers, &body).await?;
     let user: UserRow = sqlx::query_as("UPDATE users SET avatar_url = $2 WHERE id = $1 RETURNING *")
         .bind(auth.user.id)
-        .bind(format!("/uploads/avatars/{file_name}"))
+        .bind(url)
         .fetch_one(&state.db)
         .await?;
-
-    remove_old_avatar(&state, auth.user.avatar_url.as_deref()).await;
+    uploads::remove(&state, auth.user.avatar_url.as_deref()).await;
     Ok(Json(user.to_me()))
 }
 
@@ -172,37 +157,6 @@ pub async fn delete_avatar(State(state): State<AppState>, auth: AuthUser) -> App
         .bind(auth.user.id)
         .fetch_one(&state.db)
         .await?;
-    remove_old_avatar(&state, auth.user.avatar_url.as_deref()).await;
+    uploads::remove(&state, auth.user.avatar_url.as_deref()).await;
     Ok(Json(user.to_me()))
-}
-
-async fn remove_old_avatar(state: &AppState, old_url: Option<&str>) {
-    let Some(name) = old_url.and_then(|u| u.strip_prefix("/uploads/avatars/")) else {
-        return;
-    };
-    // Sadece kendi ürettiğimiz dosya adları (uuid.uzantı); yol enjeksiyonuna karşı.
-    if name.contains('/') || name.contains("..") {
-        return;
-    }
-    let _ = tokio::fs::remove_file(state.config.upload_dir.join("avatars").join(name)).await;
-}
-
-/// Hem `Content-Type`'ı hem de dosyanın ilk baytlarını kontrol eder;
-/// uzantısı resim olan ama içi başka bir şey olan dosyalar reddedilir.
-fn image_extension(content_type: &str, data: &[u8]) -> Option<&'static str> {
-    let (ext, ok) = match content_type {
-        "image/png" => ("png", data.starts_with(b"\x89PNG\r\n\x1a\n")),
-        "image/jpeg" => ("jpg", data.starts_with(&[0xFF, 0xD8, 0xFF])),
-        "image/gif" => ("gif", data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a")),
-        "image/webp" => ("webp", data.len() > 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP"),
-        _ => return None,
-    };
-    ok.then_some(ext)
-}
-
-fn check_len(value: &str, max: usize, field: &str) -> AppResult<()> {
-    if value.chars().count() > max {
-        return Err(AppError::bad_request("too_long", format!("{field} en fazla {max} karakter olabilir.")));
-    }
-    Ok(())
 }

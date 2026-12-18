@@ -3,9 +3,11 @@
 use reqwest::{Method, RequestBuilder};
 use serde::{Serialize, de::DeserializeOwned};
 use shared::{
-    ApiError, LoginRequest, Me, RegisterRequest, UpdateProfile, UpdateSettings,
-    UpdateStatus,
+    ApiError, Category, Channel, CreateCategory, CreateChannel, CreateInvite, CreateServer,
+    Invite, InvitePreview, LoginRequest, Me, Member, RegisterRequest, ServerDetail, ServerSummary,
+    UpdateCategory, UpdateChannel, UpdateProfile, UpdateServer, UpdateSettings, UpdateStatus,
 };
+use uuid::Uuid;
 
 /// Sunucunun adresi. Derleme sırasında `DEDIKO_API` ile değiştirilebilir.
 pub const API_BASE: &str = match option_env!("DEDIKO_API") {
@@ -14,6 +16,12 @@ pub const API_BASE: &str = match option_env!("DEDIKO_API") {
 };
 
 pub type ApiResult<T> = Result<T, ApiError>;
+
+/// Arayüzün adresi; davet bağlantıları bununla oluşturulur.
+pub const APP_BASE: &str = match option_env!("DEDIKO_APP") {
+    Some(url) => url,
+    None => "http://localhost:8080",
+};
 
 /// Sunucudaki bir dosyanın (ör. `/uploads/avatars/x.png`) tam adresi.
 pub fn asset_url(path: &str) -> String {
@@ -51,6 +59,10 @@ async fn send<T: DeserializeOwned>(builder: RequestBuilder) -> ApiResult<T> {
     send_raw(builder).await?.json().await.map_err(network_error)
 }
 
+async fn send_empty(builder: RequestBuilder) -> ApiResult<()> {
+    send_raw(builder).await.map(|_| ())
+}
+
 async fn send_json<B: Serialize, T: DeserializeOwned>(method: Method, path: &str, body: &B) -> ApiResult<T> {
     send(request(method, path).json(body)).await
 }
@@ -66,7 +78,7 @@ pub async fn login(req: &LoginRequest) -> ApiResult<Me> {
 }
 
 pub async fn logout() -> ApiResult<()> {
-    send_raw(request(Method::POST, "/auth/logout")).await.map(|_| ())
+    send_empty(request(Method::POST, "/auth/logout")).await
 }
 
 /// Oturum açıksa kullanıcıyı, değilse `None` döndürür.
@@ -105,3 +117,104 @@ pub async fn delete_avatar() -> ApiResult<Me> {
     send(request(Method::DELETE, "/users/me/avatar")).await
 }
 
+
+// ---- Sunucular ----
+
+pub async fn servers() -> ApiResult<Vec<ServerSummary>> {
+    send(request(Method::GET, "/servers")).await
+}
+
+pub async fn create_server(req: &CreateServer) -> ApiResult<ServerDetail> {
+    send_json(Method::POST, "/servers", req).await
+}
+
+pub async fn server(id: Uuid) -> ApiResult<ServerDetail> {
+    send(request(Method::GET, &format!("/servers/{id}"))).await
+}
+
+pub async fn update_server(id: Uuid, req: &UpdateServer) -> ApiResult<ServerDetail> {
+    send_json(Method::PATCH, &format!("/servers/{id}"), req).await
+}
+
+pub async fn delete_server(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/servers/{id}"))).await
+}
+
+pub async fn upload_server_icon(id: Uuid, bytes: Vec<u8>, content_type: String) -> ApiResult<ServerDetail> {
+    send(
+        request(Method::PUT, &format!("/servers/{id}/icon"))
+            .header("Content-Type", content_type)
+            .body(bytes),
+    )
+    .await
+}
+
+pub async fn delete_server_icon(id: Uuid) -> ApiResult<ServerDetail> {
+    send(request(Method::DELETE, &format!("/servers/{id}/icon"))).await
+}
+
+pub async fn members(server_id: Uuid) -> ApiResult<Vec<Member>> {
+    send(request(Method::GET, &format!("/servers/{server_id}/members"))).await
+}
+
+pub async fn leave_server(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::POST, &format!("/servers/{id}/leave"))).await
+}
+
+// ---- Kategoriler ve kanallar ----
+
+pub async fn create_category(server_id: Uuid, req: &CreateCategory) -> ApiResult<Category> {
+    send_json(Method::POST, &format!("/servers/{server_id}/categories"), req).await
+}
+
+pub async fn update_category(id: Uuid, req: &UpdateCategory) -> ApiResult<Category> {
+    send_json(Method::PATCH, &format!("/categories/{id}"), req).await
+}
+
+pub async fn delete_category(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/categories/{id}"))).await
+}
+
+pub async fn create_channel(server_id: Uuid, req: &CreateChannel) -> ApiResult<Channel> {
+    send_json(Method::POST, &format!("/servers/{server_id}/channels"), req).await
+}
+
+pub async fn update_channel(id: Uuid, req: &UpdateChannel) -> ApiResult<Channel> {
+    send_json(Method::PATCH, &format!("/channels/{id}"), req).await
+}
+
+pub async fn delete_channel(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/channels/{id}"))).await
+}
+
+// ---- Davetler ----
+
+pub fn invite_link(code: &str) -> String {
+    format!("{APP_BASE}/invite/{code}")
+}
+
+/// Kullanıcının yapıştırdığı bağlantıdan ya da koddan davet kodunu çıkarır.
+pub fn parse_invite(input: &str) -> Option<String> {
+    let code = input.trim().trim_end_matches('/').rsplit('/').next()?.trim();
+    (!code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric())).then(|| code.to_string())
+}
+
+pub async fn create_invite(server_id: Uuid, req: &CreateInvite) -> ApiResult<Invite> {
+    send_json(Method::POST, &format!("/servers/{server_id}/invites"), req).await
+}
+
+pub async fn invites(server_id: Uuid) -> ApiResult<Vec<Invite>> {
+    send(request(Method::GET, &format!("/servers/{server_id}/invites"))).await
+}
+
+pub async fn delete_invite(code: &str) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/invites/{code}"))).await
+}
+
+pub async fn invite_preview(code: &str) -> ApiResult<InvitePreview> {
+    send(request(Method::GET, &format!("/invites/{code}"))).await
+}
+
+pub async fn accept_invite(code: &str) -> ApiResult<ServerDetail> {
+    send(request(Method::POST, &format!("/invites/{code}/accept"))).await
+}

@@ -3,6 +3,7 @@ mod config;
 mod db;
 mod error;
 mod routes;
+mod uploads;
 
 use std::sync::Arc;
 

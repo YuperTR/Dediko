@@ -7,16 +7,18 @@ use shared::{LoginRequest, RegisterRequest, validate_email, validate_password, v
 use crate::{
     Route, api,
     components::ErrorBox,
-    session::{Session, use_session},
+    session::{Session, use_return_to, use_session},
 };
 
-/// Giriş yapılmışsa ana ekrana yönlendirir.
+/// Giriş yapılmışsa ana ekrana (ya da girişten önceki sayfaya) yönlendirir.
 fn redirect_if_logged_in() {
     let session = use_session();
+    let mut return_to = use_return_to();
     let nav = navigator();
     use_effect(move || {
         if matches!(*session.read(), Session::User(_)) {
-            nav.replace(Route::Home {});
+            let target = return_to.write().take().unwrap_or(Route::Home {});
+            nav.replace(target);
         }
     });
 }

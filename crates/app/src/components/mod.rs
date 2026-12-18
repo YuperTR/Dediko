@@ -46,3 +46,67 @@ pub fn ErrorBox(message: Option<String>) -> Element {
         }
     }
 }
+
+/// Sunucu ikonu; yoksa adın baş harfleri ("Rust Kulübü" → "RK").
+#[component]
+pub fn ServerIcon(name: String, url: Option<String>, #[props(default = 48)] size: u32) -> Element {
+    let initials: String = name
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(3)
+        .collect::<String>()
+        .to_uppercase();
+    rsx! {
+        div { class: "server-icon", style: "width: {size}px; height: {size}px;", title: "{name}",
+            if let Some(url) = url {
+                img { src: asset_url(&url), alt: "{name}" }
+            } else {
+                span { style: "font-size: {size * 3 / 10}px;", "{initials}" }
+            }
+        }
+    }
+}
+
+/// Ekranın ortasında açılan pencere. Dışına tıklamak ya da Esc kapatır.
+#[component]
+pub fn Modal(title: String, on_close: EventHandler<()>, children: Element) -> Element {
+    rsx! {
+        div { class: "modal-backdrop",
+            onclick: move |_| on_close.call(()),
+            onkeydown: move |e| if e.key() == Key::Escape { on_close.call(()) },
+            div { class: "modal", role: "dialog", aria_label: "{title}",
+                // İçeriğe tıklamak pencereyi kapatmasın.
+                onclick: move |e| e.stop_propagation(),
+                header {
+                    h2 { "{title}" }
+                    button { class: "icon-button", aria_label: "Kapat", onclick: move |_| on_close.call(()), "✕" }
+                }
+                {children}
+            }
+        }
+    }
+}
+
+/// Seçilen resmi okuyup türünü ve boyutunu kontrol eder.
+pub async fn read_image(file: dioxus::html::FileData) -> Result<(Vec<u8>, String), String> {
+    let content_type = file.content_type().unwrap_or_default();
+    if !shared::AVATAR_TYPES.contains(&content_type.as_str()) {
+        return Err("Sadece PNG, JPEG, WebP ya da GIF yüklenebilir.".into());
+    }
+    if file.size() > shared::AVATAR_MAX_BYTES as u64 {
+        return Err("Resim en fazla 5 MB olabilir.".into());
+    }
+    let bytes = file.read_bytes().await.map_err(|e| format!("Dosya okunamadı: {e}"))?;
+    Ok((bytes.to_vec(), content_type))
+}
+
+/// Metni panoya kopyalar.
+pub fn copy_to_clipboard(text: &str) {
+    let text = serde_json::to_string(text).unwrap_or_default();
+    document::eval(&format!("navigator.clipboard.writeText({text})"));
+}
+
+/// Sunucudan UTC gelen zamanı kullanıcının yerel saatiyle biçimlendirir.
+pub fn local_time(t: chrono::DateTime<chrono::Utc>, fmt: &str) -> String {
+    t.with_timezone(&chrono::Local).format(fmt).to_string()
+}
