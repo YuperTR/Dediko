@@ -1,14 +1,17 @@
 mod api;
 mod components;
 mod pages;
+mod realtime;
 mod session;
+mod store;
 
 use dioxus::prelude::*;
 use shared::{Density, Theme};
 use uuid::Uuid;
 
 use pages::{Home, InvitePage, Login, Register, ServerPage, ServerSettingsPage, Settings, Shell};
-use session::{ReturnTo, Servers, Session, use_return_to, use_session};
+use session::{ReturnTo, Session, use_return_to, use_session};
+use store::{Store, use_store};
 
 const MAIN_CSS: Asset = asset!("/assets/main.css");
 
@@ -53,7 +56,7 @@ fn main() {
 fn App() -> Element {
     let session = use_context_provider(|| Signal::new(Session::Loading));
     use_context_provider(|| ReturnTo(Signal::new(None)));
-    use_context_provider(|| Servers(Signal::new(Vec::new())));
+    use_context_provider(|| Store::new(session));
     // Açılışta mevcut oturumu (çerez) sunucuya sor.
     use_future(move || session::refresh(session));
 
@@ -86,25 +89,36 @@ fn App() -> Element {
 fn RequireAuth() -> Element {
     let session = use_session();
     let mut return_to = use_return_to();
-    let servers = session::use_servers();
+    let store = use_store();
     let nav = navigator();
     let route = use_route::<Route>();
 
-    use_effect(move || {
-        if matches!(*session.read(), Session::Anonymous) {
-            return_to.set(Some(route.clone()));
+    // Bu sayfada daha önce giriş yapılmış mıydı? Kullanıcı kendisi çıkış yaptıysa
+    // tekrar girişte ana sayfaya gidilir; giriş yapmadan korumalı bir sayfa
+    // (ör. davet bağlantısı) açıldıysa girişten sonra o sayfaya dönülür.
+    let mut was_logged_in = use_signal(|| false);
+    use_effect(move || match *session.read() {
+        Session::User(_) => was_logged_in.set(true),
+        Session::Anonymous => {
+            if !*was_logged_in.peek() {
+                return_to.set(Some(route.clone()));
+            }
             nav.replace(Route::Login {});
         }
+        _ => {}
     });
     // Giriş yapılınca sunucu listesini yükle.
     use_effect(move || {
         if matches!(*session.read(), Session::User(_)) {
-            spawn(session::reload_servers(servers));
+            spawn(store.reload_servers());
         }
     });
 
     match &*session.read() {
-        Session::User(_) => rsx! { Outlet::<Route> {} },
+        Session::User(_) => rsx! {
+            Realtime {}
+            Outlet::<Route> {}
+        },
         Session::Error(msg) => rsx! {
             main { class: "splash",
                 h1 { "Dediko" }
@@ -114,4 +128,12 @@ fn RequireAuth() -> Element {
         },
         _ => rsx! { main { class: "splash", h1 { "Dediko" } p { class: "muted", "Yükleniyor..." } } },
     }
+}
+
+/// Giriş yapılmışken WebSocket bağlantısını açık tutar. Çıkışta bu bileşen
+/// kaldırılır, görev iptal edilir ve bağlantı kapanır.
+#[component]
+fn Realtime() -> Element {
+    realtime::use_realtime(use_store());
+    rsx! {}
 }

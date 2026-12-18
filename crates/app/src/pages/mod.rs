@@ -1,4 +1,5 @@
 mod auth;
+mod chat;
 mod home;
 mod invite;
 mod server;

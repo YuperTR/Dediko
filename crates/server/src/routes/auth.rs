@@ -84,6 +84,9 @@ pub async fn logout(
     jar: CookieJar,
 ) -> AppResult<(CookieJar, StatusCode)> {
     session::delete(&state.db, auth.session_id).await?;
+    // Bu oturumla açılmış WebSocket bağlantıları da kapansın (başka sekmeler dahil).
+    // Bağlantılar kapanınca, son bağlantıysa çevrimdışı durumu kendiliğinden yayınlanır.
+    state.hub.close_session(auth.user.id, auth.session_id);
     Ok((jar.remove(session::removal_cookie()), StatusCode::NO_CONTENT))
 }
 

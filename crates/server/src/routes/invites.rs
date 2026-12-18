@@ -6,13 +6,13 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{Duration, Utc};
-use shared::{CreateInvite, Invite, InvitePreview, ServerDetail};
+use shared::{CreateInvite, Invite, InvitePreview, ServerDetail, ServerEvent};
 use uuid::Uuid;
 
 use crate::{
     AppState,
     auth::AuthUser,
-    db::servers::{InviteRow, ServerRow},
+    db::servers::{self, InviteRow, ServerRow},
     error::{AppError, AppResult},
 };
 
@@ -159,6 +159,12 @@ pub async fn accept(State(state): State<AppState>, auth: AuthUser, Path(code): P
     let server = ServerRow::for_member(&state.db, invite.server_id, auth.user.id).await?;
     if joined {
         tracing::info!(server = %server.name, user = %auth.user.username, "sunucuya katıldı");
+        state.hub.send_to_user(auth.user.id, &ServerEvent::ServerAdded(server.summary()));
+        let member = servers::member(&state.db, &state.hub, &server, auth.user.id).await?;
+        state
+            .hub
+            .send_to_server(&state.db, server.id, &ServerEvent::MemberJoined { server_id: server.id, member })
+            .await;
     }
     Ok(Json(server.detail(&state.db).await?))
 }

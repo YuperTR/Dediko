@@ -1,0 +1,396 @@
+//! Uygulamanın merkezi verisi. Sunucudan bir kez yüklenir, sonra
+//! WebSocket olaylarıyla (realtime.rs) güncel tutulur. Tüm düzenler
+//! (6-8. günler) aynı store'u okur; sadece görünüm değişir.
+
+use std::collections::{HashMap, HashSet};
+
+use dioxus::prelude::*;
+use shared::{
+    MESSAGE_PAGE, Member, Message, MessageQuery, ServerDetail, ServerEvent, ServerSummary,
+};
+use uuid::Uuid;
+
+use crate::{api, session::Session};
+
+pub use shared::ServerEvent as Event;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Connection {
+    /// İlk bağlantı kuruluyor.
+    Connecting,
+    Online,
+    /// Bağlantı koptu, yeniden deneniyor.
+    Reconnecting,
+}
+
+/// Gönderilmiş ama henüz sunucudan onay gelmemiş mesaj.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingMessage {
+    pub nonce: Uuid,
+    pub content: String,
+    pub failed: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChannelMessages {
+    /// Eskiden yeniye sıralı.
+    pub items: Vec<Message>,
+    /// Daha eski mesaj var mı?
+    pub has_more: bool,
+    pub loading_older: bool,
+}
+
+impl ChannelMessages {
+    /// Mesajı (tekrar etmeden, sırasını koruyarak) ekler.
+    fn insert(&mut self, message: Message) {
+        if self.items.iter().any(|m| m.id == message.id) {
+            return;
+        }
+        let pos = self.items.partition_point(|m| m.id < message.id);
+        self.items.insert(pos, message);
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Store {
+    pub session: Signal<Session>,
+    pub servers: Signal<Vec<ServerSummary>>,
+    pub servers_loaded: Signal<bool>,
+    pub details: Signal<HashMap<Uuid, ServerDetail>>,
+    pub members: Signal<HashMap<Uuid, Vec<Member>>>,
+    pub messages: Signal<HashMap<Uuid, ChannelMessages>>,
+    /// Kanal id → gönderilmeyi bekleyen mesajlar. Önbellekten ayrı tutulur:
+    /// bağlantı yeniden kurulunca önbellek boşaltılsa da kaybolmasınlar.
+    pub pending: Signal<HashMap<Uuid, Vec<PendingMessage>>>,
+    /// Yüklenemeyen sunucular: sunucu id → hata mesajı.
+    pub errors: Signal<HashMap<Uuid, String>>,
+    pub connection: Signal<Connection>,
+    /// Şu an yüklenen şeyler (aynı isteği iki kez atmamak için).
+    inflight: Signal<HashSet<Uuid>>,
+}
+
+impl Store {
+    pub fn new(session: Signal<Session>) -> Self {
+        Self {
+            session,
+            servers: Signal::new(Vec::new()),
+            servers_loaded: Signal::new(false),
+            details: Signal::new(HashMap::new()),
+            members: Signal::new(HashMap::new()),
+            messages: Signal::new(HashMap::new()),
+            pending: Signal::new(HashMap::new()),
+            errors: Signal::new(HashMap::new()),
+            connection: Signal::new(Connection::Connecting),
+            inflight: Signal::new(HashSet::new()),
+        }
+    }
+
+    /// Çıkışta her şeyi unut.
+    pub fn clear(mut self) {
+        self.servers.set(Vec::new());
+        self.pending.set(HashMap::new());
+        self.servers_loaded.set(false);
+        self.invalidate();
+    }
+
+    /// Önbelleği boşaltır; açık ekranlar verilerini yeniden yükler.
+    /// Bağlantı koptuğu sürede kaçırılan olaylar böylece telafi edilir.
+    fn invalidate(mut self) {
+        self.details.set(HashMap::new());
+        self.members.set(HashMap::new());
+        self.messages.set(HashMap::new());
+        self.errors.set(HashMap::new());
+        self.inflight.set(HashSet::new());
+    }
+
+    fn start(mut self, key: Uuid) -> bool {
+        self.inflight.write().insert(key)
+    }
+
+    fn finish(mut self, key: Uuid) {
+        self.inflight.write().remove(&key);
+    }
+
+    pub async fn reload_servers(mut self) {
+        if let Ok(list) = api::servers().await {
+            self.servers.set(list);
+            self.servers_loaded.set(true);
+        }
+    }
+
+    /// Sunucu yapısı ve üyeleri önbellekte yoksa yükler.
+    pub fn ensure_server(mut self, id: Uuid) {
+        if self.details.peek().contains_key(&id) || self.errors.peek().contains_key(&id) || !self.start(id) {
+            return;
+        }
+        spawn(async move {
+            match futures_join(api::server(id), api::members(id)).await {
+                (Ok(detail), Ok(members)) => {
+                    self.details.write().insert(id, detail);
+                    self.members.write().insert(id, members);
+                }
+                (Err(e), _) | (_, Err(e)) => {
+                    self.errors.write().insert(id, e.message);
+                }
+            }
+            self.finish(id);
+        });
+    }
+
+    /// Kanalın son mesajları önbellekte yoksa yükler.
+    pub fn ensure_messages(mut self, channel_id: Uuid) {
+        if self.messages.peek().contains_key(&channel_id) || !self.start(channel_id) {
+            return;
+        }
+        spawn(async move {
+            if let Ok(items) = api::messages(channel_id, &MessageQuery::default()).await {
+                let has_more = items.len() as i64 == MESSAGE_PAGE;
+                let mut entry = ChannelMessages { has_more, ..Default::default() };
+                for m in items {
+                    entry.insert(m);
+                }
+                // Yüklenirken WebSocket'ten gelmiş olanları kaybetme.
+                if let Some(existing) = self.messages.peek().get(&channel_id) {
+                    for m in existing.items.clone() {
+                        entry.insert(m);
+                    }
+                }
+                self.messages.write().insert(channel_id, entry);
+            }
+            self.finish(channel_id);
+        });
+    }
+
+    /// Daha eski bir sayfa yükler.
+    pub fn load_older(mut self, channel_id: Uuid) {
+        let before = {
+            let map = self.messages.peek();
+            let Some(entry) = map.get(&channel_id) else { return };
+            if !entry.has_more || entry.loading_older {
+                return;
+            }
+            entry.items.first().map(|m| m.id)
+        };
+        if let Some(e) = self.messages.write().get_mut(&channel_id) {
+            e.loading_older = true;
+        }
+        spawn(async move {
+            let result = api::messages(channel_id, &MessageQuery { before, limit: None }).await;
+            if let Some(e) = self.messages.write().get_mut(&channel_id) {
+                e.loading_older = false;
+                if let Ok(items) = result {
+                    e.has_more = items.len() as i64 == MESSAGE_PAGE;
+                    for m in items {
+                        e.insert(m);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Mesaj gönderir. Onay gelene kadar "gönderiliyor" olarak görünür.
+    pub fn send_message(mut self, channel_id: Uuid, content: String) {
+        let nonce = Uuid::from_u128(js_random_u128());
+        self.pending
+            .write()
+            .entry(channel_id)
+            .or_default()
+            .push(PendingMessage { nonce, content: content.clone(), failed: false });
+        self.deliver(channel_id, nonce, content);
+    }
+
+    /// Başarısız olan mesajı tekrar dener (aynı nonce ile, çift kayıt olmaz).
+    pub fn retry_message(mut self, channel_id: Uuid, nonce: Uuid) {
+        let content = {
+            let mut map = self.pending.write();
+            let Some(p) = map.get_mut(&channel_id).and_then(|list| list.iter_mut().find(|p| p.nonce == nonce)) else {
+                return;
+            };
+            p.failed = false;
+            p.content.clone()
+        };
+        self.deliver(channel_id, nonce, content);
+    }
+
+    pub fn discard_message(mut self, channel_id: Uuid, nonce: Uuid) {
+        if let Some(list) = self.pending.write().get_mut(&channel_id) {
+            list.retain(|p| p.nonce != nonce);
+        }
+    }
+
+    fn deliver(mut self, channel_id: Uuid, nonce: Uuid, content: String) {
+        spawn(async move {
+            let result = api::send_message(channel_id, &shared::SendMessage { content, nonce: Some(nonce) }).await;
+            let mut pending = self.pending.write();
+            let list = pending.entry(channel_id).or_default();
+            match result {
+                Ok(message) => {
+                    list.retain(|p| p.nonce != nonce);
+                    // Kanal yüklenmemişse eklemeye gerek yok; açılınca zaten gelir.
+                    if let Some(e) = self.messages.write().get_mut(&channel_id) {
+                        e.insert(message);
+                    }
+                }
+                Err(_) => {
+                    if let Some(p) = list.iter_mut().find(|p| p.nonce == nonce) {
+                        p.failed = true;
+                    }
+                }
+            }
+        });
+    }
+
+    /// Bir WebSocket olayını yerel veriye uygular.
+    /// Hem WebSocket olayları hem de kendi isteklerimizin sonuçları buradan geçer
+    /// (bağlantı kopukken de kendi yaptığımız değişiklik ekrana yansısın diye).
+    /// Bu yüzden her olay iki kez gelse de sorun çıkarmayacak şekilde uygulanır.
+    pub fn apply(mut self, event: ServerEvent) {
+        let mut session = self.session;
+        match event {
+            ServerEvent::Ready { me } => {
+                session.set(Session::User(me));
+                self.invalidate();
+                spawn(self.reload_servers());
+                self.connection.set(Connection::Online);
+            }
+            ServerEvent::MeUpdated(me) => session.set(Session::User(me)),
+
+            ServerEvent::MessageCreated(message) => {
+                // Sadece yüklenmiş kanallara ekle; yüklenmemişler açılınca zaten gelir.
+                if let Some(e) = self.messages.write().get_mut(&message.channel_id) {
+                    e.insert(message);
+                }
+            }
+
+            ServerEvent::PresenceUpdated { user_id, presence, custom_status } => {
+                for list in self.members.write().values_mut() {
+                    for m in list.iter_mut().filter(|m| m.user.id == user_id) {
+                        m.user.presence = presence;
+                        m.user.custom_status = custom_status.clone();
+                    }
+                }
+            }
+            ServerEvent::UserUpdated(user) => {
+                for list in self.members.write().values_mut() {
+                    for m in list.iter_mut().filter(|m| m.user.id == user.id) {
+                        m.user = user.clone();
+                    }
+                }
+                // Eski mesajlardaki yazar adı ve avatarı da güncellensin.
+                for e in self.messages.write().values_mut() {
+                    for m in e.items.iter_mut().filter(|m| m.author.id == user.id) {
+                        m.author.display_name = user.display_name.clone();
+                        m.author.avatar_url = user.avatar_url.clone();
+                    }
+                }
+            }
+
+            ServerEvent::ServerAdded(s) => {
+                let mut list = self.servers.write();
+                if !list.iter().any(|x| x.id == s.id) {
+                    list.push(s);
+                }
+            }
+            ServerEvent::ServerUpdated(s) => {
+                if let Some(x) = self.servers.write().iter_mut().find(|x| x.id == s.id) {
+                    *x = s.clone();
+                }
+                if let Some(d) = self.details.write().get_mut(&s.id) {
+                    d.name = s.name;
+                    d.icon_url = s.icon_url;
+                }
+            }
+            ServerEvent::ServerRemoved { server_id } => {
+                self.servers.write().retain(|s| s.id != server_id);
+                self.details.write().remove(&server_id);
+                self.members.write().remove(&server_id);
+            }
+
+            ServerEvent::CategoryCreated(c) => self.with_detail(c.server_id, |d| {
+                if !d.categories.iter().any(|x| x.id == c.id) {
+                    d.categories.push(c);
+                    d.categories.sort_by_key(|c| c.position);
+                }
+            }),
+            ServerEvent::CategoryUpdated(c) => self.with_detail(c.server_id, |d| {
+                if let Some(x) = d.categories.iter_mut().find(|x| x.id == c.id) {
+                    *x = c;
+                }
+                d.categories.sort_by_key(|c| c.position);
+            }),
+            ServerEvent::CategoryDeleted { server_id, category_id } => self.with_detail(server_id, |d| {
+                d.categories.retain(|c| c.id != category_id);
+                for ch in d.channels.iter_mut().filter(|ch| ch.category_id == Some(category_id)) {
+                    ch.category_id = None;
+                }
+            }),
+
+            ServerEvent::ChannelCreated(c) => self.with_detail(c.server_id, |d| {
+                if !d.channels.iter().any(|x| x.id == c.id) {
+                    d.channels.push(c);
+                    d.channels.sort_by_key(|c| c.position);
+                }
+            }),
+            ServerEvent::ChannelUpdated(c) => self.with_detail(c.server_id, |d| {
+                if let Some(x) = d.channels.iter_mut().find(|x| x.id == c.id) {
+                    *x = c;
+                }
+                d.channels.sort_by_key(|c| c.position);
+            }),
+            ServerEvent::ChannelDeleted { server_id, channel_id } => {
+                self.with_detail(server_id, |d| d.channels.retain(|c| c.id != channel_id));
+                self.messages.write().remove(&channel_id);
+            }
+
+            ServerEvent::MemberJoined { server_id, member } => {
+                let count = self.members.write().get_mut(&server_id).map(|list| {
+                    if !list.iter().any(|m| m.user.id == member.user.id) {
+                        list.push(member);
+                        list.sort_by_key(|m| m.name().to_lowercase());
+                    }
+                    list.len() as i64
+                });
+                if let Some(count) = count {
+                    self.with_detail(server_id, |d| d.member_count = count);
+                }
+            }
+            ServerEvent::MemberLeft { server_id, user_id } => {
+                let count = self.members.write().get_mut(&server_id).map(|list| {
+                    list.retain(|m| m.user.id != user_id);
+                    list.len() as i64
+                });
+                if let Some(count) = count {
+                    self.with_detail(server_id, |d| d.member_count = count);
+                }
+            }
+        }
+    }
+
+    fn with_detail(mut self, server_id: Uuid, f: impl FnOnce(&mut ServerDetail)) {
+        if let Some(d) = self.details.write().get_mut(&server_id) {
+            f(d);
+        }
+    }
+}
+
+pub fn use_store() -> Store {
+    use_context()
+}
+
+/// İki isteği aynı anda başlatıp ikisini de bekler.
+async fn futures_join<A, B>(a: impl std::future::Future<Output = A>, b: impl std::future::Future<Output = B>) -> (A, B) {
+    futures::join!(a, b)
+}
+
+/// Mesaj nonce'u için benzersiz 128 bit. Gizli olması gerekmiyor, sadece
+/// çakışmaması yeterli: zaman + rastgele.
+fn js_random_u128() -> u128 {
+    #[cfg(target_arch = "wasm32")]
+    let (time, r1, r2) = (js_sys::Date::now(), js_sys::Math::random(), js_sys::Math::random());
+    #[cfg(not(target_arch = "wasm32"))]
+    let (time, r1, r2) = {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        (t.as_millis() as f64, t.subsec_nanos() as f64 / 1e9, 0.5)
+    };
+    ((time as u128) << 80) ^ (((r1 * u64::MAX as f64) as u128) << 16) ^ ((r2 * u16::MAX as f64) as u128)
+}

@@ -7,7 +7,8 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use shared::{
-    CreateServer, Member, SERVER_NAME_MAX, SERVER_NAME_MIN, ServerDetail, ServerSummary, UpdateServer,
+    CreateServer, Member, SERVER_NAME_MAX, SERVER_NAME_MIN, ServerDetail, ServerEvent, ServerSummary,
+    UpdateServer,
 };
 use uuid::Uuid;
 
@@ -16,6 +17,7 @@ use crate::{
     auth::AuthUser,
     db::servers::{self, ServerRow},
     error::{AppError, AppResult},
+    hub::server_member_ids,
     uploads,
 };
 
@@ -76,6 +78,7 @@ pub async fn create(
     tx.commit().await?;
 
     tracing::info!(server = %server.name, owner = %auth.user.username, "sunucu oluşturuldu");
+    state.hub.send_to_user(auth.user.id, &ServerEvent::ServerAdded(server.summary()));
     Ok((StatusCode::CREATED, Json(server.detail(&state.db).await?)))
 }
 
@@ -103,14 +106,18 @@ pub async fn update(
     .bind(req.is_public)
     .fetch_one(&state.db)
     .await?;
+    state.hub.send_to_server(&state.db, id, &ServerEvent::ServerUpdated(server.summary())).await;
     Ok(Json(server.detail(&state.db).await?))
 }
 
 /// `DELETE /api/servers/{id}`: sunucuyu ve içindeki her şeyi siler.
 pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     let server = ServerRow::for_owner(&state.db, id, auth.user.id).await?;
+    // Silinince üyeler de silinir; önce kime haber verileceğini al.
+    let members = server_member_ids(&state.db, id).await?;
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&state.db).await?;
     uploads::remove(&state, server.icon_url.as_deref()).await;
+    state.hub.send_to(&members, &ServerEvent::ServerRemoved { server_id: id });
     tracing::info!(server = %server.name, "sunucu silindi");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -131,6 +138,7 @@ pub async fn upload_icon(
         .fetch_one(&state.db)
         .await?;
     uploads::remove(&state, old.icon_url.as_deref()).await;
+    state.hub.send_to_server(&state.db, id, &ServerEvent::ServerUpdated(server.summary())).await;
     Ok(Json(server.detail(&state.db).await?))
 }
 
@@ -142,13 +150,14 @@ pub async fn delete_icon(State(state): State<AppState>, auth: AuthUser, Path(id)
         .fetch_one(&state.db)
         .await?;
     uploads::remove(&state, old.icon_url.as_deref()).await;
+    state.hub.send_to_server(&state.db, id, &ServerEvent::ServerUpdated(server.summary())).await;
     Ok(Json(server.detail(&state.db).await?))
 }
 
 /// `GET /api/servers/{id}/members`
 pub async fn members(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<Vec<Member>>> {
     let server = ServerRow::for_member(&state.db, id, auth.user.id).await?;
-    Ok(Json(servers::members(&state.db, &server).await?))
+    Ok(Json(servers::members(&state.db, &state.hub, &server).await?))
 }
 
 /// `POST /api/servers/{id}/leave`
@@ -165,5 +174,10 @@ pub async fn leave(State(state): State<AppState>, auth: AuthUser, Path(id): Path
         .bind(auth.user.id)
         .execute(&state.db)
         .await?;
+    state.hub.send_to_user(auth.user.id, &ServerEvent::ServerRemoved { server_id: id });
+    state
+        .hub
+        .send_to_server(&state.db, id, &ServerEvent::MemberLeft { server_id: id, user_id: auth.user.id })
+        .await;
     Ok(StatusCode::NO_CONTENT)
 }

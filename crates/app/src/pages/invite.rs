@@ -5,12 +5,12 @@ use dioxus::prelude::*;
 use crate::{
     Route, api,
     components::{ErrorBox, ServerIcon},
-    session::{reload_servers, use_servers},
+    store::{Event, use_store},
 };
 
 #[component]
 pub fn InvitePage(code: String) -> Element {
-    let servers = use_servers();
+    let store = use_store();
     let nav = navigator();
     let preview = use_resource(use_reactive!(|code| async move { api::invite_preview(&code).await }));
     let mut error = use_signal(|| None::<String>);
@@ -43,7 +43,7 @@ pub fn InvitePage(code: String) -> Element {
                             spawn(async move {
                                 match api::accept_invite(&code).await {
                                     Ok(server) => {
-                                        reload_servers(servers).await;
+                                        store.apply(Event::ServerAdded(server.summary()));
                                         nav.replace(Route::ServerPage { id: server.id });
                                     }
                                     Err(e) => error.set(Some(e.message)),

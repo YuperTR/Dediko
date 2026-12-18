@@ -7,7 +7,7 @@ use axum::{
 };
 use shared::{
     CATEGORY_NAME_MAX, CHANNEL_NAME_MAX, CHANNEL_TOPIC_MAX, Category, Channel, ChannelKind,
-    CreateCategory, CreateChannel, UpdateCategory, UpdateChannel, normalize_channel_name,
+    CreateCategory, CreateChannel, ServerEvent, UpdateCategory, UpdateChannel, normalize_channel_name,
 };
 use uuid::Uuid;
 
@@ -101,7 +101,9 @@ pub async fn create_category(
             .bind(position)
             .fetch_one(&state.db)
             .await?;
-    Ok((StatusCode::CREATED, Json(row.into_api())))
+    let category = row.into_api();
+    state.hub.send_to_server(&state.db, server_id, &ServerEvent::CategoryCreated(category.clone())).await;
+    Ok((StatusCode::CREATED, Json(category)))
 }
 
 /// `PATCH /api/categories/{id}`
@@ -122,13 +124,18 @@ pub async fn update_category(
     .bind(req.position)
     .fetch_one(&state.db)
     .await?;
-    Ok(Json(row.into_api()))
+    let category = row.into_api();
+    state.hub.send_to_server(&state.db, category.server_id, &ServerEvent::CategoryUpdated(category.clone())).await;
+    Ok(Json(category))
 }
 
 /// `DELETE /api/categories/{id}`: içindeki kanallar silinmez, kategorisiz kalır.
 pub async fn delete_category(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
-    category_for_owner(&state, id, auth.user.id).await?;
+    let category = category_for_owner(&state, id, auth.user.id).await?;
     sqlx::query("DELETE FROM categories WHERE id = $1").bind(id).execute(&state.db).await?;
+    // İstemci, bu kategorideki kanalları kendisi kategorisiz yapar (veritabanındaki ON DELETE SET NULL gibi).
+    let event = ServerEvent::CategoryDeleted { server_id: category.server_id, category_id: id };
+    state.hub.send_to_server(&state.db, category.server_id, &event).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -161,7 +168,9 @@ pub async fn create_channel(
     .bind(position)
     .fetch_one(&state.db)
     .await?;
-    Ok((StatusCode::CREATED, Json(row.into_api())))
+    let channel = row.into_api();
+    state.hub.send_to_server(&state.db, server_id, &ServerEvent::ChannelCreated(channel.clone())).await;
+    Ok((StatusCode::CREATED, Json(channel)))
 }
 
 /// `PATCH /api/channels/{id}`
@@ -198,12 +207,16 @@ pub async fn update_channel(
     .bind(req.position)
     .fetch_one(&state.db)
     .await?;
-    Ok(Json(row.into_api()))
+    let channel = row.into_api();
+    state.hub.send_to_server(&state.db, channel.server_id, &ServerEvent::ChannelUpdated(channel.clone())).await;
+    Ok(Json(channel))
 }
 
 /// `DELETE /api/channels/{id}`
 pub async fn delete_channel(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
-    channel_for_owner(&state, id, auth.user.id).await?;
+    let channel = channel_for_owner(&state, id, auth.user.id).await?;
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(id).execute(&state.db).await?;
+    let event = ServerEvent::ChannelDeleted { server_id: channel.server_id, channel_id: id };
+    state.hub.send_to_server(&state.db, channel.server_id, &event).await;
     Ok(StatusCode::NO_CONTENT)
 }

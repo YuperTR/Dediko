@@ -3,6 +3,8 @@ use shared::{Density, Layout, Me, Presence, PublicUser, Settings, Status, Theme}
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::hub::Hub;
+
 /// `users` tablosundaki bir satır.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct UserRow {
@@ -73,15 +75,22 @@ impl UserRow {
         }
     }
 
-    /// Başkalarının gördüğü profil. E-posta ve ayarlar dahil değildir.
-    pub fn to_public(&self) -> PublicUser {
-        // TODO(4. gün): gerçek çevrimiçi bilgisi WebSocket bağlantılarından gelecek.
-        let presence = match self.status() {
+    /// Başkalarının gördüğü durum: hiç bağlantısı yoksa ya da görünmezse çevrimdışı.
+    pub fn presence(&self, hub: &Hub) -> Presence {
+        if !hub.is_online(self.id) {
+            return Presence::Offline;
+        }
+        match self.status() {
             Status::Online => Presence::Online,
             Status::Idle => Presence::Idle,
             Status::Dnd => Presence::Dnd,
             Status::Invisible => Presence::Offline,
-        };
+        }
+    }
+
+    /// Başkalarının gördüğü profil. E-posta ve ayarlar dahil değildir.
+    pub fn to_public(&self, hub: &Hub) -> PublicUser {
+        let presence = self.presence(hub);
         PublicUser {
             id: self.id,
             username: self.username.clone(),

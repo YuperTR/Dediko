@@ -5,7 +5,7 @@ use axum::{
     http::HeaderMap,
 };
 use shared::{
-    ABOUT_MAX, CUSTOM_STATUS_MAX, DISPLAY_NAME_MAX, Me, PublicUser,
+    ABOUT_MAX, CUSTOM_STATUS_MAX, ServerEvent, DISPLAY_NAME_MAX, Me, PublicUser,
     UpdateProfile, UpdateSettings, UpdateStatus,
 };
 use uuid::Uuid;
@@ -15,8 +15,21 @@ use crate::{
     auth::AuthUser,
     db::users::UserRow,
     error::{AppError, AppResult, check_len},
+    routes::ws::broadcast_presence,
     uploads,
 };
+
+/// Kullanıcı değiştiğinde: kendi diğer sekmelerine `MeUpdated`, profil
+/// değiştiyse onu görebilen herkese `UserUpdated`.
+async fn notify(state: &AppState, user: &UserRow, profile_changed: bool) {
+    state.hub.send_to_user(user.id, &ServerEvent::MeUpdated(user.to_me()));
+    if profile_changed {
+        state
+            .hub
+            .send_to_related(&state.db, user.id, &ServerEvent::UserUpdated(user.to_public(&state.hub)))
+            .await;
+    }
+}
 
 /// `GET /api/users/me`
 pub async fn me(auth: AuthUser) -> Json<Me> {
@@ -32,7 +45,7 @@ pub async fn get_user(
     let user = UserRow::find(&state.db, id)
         .await?
         .ok_or_else(|| AppError::not_found("Kullanıcı bulunamadı."))?;
-    Ok(Json(user.to_public()))
+    Ok(Json(user.to_public(&state.hub)))
 }
 
 /// `PATCH /api/users/me`: görünen ad ve hakkında yazısı.
@@ -66,6 +79,7 @@ pub async fn update_profile(
     .bind(about)
     .fetch_one(&state.db)
     .await?;
+    notify(&state, &user, true).await;
     Ok(Json(user.to_me()))
 }
 
@@ -90,6 +104,8 @@ pub async fn update_status(
             .bind(custom)
             .fetch_one(&state.db)
             .await?;
+    notify(&state, &user, false).await;
+    broadcast_presence(&state, &user).await;
     Ok(Json(user.to_me()))
 }
 
@@ -131,6 +147,7 @@ pub async fn update_settings(
     .bind(req.send_read_receipts)
     .fetch_one(&state.db)
     .await?;
+    notify(&state, &user, false).await;
     Ok(Json(user.to_me()))
 }
 
@@ -148,6 +165,7 @@ pub async fn upload_avatar(
         .fetch_one(&state.db)
         .await?;
     uploads::remove(&state, auth.user.avatar_url.as_deref()).await;
+    notify(&state, &user, true).await;
     Ok(Json(user.to_me()))
 }
 
@@ -158,5 +176,6 @@ pub async fn delete_avatar(State(state): State<AppState>, auth: AuthUser) -> App
         .fetch_one(&state.db)
         .await?;
     uploads::remove(&state, auth.user.avatar_url.as_deref()).await;
+    notify(&state, &user, true).await;
     Ok(Json(user.to_me()))
 }

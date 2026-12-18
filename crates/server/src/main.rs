@@ -2,6 +2,7 @@ mod auth;
 mod config;
 mod db;
 mod error;
+mod hub;
 mod routes;
 mod uploads;
 
@@ -17,6 +18,7 @@ use tracing_subscriber::EnvFilter;
 pub struct AppState {
     pub db: PgPool,
     pub config: Arc<config::Config>,
+    pub hub: Arc<hub::Hub>,
 }
 
 #[tokio::main]
@@ -47,7 +49,7 @@ async fn main() -> anyhow::Result<()> {
         .allow_credentials(true);
 
     let addr = config.addr.clone();
-    let app = routes::router(AppState { db, config: Arc::new(config) })
+    let app = routes::router(AppState { db, config: Arc::new(config), hub: Arc::default() })
         .layer(cors)
         .layer(TraceLayer::new_for_http());
 

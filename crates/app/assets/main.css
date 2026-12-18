@@ -303,3 +303,56 @@ code { font-family: ui-monospace, monospace; background: var(--surface-2); paddi
 .member-name { font-size: .93em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .owner-badge { margin-left: .3rem; font-size: .8em; }
 @media (max-width: 900px) { .member-list { display: none; } }
+
+/* ---------- Mesajlaşma ---------- */
+.channel-content, .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.message-scroller {
+  flex: 1; min-height: 0; overflow-y: auto;
+  /* Kaydırmayı en altta tutar (yeni mesajlar aşağıda kalır). */
+  display: flex; flex-direction: column-reverse;
+}
+.message-list { display: flex; flex-direction: column; padding: 1rem 0 .5rem; }
+.channel-intro { padding: 1rem 1rem 1.25rem; }
+.channel-intro h2 { font-size: 1.6rem; }
+.history-start { text-align: center; padding: .75rem; font-size: .9em; }
+
+.message { display: flex; gap: .9rem; padding: .15rem 1rem; }
+.message:not(.grouped) { margin-top: .9rem; }
+.density-compact .message:not(.grouped) { margin-top: .4rem; }
+.message:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.message-gutter { width: 40px; flex-shrink: 0; display: flex; justify-content: center; }
+.message.grouped .message-gutter { align-items: center; }
+.hover-time { font-size: .7em; visibility: hidden; }
+.message.grouped:hover .hover-time { visibility: visible; }
+.message-body { min-width: 0; flex: 1; }
+.message-header { display: flex; align-items: baseline; gap: .5rem; }
+.message-author { font-weight: 600; }
+.message-header time { font-size: .75em; }
+.message-content { white-space: pre-wrap; overflow-wrap: anywhere; }
+.message.pending .message-content { opacity: .55; }
+.message.failed .message-content { color: var(--err); opacity: 1; }
+.message-failed { font-size: .85em; color: var(--err); display: flex; gap: .5rem; align-items: center; }
+.link-button { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+
+.day-separator {
+  display: flex; align-items: center; gap: .75rem; margin: 1.2rem 1rem .2rem;
+  color: var(--muted); font-size: .75em; font-weight: 600;
+}
+.day-separator::before, .day-separator::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+.composer { padding: 0 1rem 1.1rem; }
+.composer textarea {
+  resize: none; background: var(--surface-2); border-radius: 10px;
+  padding: .8em 1em; max-height: 40vh; line-height: 1.4;
+}
+.composer-disabled {
+  margin: 0 1rem 1.1rem; padding: .8em 1em; border-radius: 10px;
+  background: var(--surface-2); font-size: .9em;
+}
+
+.connection-banner {
+  background: var(--warn); color: #1b1d22; text-align: center;
+  font-size: .85em; font-weight: 600; padding: .3rem;
+}
+.shell-content { display: flex; flex-direction: column; }
+.shell-content > .server-pane, .shell-content > .page { flex: 1; min-height: 0; }

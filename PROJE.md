@@ -295,7 +295,7 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 | 1 ✅ | Workspace kurulumu, Docker + PostgreSQL, ilk migration'lar, Axum iskeleti, Dioxus web iskeleti |
 | 2 ✅ | Kayıt, giriş, oturum. Profil ve durum |
 | 3 ✅ | Sunucu, kategori ve kanal CRUD. Davet bağlantıları |
-| 4 | WebSocket altyapısı, gerçek zamanlı mesajlaşma, mesaj geçmişi |
+| 4 ✅ | WebSocket altyapısı, gerçek zamanlı mesajlaşma, mesaj geçmişi |
 | 5 | DM, arkadaşlık sistemi, kullanıcı arama |
 | 6 | **Sunucu düzeni** (Discord tarzı): tüm P0 ekranları |
 | 7 | **Sohbet düzeni** (WhatsApp tarzı): tüm P0 ekranları |

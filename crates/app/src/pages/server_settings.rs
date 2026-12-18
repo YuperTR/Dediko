@@ -7,21 +7,33 @@ use uuid::Uuid;
 use crate::{
     Route, api,
     components::{ErrorBox, ServerIcon, copy_to_clipboard, local_time, read_image},
-    session::{reload_servers, use_servers, use_session},
+    session::use_session,
+    store::{Event, use_store},
 };
 
 #[component]
 pub fn ServerSettingsPage(id: Uuid) -> Element {
     let session = use_session();
+    let store = use_store();
+    let nav = navigator();
     let my_id = session.read().me().map(|m| m.id);
-    let mut detail = use_resource(use_reactive!(|id| async move { api::server(id).await }));
+    use_effect(use_reactive!(|id| {
+        if !store.details.read().contains_key(&id) {
+            store.ensure_server(id);
+        }
+    }));
+    // Sunucu silindiyse ya da ayrıldıysak ana sayfaya dön.
+    use_effect(use_reactive!(|id| {
+        if *store.servers_loaded.read() && !store.servers.read().iter().any(|s| s.id == id) {
+            nav.replace(Route::Home {});
+        }
+    }));
 
-    let server = match &*detail.read() {
-        None => return rsx! { main { class: "page muted", "Yükleniyor..." } },
-        Some(Err(e)) => return rsx! {
-            main { class: "page", p { class: "err", "{e.message}" } Link { to: Route::Home {}, "Ana sayfa" } }
-        },
-        Some(Ok(d)) => d.clone(),
+    if let Some(err) = store.errors.read().get(&id) {
+        return rsx! { main { class: "page", p { class: "err", "{err}" } Link { to: Route::Home {}, "Ana sayfa" } } };
+    }
+    let Some(server) = store.details.read().get(&id).cloned() else {
+        return rsx! { main { class: "page muted", "Yükleniyor..." } };
     };
     let is_owner = my_id == Some(server.owner_id);
 
@@ -32,7 +44,7 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
                 h1 { "{server.name} · Sunucu ayarları" }
             }
             if is_owner {
-                GeneralSettings { server: server.clone(), on_saved: move |_| detail.restart() }
+                GeneralSettings { server: server.clone() }
                 InviteList { server_id: id }
                 DeleteServer { server: server.clone() }
             } else {
@@ -46,8 +58,13 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
 }
 
 #[component]
-fn GeneralSettings(server: ServerDetail, on_saved: EventHandler<()>) -> Element {
-    let servers = use_servers();
+fn GeneralSettings(server: ServerDetail) -> Element {
+    let mut store = use_store();
+    // Sunucudan dönen güncel hali store'a yaz.
+    let mut saved_detail = move |d: ServerDetail| {
+        store.apply(Event::ServerUpdated(d.summary()));
+        store.details.write().insert(d.id, d);
+    };
     let mut name = use_signal(|| server.name.clone());
     let mut error = use_signal(|| None::<String>);
     let mut saved = use_signal(|| false);
@@ -57,11 +74,10 @@ fn GeneralSettings(server: ServerDetail, on_saved: EventHandler<()>) -> Element 
         evt.prevent_default();
         spawn(async move {
             match api::update_server(id, &UpdateServer { name: Some(name()), is_public: None }).await {
-                Ok(_) => {
+                Ok(d) => {
                     saved.set(true);
                     error.set(None);
-                    reload_servers(servers).await;
-                    on_saved.call(());
+                    saved_detail(d);
                 }
                 Err(e) => error.set(Some(e.message)),
             }
@@ -76,10 +92,9 @@ fn GeneralSettings(server: ServerDetail, on_saved: EventHandler<()>) -> Element 
                 Err(e) => Err(e),
             };
             match result {
-                Ok(_) => {
+                Ok(d) => {
                     error.set(None);
-                    reload_servers(servers).await;
-                    on_saved.call(());
+                    saved_detail(d);
                 }
                 Err(e) => error.set(Some(e)),
             }
@@ -87,9 +102,8 @@ fn GeneralSettings(server: ServerDetail, on_saved: EventHandler<()>) -> Element 
     };
     let remove_icon = move |_| {
         spawn(async move {
-            if api::delete_server_icon(id).await.is_ok() {
-                reload_servers(servers).await;
-                on_saved.call(());
+            if let Ok(d) = api::delete_server_icon(id).await {
+                saved_detail(d);
             }
         });
     };
@@ -167,7 +181,7 @@ fn InviteList(server_id: Uuid) -> Element {
 
 #[component]
 fn DeleteServer(server: ServerDetail) -> Element {
-    let servers = use_servers();
+    let store = use_store();
     let nav = navigator();
     let mut confirm = use_signal(String::new);
     let mut error = use_signal(|| None::<String>);
@@ -188,7 +202,7 @@ fn DeleteServer(server: ServerDetail) -> Element {
                         spawn(async move {
                             match api::delete_server(id).await {
                                 Ok(()) => {
-                                    reload_servers(servers).await;
+                                    store.apply(Event::ServerRemoved { server_id: id });
                                     nav.replace(Route::Home {});
                                 }
                                 Err(e) => error.set(Some(e.message)),
@@ -204,7 +218,7 @@ fn DeleteServer(server: ServerDetail) -> Element {
 
 #[component]
 fn LeaveServer(server: ServerDetail) -> Element {
-    let servers = use_servers();
+    let store = use_store();
     let nav = navigator();
     let mut confirm = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -222,7 +236,7 @@ fn LeaveServer(server: ServerDetail) -> Element {
                         spawn(async move {
                             match api::leave_server(id).await {
                                 Ok(()) => {
-                                    reload_servers(servers).await;
+                                    store.apply(Event::ServerRemoved { server_id: id });
                                     nav.replace(Route::Home {});
                                 }
                                 Err(e) => error.set(Some(e.message)),

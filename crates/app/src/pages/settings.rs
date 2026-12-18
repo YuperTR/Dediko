@@ -319,13 +319,17 @@ fn PrivacySettings() -> Element {
 #[component]
 fn AccountSettings() -> Element {
     let mut session = use_session();
+    let store = crate::store::use_store();
     let me = session.read().me().cloned().expect("oturum açık");
     let mut error = use_signal(|| None::<String>);
 
     let logout = move |_| {
         spawn(async move {
             match api::logout().await {
-                Ok(()) => session.set(Session::Anonymous),
+                Ok(()) => {
+                    store.clear();
+                    session.set(Session::Anonymous)
+                }
                 Err(e) => error.set(Some(e.message)),
             }
         });

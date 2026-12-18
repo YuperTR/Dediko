@@ -4,7 +4,8 @@ use reqwest::{Method, RequestBuilder};
 use serde::{Serialize, de::DeserializeOwned};
 use shared::{
     ApiError, Category, Channel, CreateCategory, CreateChannel, CreateInvite, CreateServer,
-    Invite, InvitePreview, LoginRequest, Me, Member, RegisterRequest, ServerDetail, ServerSummary,
+    Invite, InvitePreview, LoginRequest, Me, Member, Message, MessageQuery, RegisterRequest,
+    SendMessage, ServerDetail, ServerSummary,
     UpdateCategory, UpdateChannel, UpdateProfile, UpdateServer, UpdateSettings, UpdateStatus,
 };
 use uuid::Uuid;
@@ -217,4 +218,14 @@ pub async fn invite_preview(code: &str) -> ApiResult<InvitePreview> {
 
 pub async fn accept_invite(code: &str) -> ApiResult<ServerDetail> {
     send(request(Method::POST, &format!("/invites/{code}/accept"))).await
+}
+
+// ---- Mesajlar ----
+
+pub async fn messages(channel_id: Uuid, q: &MessageQuery) -> ApiResult<Vec<Message>> {
+    send(request(Method::GET, &format!("/channels/{channel_id}/messages")).query(q)).await
+}
+
+pub async fn send_message(channel_id: Uuid, req: &SendMessage) -> ApiResult<Message> {
+    send_json(Method::POST, &format!("/channels/{channel_id}/messages"), req).await
 }

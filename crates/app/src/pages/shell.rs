@@ -7,13 +7,15 @@ use shared::CreateServer;
 use crate::{
     Route, api,
     components::{Avatar, ErrorBox, Modal, ServerIcon, presence_of},
-    session::{reload_servers, use_servers, use_session},
+    session::{use_servers, use_session},
+    store::{Connection, Event, use_store},
 };
 
 #[component]
 pub fn Shell() -> Element {
     let session = use_session();
     let servers = use_servers();
+    let store = use_store();
     let route = use_route::<Route>();
     let mut show_create = use_signal(|| false);
     let mut show_join = use_signal(|| false);
@@ -47,7 +49,12 @@ pub fn Shell() -> Element {
                         presence: presence_of(me.status) }
                 }
             }
-            div { class: "shell-content", Outlet::<Route> {} }
+            div { class: "shell-content",
+                if *store.connection.read() == Connection::Reconnecting {
+                    div { class: "connection-banner", role: "status", "Bağlantı koptu, yeniden bağlanılıyor..." }
+                }
+                Outlet::<Route> {}
+            }
         }
         if show_create() {
             CreateServerModal { on_close: move |_| show_create.set(false) }
@@ -61,7 +68,7 @@ pub fn Shell() -> Element {
 #[component]
 pub fn CreateServerModal(on_close: EventHandler<()>) -> Element {
     let session = use_session();
-    let servers = use_servers();
+    let store = use_store();
     let nav = navigator();
     let default_name = session.read().me().map(|m| format!("{} sunucusu", m.name())).unwrap_or_default();
     let mut name = use_signal(|| default_name);
@@ -72,7 +79,7 @@ pub fn CreateServerModal(on_close: EventHandler<()>) -> Element {
         spawn(async move {
             match api::create_server(&CreateServer { name: name() }).await {
                 Ok(server) => {
-                    reload_servers(servers).await;
+                    store.apply(Event::ServerAdded(server.summary()));
                     on_close.call(());
                     nav.push(Route::ServerPage { id: server.id });
                 }

@@ -2,8 +2,10 @@ mod auth;
 mod channels;
 mod health;
 mod invites;
+mod messages;
 mod servers;
 mod users;
+pub mod ws;
 
 use axum::{
     Router,
@@ -43,9 +45,12 @@ pub fn router(state: AppState) -> Router {
         // Kategoriler ve kanallar
         .route("/categories/{id}", patch(channels::update_category).delete(channels::delete_category))
         .route("/channels/{id}", patch(channels::update_channel).delete(channels::delete_channel))
+        .route("/channels/{id}/messages", get(messages::list).post(messages::send))
         // Davetler
         .route("/invites/{code}", get(invites::preview).delete(invites::delete))
-        .route("/invites/{code}/accept", post(invites::accept));
+        .route("/invites/{code}/accept", post(invites::accept))
+        // Gerçek zamanlı olaylar
+        .route("/ws", get(ws::ws));
 
     Router::new()
         .nest("/api", api)

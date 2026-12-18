@@ -4,7 +4,10 @@ use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::users::UserRow;
-use crate::error::{AppError, AppResult};
+use crate::{
+    error::{AppError, AppResult},
+    hub::Hub,
+};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ServerRow {
@@ -165,7 +168,7 @@ struct MemberRow {
     joined_at: DateTime<Utc>,
 }
 
-pub async fn members(db: &PgPool, server: &ServerRow) -> AppResult<Vec<Member>> {
+pub async fn members(db: &PgPool, hub: &Hub, server: &ServerRow) -> AppResult<Vec<Member>> {
     let rows: Vec<MemberRow> = sqlx::query_as(
         "SELECT u.*, m.nickname, m.joined_at FROM server_members m
          JOIN users u ON u.id = m.user_id
@@ -179,7 +182,7 @@ pub async fn members(db: &PgPool, server: &ServerRow) -> AppResult<Vec<Member>> 
         .into_iter()
         .map(|r| Member {
             is_owner: r.user.id == server.owner_id,
-            user: r.user.to_public(),
+            user: r.user.to_public(hub),
             nickname: r.nickname,
             joined_at: r.joined_at,
         })
@@ -200,4 +203,23 @@ pub async fn next_position<'e>(db: impl PgExecutor<'e>, table: Ordered, server_i
         Ordered::Channels => "SELECT COALESCE(MAX(position) + 1, 0) FROM channels WHERE server_id = $1",
     };
     sqlx::query_scalar(sql).bind(server_id).fetch_one(db).await
+}
+
+/// Tek bir üye (katılma olayında gönderilmek için).
+pub async fn member(db: &PgPool, hub: &Hub, server: &ServerRow, user_id: Uuid) -> AppResult<Member> {
+    let r: MemberRow = sqlx::query_as(
+        "SELECT u.*, m.nickname, m.joined_at FROM server_members m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.server_id = $1 AND m.user_id = $2",
+    )
+    .bind(server.id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await?;
+    Ok(Member {
+        is_owner: r.user.id == server.owner_id,
+        user: r.user.to_public(hub),
+        nickname: r.nickname,
+        joined_at: r.joined_at,
+    })
 }

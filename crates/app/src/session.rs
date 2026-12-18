@@ -1,7 +1,7 @@
 //! Oturum durumu: uygulama açılınca sunucuya sorulur, tüm ekranlar paylaşır.
 
 use dioxus::prelude::*;
-use shared::{Me, ServerSummary};
+use shared::Me;
 
 use crate::Route;
 
@@ -48,18 +48,7 @@ pub fn use_return_to() -> Signal<Option<Route>> {
     use_context::<ReturnTo>().0
 }
 
-/// Kullanıcının üye olduğu sunucular. Sunucu oluşturma, katılma, ayrılma
-/// ve silmeden sonra `reload_servers` çağrılır.
-// TODO(4. gün): WebSocket olaylarıyla kendiliğinden güncellenecek.
-#[derive(Clone, Copy)]
-pub struct Servers(pub Signal<Vec<ServerSummary>>);
-
-pub fn use_servers() -> Signal<Vec<ServerSummary>> {
-    use_context::<Servers>().0
-}
-
-pub async fn reload_servers(mut servers: Signal<Vec<ServerSummary>>) {
-    if let Ok(list) = crate::api::servers().await {
-        servers.set(list);
-    }
+/// Kullanıcının üye olduğu sunucular (store'dan).
+pub fn use_servers() -> Signal<Vec<shared::ServerSummary>> {
+    crate::store::use_store().servers
 }

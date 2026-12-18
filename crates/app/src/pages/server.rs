@@ -7,12 +7,15 @@ use shared::{
     Category, Channel, ChannelKind, CreateCategory, CreateChannel, CreateInvite, Member,
     ServerDetail, UpdateCategory, UpdateChannel,
 };
+
 use uuid::Uuid;
 
 use crate::{
     Route, api,
     components::{Avatar, ErrorBox, Modal, copy_to_clipboard},
+    pages::chat::ChannelChat,
     session::use_session,
+    store::{Event, use_store},
 };
 
 #[component]
@@ -41,83 +44,94 @@ pub fn channel_icon(kind: ChannelKind) -> &'static str {
 #[component]
 pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
     let session = use_session();
+    let store = use_store();
     let my_id = session.read().me().map(|m| m.id);
-    let mut detail = use_resource(use_reactive!(|id| async move { api::server(id).await }));
-    let members = use_resource(use_reactive!(|id| async move { api::members(id).await }));
     let mut dialog = use_signal(|| None::<Dialog>);
     let nav = navigator();
 
-    // Kanal seçilmemişse ilk metin kanalına geç.
-    use_effect(use_reactive!(|channel| {
-        if channel.is_none() {
-            if let Some(Ok(d)) = &*detail.read() {
+    // Önbellekte yoksa yükle (ilk açılış, bağlantı yeniden kurulunca, sunucu değişince).
+    use_effect(use_reactive!(|id| {
+        if !store.details.read().contains_key(&id) {
+            store.ensure_server(id);
+        }
+    }));
+    // Sunucu silindiyse ya da ayrıldıysak ana sayfaya dön.
+    use_effect(use_reactive!(|id| {
+        if *store.servers_loaded.read() && !store.servers.read().iter().any(|s| s.id == id) {
+            nav.replace(Route::Home {});
+        }
+    }));
+    // Kanal seçilmemişse ya da seçili kanal silindiyse ilk metin kanalına geç.
+    use_effect(use_reactive!(|id, channel| {
+        if let Some(d) = store.details.read().get(&id) {
+            let valid = channel.is_some_and(|c| d.channels.iter().any(|x| x.id == c));
+            if !valid {
                 if let Some(first) = d.channels.iter().find(|c| c.kind != ChannelKind::Voice) {
-                    nav.replace(Route::ChannelPage { id: d.id, channel: first.id });
+                    nav.replace(Route::ChannelPage { id, channel: first.id });
                 }
             }
         }
     }));
 
-    let server = match &*detail.read() {
-        None => return rsx! { div { class: "pane-message muted", "Yükleniyor..." } },
-        Some(Err(e)) => return rsx! {
+    if let Some(err) = store.errors.read().get(&id) {
+        return rsx! {
             div { class: "pane-message",
-                p { class: "err", "{e.message}" }
+                p { class: "err", "{err}" }
                 Link { to: Route::Home {}, "Ana sayfaya dön" }
             }
-        },
-        Some(Ok(d)) => d.clone(),
+        };
+    }
+    let Some(server) = store.details.read().get(&id).cloned() else {
+        return rsx! { div { class: "pane-message muted", "Yükleniyor..." } };
     };
+    let members = store.members.read().get(&id).cloned().unwrap_or_default();
     let is_owner = my_id == Some(server.owner_id);
     let active = channel.and_then(|cid| server.channels.iter().find(|c| c.id == cid).cloned());
+    let close = move |_| dialog.set(None);
 
     rsx! {
         div { class: "server-pane",
             ChannelSidebar { server: server.clone(), active: channel, is_owner, dialog }
             section { class: "channel-view",
                 match &active {
+                    // key: kanal değişince yazma kutusu dahil her şey sıfırlansın.
                     Some(c) => rsx! {
-                        header { class: "channel-header",
-                            span { class: "channel-icon", "{channel_icon(c.kind)}" }
-                            h2 { "{c.name}" }
-                            if let Some(topic) = &c.topic { span { class: "muted topic", "{topic}" } }
-                        }
-                        div { class: "pane-message muted",
-                            p { "Burası #{c.name} kanalının başlangıcı." }
-                            p { "Mesajlaşma 4. günde eklenecek." }
+                        div { key: "{c.id}", class: "channel-content",
+                            header { class: "channel-header",
+                                span { class: "channel-icon", "{channel_icon(c.kind)}" }
+                                h2 { "{c.name}" }
+                                if let Some(topic) = &c.topic { span { class: "muted topic", "{topic}" } }
+                            }
+                            ChannelChat { channel: c.clone(),
+                                // TODO(10. gün): rol izinleri
+                                can_write: c.kind != ChannelKind::Announcement || is_owner }
                         }
                     },
                     None => rsx! { div { class: "pane-message muted", "Bir kanal seç." } },
                 }
             }
-            MemberList { members: members.read().clone().and_then(Result::ok).unwrap_or_default() }
+            MemberList { members }
         }
         match dialog() {
             Some(Dialog::CreateChannel(category)) => rsx! {
-                CreateChannelModal { server: server.clone(), category,
-                    on_close: move |_| dialog.set(None),
+                CreateChannelModal { server: server.clone(), category, on_close: close,
                     on_created: move |c: Channel| {
                         dialog.set(None);
-                        detail.restart();
                         nav.push(Route::ChannelPage { id: c.server_id, channel: c.id });
                     }
                 }
             },
             Some(Dialog::CreateCategory) => rsx! {
-                CreateCategoryModal { server_id: server.id, on_close: move |_| dialog.set(None),
-                    on_done: move |_| { dialog.set(None); detail.restart(); } }
+                CreateCategoryModal { server_id: server.id, on_close: close, on_done: close }
             },
             Some(Dialog::EditChannel(c)) => rsx! {
-                EditChannelModal { channel: c, categories: server.categories.clone(),
-                    on_close: move |_| dialog.set(None),
-                    on_done: move |_| { dialog.set(None); detail.restart(); } }
+                EditChannelModal { channel: c, categories: server.categories.clone(), on_close: close, on_done: close }
             },
             Some(Dialog::EditCategory(c)) => rsx! {
-                EditCategoryModal { category: c, on_close: move |_| dialog.set(None),
-                    on_done: move |_| { dialog.set(None); detail.restart(); } }
+                EditCategoryModal { category: c, on_close: close, on_done: close }
             },
             Some(Dialog::Invite) => rsx! {
-                InviteModal { server_id: server.id, server_name: server.name.clone(), on_close: move |_| dialog.set(None) }
+                InviteModal { server_id: server.id, server_name: server.name.clone(), on_close: close }
             },
             None => rsx! {},
         }
@@ -236,6 +250,7 @@ fn CreateChannelModal(
     let mut is_private = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let server_id = server.id;
+    let store = use_store();
 
     // Önizleme: kaydedildiğinde adın nasıl görüneceği.
     let preview = use_memo(move || match kind() {
@@ -254,7 +269,10 @@ fn CreateChannelModal(
                 is_private: is_private(),
             };
             match api::create_channel(server_id, &req).await {
-                Ok(c) => on_created.call(c),
+                Ok(c) => {
+                    store.apply(Event::ChannelCreated(c.clone()));
+                    on_created.call(c)
+                }
                 Err(e) => error.set(Some(e.message)),
             }
         });
@@ -309,6 +327,8 @@ fn EditChannelModal(channel: Channel, categories: Vec<Category>, on_close: Event
     let mut error = use_signal(|| None::<String>);
     let mut confirm_delete = use_signal(|| false);
     let id = channel.id;
+    let server_id = channel.server_id;
+    let store = use_store();
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -321,7 +341,10 @@ fn EditChannelModal(channel: Channel, categories: Vec<Category>, on_close: Event
                 position: None,
             };
             match api::update_channel(id, &req).await {
-                Ok(_) => on_done.call(()),
+                Ok(c) => {
+                    store.apply(Event::ChannelUpdated(c));
+                    on_done.call(())
+                }
                 Err(e) => error.set(Some(e.message)),
             }
         });
@@ -333,7 +356,10 @@ fn EditChannelModal(channel: Channel, categories: Vec<Category>, on_close: Event
         }
         spawn(async move {
             match api::delete_channel(id).await {
-                Ok(()) => on_done.call(()),
+                Ok(()) => {
+                    store.apply(Event::ChannelDeleted { server_id, channel_id: id });
+                    on_done.call(())
+                }
                 Err(e) => error.set(Some(e.message)),
             }
         });
@@ -369,13 +395,17 @@ fn EditChannelModal(channel: Channel, categories: Vec<Category>, on_close: Event
 
 #[component]
 fn CreateCategoryModal(server_id: Uuid, on_close: EventHandler<()>, on_done: EventHandler<()>) -> Element {
+    let store = use_store();
     let mut name = use_signal(String::new);
     let mut error = use_signal(|| None::<String>);
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
         spawn(async move {
             match api::create_category(server_id, &CreateCategory { name: name() }).await {
-                Ok(_) => on_done.call(()),
+                Ok(c) => {
+                    store.apply(Event::CategoryCreated(c));
+                    on_done.call(())
+                }
                 Err(e) => error.set(Some(e.message)),
             }
         });
@@ -399,12 +429,17 @@ fn EditCategoryModal(category: Category, on_close: EventHandler<()>, on_done: Ev
     let mut error = use_signal(|| None::<String>);
     let mut confirm_delete = use_signal(|| false);
     let id = category.id;
+    let server_id = category.server_id;
+    let store = use_store();
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
         spawn(async move {
             match api::update_category(id, &UpdateCategory { name: Some(name()), position: None }).await {
-                Ok(_) => on_done.call(()),
+                Ok(c) => {
+                    store.apply(Event::CategoryUpdated(c));
+                    on_done.call(())
+                }
                 Err(e) => error.set(Some(e.message)),
             }
         });
@@ -416,7 +451,10 @@ fn EditCategoryModal(category: Category, on_close: EventHandler<()>, on_done: Ev
         }
         spawn(async move {
             match api::delete_category(id).await {
-                Ok(()) => on_done.call(()),
+                Ok(()) => {
+                    store.apply(Event::CategoryDeleted { server_id, category_id: id });
+                    on_done.call(())
+                }
                 Err(e) => error.set(Some(e.message)),
             }
         });

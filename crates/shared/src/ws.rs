@@ -1,0 +1,48 @@
+//! WebSocket olayları. Sunucu, kullanıcının görebildiği yerlerde olan her
+//! değişikliği bu olaylarla bildirir; istemci de yerel verisini günceller.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{Category, Channel, Me, Member, Message, Presence, PublicUser, ServerSummary};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case")]
+pub enum ServerEvent {
+    /// Bağlantı kuruldu. İstemci, bağlantı koptuğu sürede kaçırdıklarını
+    /// tamamlamak için verisini yeniden yükler.
+    Ready { me: Me },
+
+    MessageCreated(Message),
+
+    /// Kullanıcının başkalarına görünen durumu değişti (bağlandı, ayrıldı, durum seçti).
+    PresenceUpdated { user_id: Uuid, presence: Presence, custom_status: Option<String> },
+    /// Profil (ad, avatar, hakkında) değişti.
+    UserUpdated(PublicUser),
+    /// Kendi hesabım başka bir sekmede değişti (ayarlar, durum).
+    MeUpdated(Me),
+
+    /// Bu kullanıcı bir sunucuya katıldı ya da sunucu oluşturdu (diğer sekmeleri için).
+    ServerAdded(ServerSummary),
+    ServerUpdated(ServerSummary),
+    /// Sunucu silindi ya da kullanıcı sunucudan ayrıldı/atıldı.
+    ServerRemoved { server_id: Uuid },
+
+    CategoryCreated(Category),
+    CategoryUpdated(Category),
+    CategoryDeleted { server_id: Uuid, category_id: Uuid },
+
+    ChannelCreated(Channel),
+    ChannelUpdated(Channel),
+    ChannelDeleted { server_id: Uuid, channel_id: Uuid },
+
+    MemberJoined { server_id: Uuid, member: Member },
+    MemberLeft { server_id: Uuid, user_id: Uuid },
+}
+
+/// İstemciden sunucuya. Şimdilik boş; "yazıyor..." (P1) buraya eklenecek.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case")]
+pub enum ClientEvent {
+    Ping,
+}
