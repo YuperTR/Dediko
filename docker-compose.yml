@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: dediko-db
+    environment:
+      POSTGRES_USER: dediko
+      POSTGRES_PASSWORD: dediko
+      POSTGRES_DB: dediko
+    ports:
+      - "5432:5432"
+    volumes:
+      - dediko-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dediko"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  dediko-db:

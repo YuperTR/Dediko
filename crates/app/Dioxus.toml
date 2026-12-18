@@ -1,0 +1,8 @@
+[application]
+name = "dediko"
+
+[web.app]
+title = "Dediko"
+
+[web.watcher]
+watch_path = ["src", "assets"]

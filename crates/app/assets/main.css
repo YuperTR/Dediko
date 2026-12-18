@@ -1,0 +1,45 @@
+:root {
+  --bg: #16181d;
+  --fg: #e8e9ec;
+  --muted: #9aa0aa;
+  --accent: #f2a541;
+  --ok: #4cc38a;
+  --err: #e5484d;
+  font-family: system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); }
+
+.splash {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  text-align: center;
+  padding: 2rem;
+}
+.splash h1 { font-size: 3.5rem; margin: 0; color: var(--accent); }
+.tagline { color: var(--muted); margin: 0; }
+
+.layout-picker { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: center; }
+.layout-picker button {
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid #333842;
+  border-radius: 8px;
+  padding: .6rem 1rem;
+  cursor: pointer;
+}
+.layout-picker button.active { border-color: var(--accent); color: var(--accent); }
+
+.health { display: flex; flex-direction: column; gap: .25rem; font-size: .9rem; }
+.ok { color: var(--ok); }
+.err { color: var(--err); }
+
+/* Her düzenin rengi (geçici, düzenler 6-8. günlerde yazılacak) */
+.layout-chat { --accent: #3ec28f; }
+.layout-server { --accent: #7c8cf8; }
+.layout-workspace { --accent: #e0699a; }
