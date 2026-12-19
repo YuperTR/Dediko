@@ -4,7 +4,7 @@
 
 use dioxus::{core::spawn_forever, document::Eval, prelude::*};
 use serde::Deserialize;
-use shared::{CallMessage, CallSignal, PublicUser, RelationKind, Status, t, ts};
+use shared::{CallMessage, CallSignal, PublicUser, RelationKind, Status, clock, t, ts};
 use uuid::Uuid;
 
 use crate::{
@@ -427,10 +427,4 @@ fn CallWindow(call: Call, place: &'static str) -> Element {
             }
         }
     }
-}
-
-/// 75 → "1:15"
-fn clock(seconds: i64) -> String {
-    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }

@@ -1,6 +1,6 @@
 //! Mesajlar.
 
-use crate::ts;
+use crate::{t, ts};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -219,10 +219,43 @@ pub struct Attachment {
     /// Sadece resimlerde; yüklenirken yer ayırmak için.
     pub width: Option<i32>,
     pub height: Option<i32>,
+    /// Sadece uygulamada kaydedilen sesli mesajlarda.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<VoiceNote>,
+}
+
+/// Sesli mesajın en uzun süresi (ms).
+pub const VOICE_MAX_MS: i32 = 10 * 60 * 1000;
+/// Dalga biçimindeki çubuk sayısı.
+pub const VOICE_BARS: usize = 48;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoiceNote {
+    pub ms: i32,
+    /// Her karakter bir çubuk: `0` sessiz, `f` en yüksek.
+    pub wave: String,
+}
+
+impl VoiceNote {
+    pub fn is_valid(&self) -> bool {
+        (1..=VOICE_MAX_MS).contains(&self.ms) && self.wave.len() == VOICE_BARS && self.wave.chars().all(|c| c.is_ascii_hexdigit())
+    }
+
+    /// Çubukların boyu, 0 ile 1 arası.
+    pub fn bars(&self) -> Vec<f64> {
+        self.wave.chars().map(|c| c.to_digit(16).unwrap_or(0) as f64 / 15.0).collect()
+    }
+}
+
+/// 75 → "1:15"
+pub fn clock(seconds: i64) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AttachmentKind {
+    Voice,
     Image,
     Video,
     Audio,
@@ -232,6 +265,7 @@ pub enum AttachmentKind {
 impl Attachment {
     pub fn kind(&self) -> AttachmentKind {
         match self.content_type.split('/').next() {
+            Some("audio") if self.voice.is_some() => AttachmentKind::Voice,
             Some("image") => AttachmentKind::Image,
             Some("video") => AttachmentKind::Video,
             Some("audio") => AttachmentKind::Audio,
@@ -242,6 +276,7 @@ impl Attachment {
     /// Metni olmayan mesajların listelerdeki adı.
     pub fn label(&self) -> String {
         match self.kind() {
+            AttachmentKind::Voice => t!("🎤 Sesli mesaj ({})", "🎤 Voice message ({})", clock(self.voice.as_ref().map_or(0, |v| v.ms as i64 / 1000))),
             AttachmentKind::Image => ts!("📷 Fotoğraf", "📷 Photo").into(),
             AttachmentKind::Video => ts!("🎬 Video", "🎬 Video").into(),
             AttachmentKind::Audio => ts!("🎵 Ses", "🎵 Audio").into(),
@@ -278,6 +313,11 @@ pub struct EditMessage {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UploadQuery {
     pub name: String,
+    /// Sesli mesajda süre ve dalga biçimi (`VoiceNote`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_ms: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_wave: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

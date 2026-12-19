@@ -9,10 +9,12 @@ use uuid::Uuid;
 use super::{
     chat::{Chat, PickerTarget},
     message_parts::{file_size, focus_composer},
+    voice::VoiceRecorder,
 };
 use crate::{
     api,
     components::{Avatar, Glyph, Icon, read_file},
+    layouts::{Ui, use_ui},
     session::use_session,
     store::use_store,
 };
@@ -164,6 +166,19 @@ pub fn Composer(placeholder: String) -> Element {
         chat.sent();
     });
 
+    let can_record = chat.can(Perm::AttachFiles);
+    // Kanca koşula bağlı çağrılmaz: izin değişince sıra bozulur ve uygulama çöker.
+    let ui = use_ui();
+    let mic_first = can_record && ui == Ui::Chat;
+    let mut recording = use_signal(|| false);
+    let send_voice = move |a: Attachment| {
+        store.send_message(chat.id, String::new(), replying.peek().as_ref().map(|m| m.id), vec![a]);
+        recording.set(false);
+        replying.set(None);
+        chat.sent();
+        focus_composer();
+    };
+
     // @ önerileri
     let token = mention_token(&text.read(), cursor()).filter(|(at, _)| dismissed() != Some(*at));
     let suggestions: Vec<Suggestion> = match &token {
@@ -267,6 +282,9 @@ pub fn Composer(placeholder: String) -> Element {
                     }
                 }
             }
+            if recording() {
+                VoiceRecorder { on_close: move |_| { recording.set(false); focus_composer() }, on_sent: send_voice }
+            } else {
             div { class: "composer-tools",
                 if chat.can(Perm::AttachFiles) {
                     label { class: "icon-button attach-button", title: ts!("Dosya ekle", "Attach file"),
@@ -279,6 +297,9 @@ pub fn Composer(placeholder: String) -> Element {
                             },
                         }
                     }
+                }
+                if can_record && !mic_first {
+                    button { class: "icon-button", r#type: "button", title: ts!("Sesli mesaj", "Voice message"), onclick: move |_| recording.set(true), Icon { glyph: Glyph::Mic } }
                 }
                 button { class: "icon-button", r#type: "button", title: ts!("Anket oluştur", "Create poll"), onclick: move |_| polling.set(true), Icon { glyph: Glyph::Poll } }
                 button { class: "icon-button", r#type: "button", title: ts!("Emoji ekle", "Add emoji"),
@@ -317,11 +338,17 @@ pub fn Composer(placeholder: String) -> Element {
                     }
                 },
             }
+            // Sohbet düzeninde kutu boşken gönder düğmesinin yerinde mikrofon durur.
+            if mic_first && text.read().is_empty() && uploads.read().is_empty() {
+                button { class: "primary send-button", r#type: "button", title: ts!("Sesli mesaj kaydet", "Record voice message"), onclick: move |_| recording.set(true), Icon { glyph: Glyph::Mic } }
+            } else {
             button { class: "primary send-button", r#type: "submit", title: ts!("Gönder", "Send"), disabled: !ready,
                 onmousedown: move |e| e.prevent_default(),
                 Icon { glyph: Glyph::Send }
             }
-            small { class: "muted composer-hint", {ts!("Enter ile gönder, Shift+Enter ile yeni satır", "Enter to send, Shift+Enter for a new line")} }
+            }
+            }
+            if !recording() { small { class: "muted composer-hint", {ts!("Enter ile gönder, Shift+Enter ile yeni satır", "Enter to send, Shift+Enter for a new line")} } }
             if over { small { class: "err", "{text.read().chars().count()} / {shared::MESSAGE_MAX}" } }
         }
         if let Some((PickerTarget::Composer, x, y)) = picker() {

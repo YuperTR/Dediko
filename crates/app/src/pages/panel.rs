@@ -178,8 +178,8 @@ fn Files(place: Uuid) -> Element {
             for (a, m) in others {
                 div { key: "{a.id}", class: "file-row",
                     button { class: "result", title: ts!("Mesaja git", "Go to message"), onclick: move |_| store.go_to(&m),
-                        Icon { glyph: Glyph::File, size: 26 }
-                        span { class: "result-text", strong { class: "ellipsis", "{a.name}" } small { class: "muted", "{file_size(a.size)} · {m.author.name()}" } }
+                        Icon { glyph: if a.voice.is_some() { Glyph::Mic } else { Glyph::File }, size: 26 }
+                        span { class: "result-text", strong { class: "ellipsis", if a.voice.is_some() { {a.label().trim_start_matches("🎤 ").to_string()} } else { "{a.name}" } } small { class: "muted", "{file_size(a.size)} · {m.author.name()}" } }
                     }
                     a { class: "icon-button", href: api::file_url(a.id), download: "{a.name}", title: t!("İndir: {0}", "Download: {0}", a.name), Icon { glyph: Glyph::Download, size: 18 } }
                 }

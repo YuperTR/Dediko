@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 14. günün sonu (1. dönem planı tamam).
+> Son güncelleme: 15. günün sonu (1. dönem planı tamam, ek günler sürüyor).
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -29,8 +29,8 @@
 | 12 | ✅ | Bildirimler, sessize alma, yazıyor, okundu, İngilizce, kısayollar, hesap silme |
 | 13 | ✅ | P2: birebir sesli ve görüntülü arama |
 | 14 | ✅ | Hata düzeltme, ikinci demo sunucusu, demo adımları ([docs/demo.md](docs/demo.md)), temiz veritabanında prova |
-| **15** | **sıradaki** | **Sesli mesaj** |
-| 16 | | Ekran paylaşımı, mikrofon ve kamera seçme |
+| 15 | ✅ | Sesli mesaj |
+| **16** | **sıradaki** | **Ekran paylaşımı, mikrofon ve kamera seçme** |
 | 17-18 | | Thread'ler: altyapı, sonra üç düzende arayüz |
 | 19-24 | | Süre kalırsa: denetim kaydı, keşfet, yönetici paneli, erişilebilirlik, sesli kanallar, grup araması |
 | 25 | | Kapanış: hata düzeltme, demo, prova (atlanmaz) |
@@ -51,7 +51,7 @@ cd crates/app && dx serve --platform web --port 8080     # http://localhost:8080
 - Sunucu açılışta migration'ları kendisi uyguluyor. Ayarlar `.env`'de (örnek `.env.example`).
 - Deneme hesapları ve örnek veri: `node demo/seed.mjs` (bilgiler `demo/hesaplar.json`). README görselleri: `docs/sunucu.png`, `docs/sohbet.png`, `docs/calisma-alani.png`.
 - Windows, macOS ve Linux kurulumu `docs/kurulum/` altında, çalıştırma adımları `docs/calistirma.md`'de. README kısa tutuluyor ve bunlara bağlantı veriyor.
-- Testler geliştirme veritabanına `@ornek.com` uzantılı deneme kullanıcıları ekler.
+- Testler bağlı veritabanına sahte kullanıcı ekler. Demo verisi bozulmasın diye ayrı veritabanı kullan: [tests/e2e/README.md](tests/e2e/README.md).
 - **Başka bir veritabanıyla sunucu açarken `UPLOAD_DIR`'i de değiştir.** Sunucu açılışta, bağlı olduğu veritabanında kaydı olmayan yüklenmiş dosyaları siler.
 
 ## Mimari
@@ -102,6 +102,7 @@ crates/
 - **Okundu bilgisi** sadece DM ve gruplarda, iki taraf da açtıysa. **Yazıyor** en fazla 3 saniyede bir gönderilir, 6 saniye görünür.
 - **Hesap silme:** kişi "Silinmiş kullanıcı" olur, mesajları kalır. Sunucu sahibiyse önce sunucuyu silmesi gerekir.
 - **Arama** ([crates/app/src/pages/call.rs](crates/app/src/pages/call.rs), [crates/app/assets/call.js](crates/app/assets/call.js)): kararlar Rust'ta, WebRTC'ye dokunan küçük kısım JS'te. Ses ve görüntü tarayıcılar arasında doğrudan akar; sunucu sadece sinyalleri taşır (`POST /api/calls/{sohbet}`, `ServerEvent::Call`), hiçbir şey saklamaz. Sadece birebir sohbette. STUN/TURN sunucusu tanımlı değil: aynı bilgisayarda ve aynı yerel ağda çalışır, internet üzerinden çalışması 2. dönemde yayınla birlikte eklenecek. Tarayıcı kamera ve mikrofonu sadece `localhost` ya da HTTPS'te açar.
+- **Sesli mesaj** ([crates/app/src/pages/voice.rs](crates/app/src/pages/voice.rs), [crates/app/assets/voice.js](crates/app/assets/voice.js)): sıradan bir ses eki, ayrıca süresi ve dalga biçimi var (`Attachment.voice`). İkisini kaydeden tarayıcı ölçer; sunucu sadece biçimini denetler. En fazla 10 dakika.
 - **Kısayollar** [crates/app/src/pages/shortcuts.rs](crates/app/src/pages/shortcuts.rs) içinde.
 - **Türkçe:** Kök elemana `lang` atanıyor, böylece CSS büyük harf dönüşümü "SESLİ" doğru çıkıyor. Kanal adları "Genel Sohbet" → "genel-sohbet" (I→ı, İ→i kuralıyla).
 
@@ -117,6 +118,7 @@ crates/
 | `0006_roles.sql` | `roles`, `member_roles`, `channel_overrides`, `server_mutes`, `bans`; `messages.mention_roles` |
 | `0007_message_extras.sql` | `bookmarks`, `polls`, `poll_options`, `poll_votes`, `link_previews`; `messages` içinde sabitleme, iletme ve arama |
 | `0008_settings.sql` | `notification_overrides`; `users.notify_level` |
+| `0009_voice_messages.sql` | `attachments` içinde sesli mesajın süresi ve dalga biçimi |
 
 ## Bilinen tuzaklar
 

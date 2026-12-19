@@ -142,7 +142,11 @@ fn AttachmentView(attachment: Attachment) -> Element {
     let mut lightbox = use_context::<Chat>().lightbox;
     let url = api::file_url(attachment.id);
     let name = attachment.name.clone();
+    if let Some(note) = attachment.voice.clone() {
+        return rsx! { super::voice::VoicePlayer { src: url, note } };
+    }
     match attachment.kind() {
+        AttachmentKind::Voice => rsx! {},
         AttachmentKind::Image => rsx! {
             button { class: "attachment-image", title: "{name}", aria_label: t!("Resmi büyüt: {name}", "Enlarge image: {name}"),
                 onclick: { let a = attachment.clone(); move |_| lightbox.set(Some(a.clone())) },

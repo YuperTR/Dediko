@@ -675,3 +675,25 @@ kbd { padding: .1em .5em; font: inherit; font-size: .85em; background: var(--sur
 .call-window.minimized .call-controls { padding-top: 0; }
 .call-window.minimized .call-button { width: 36px; height: 36px; }
 @media (max-width: 700px) { .call-workspace, .call-workspace.with-video { left: 8px; right: 8px; width: auto; } }
+
+/* ---- Sesli mesaj (15. gün) ---- */
+.voice-bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; min-height: 46px; padding: .2rem .3rem; outline: none; }
+.voice-bar > .err { flex: 1 1 60%; }
+.voice-bar time, .voice-player time { font-size: .84em; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.voice-dot { width: 10px; height: 10px; flex-shrink: 0; border-radius: 50%; background: var(--err); animation: voice-blink 1.2s infinite; }
+@keyframes voice-blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .voice-dot { animation: none; } }
+.voice-live { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; justify-content: flex-end; gap: 3px; overflow: hidden; }
+.voice-live span { width: 3px; flex-shrink: 0; border-radius: 2px; background: var(--accent); }
+.voice-send, .voice-play { width: 40px; height: 40px; padding: 0; flex-shrink: 0; display: grid; place-items: center; border-radius: 50%; }
+.voice-play { width: 36px; height: 36px; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.voice-play path, .voice-bar path[d^="M7 7h10"] { fill: currentColor; }
+.voice-player { display: flex; align-items: center; gap: .6rem; width: 330px; max-width: 100%; padding: .4rem .6rem; border-radius: 12px; background: var(--surface-2); }
+.voice-bar .voice-player { flex: 1; min-width: 0; width: auto; }
+.voice-wave { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; cursor: pointer; border-radius: 6px; }
+.voice-wave span { flex: 1; height: 100%; display: flex; align-items: center; justify-content: center; }
+.voice-wave i { width: 60%; min-width: 1px; border-radius: 2px; background: var(--muted); opacity: .55; }
+.voice-wave .played i { background: var(--accent); opacity: 1; }
+.voice-speed { padding: .1em .5em; min-width: 3em; font-size: .78em; border-radius: 1em; background: none; }
+.ui-chat article .voice-player { background: none; padding: .2rem 0; width: 300px; }
+.ui-workspace .voice-bar { grid-row: 4; padding: .5rem .7rem; }

@@ -8,7 +8,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use shared::{ATTACHMENT_MAX_BYTES, Attachment, UploadQuery};
+use shared::{ATTACHMENT_MAX_BYTES, Attachment, UploadQuery, VoiceNote};
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
@@ -59,11 +59,16 @@ pub async fn upload(
     let content_type = if is_image || PLAYABLE.contains(&declared.as_str()) { declared.as_str() } else { "application/octet-stream" };
     let size = is_image.then(|| imagesize::blob_size(&body).ok()).flatten();
 
+    let voice = q.voice_ms.zip(q.voice_wave).map(|(ms, wave)| VoiceNote { ms, wave });
+    if voice.as_ref().is_some_and(|v| !v.is_valid() || !content_type.starts_with("audio/")) {
+        return Err(AppError::bad_request("invalid_voice", ts!("Geçersiz sesli mesaj.", "Invalid voice message.")));
+    }
+
     let id = Uuid::new_v4();
     tokio::fs::write(uploads::file_path(&state.config, id), &body).await?;
     let row: Result<AttachmentRow, _> = sqlx::query_as(
-        "INSERT INTO attachments (id, uploader_id, name, content_type, size, width, height)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
+        "INSERT INTO attachments (id, uploader_id, name, content_type, size, width, height, voice_ms, voice_wave)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
     )
     .bind(id)
     .bind(auth.user.id)
@@ -72,6 +77,8 @@ pub async fn upload(
     .bind(body.len() as i64)
     .bind(size.and_then(|s| i32::try_from(s.width).ok()))
     .bind(size.and_then(|s| i32::try_from(s.height).ok()))
+    .bind(voice.as_ref().map(|v| v.ms))
+    .bind(voice.as_ref().map(|v| &v.wave))
     .fetch_one(&state.db)
     .await;
     match row {

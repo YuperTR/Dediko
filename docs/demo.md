@@ -20,7 +20,7 @@ Bir hesabın düzeni değişmişse Ayarlar > Görünüm'den geri al.
 
 1. **Aynı sohbet, üç arayüz.** Üç pencerede de Yazılım Kulübü > genel kanalını aç. Yusuf bir mesaj yazsın; diğer iki pencereye anında, farklı görünümde düşer.
 2. **Düzen değiştirme.** Yusuf Ayarlar > Görünüm'den Sohbet düzenini seçsin. Ayarlar ekranı da o anda değişir. Sonra geri al.
-3. **Mesaj özellikleri.** Mustafa bir mesaja tepki ve yanıt versin, resim sürükleyip bıraksın, ankette oy versin.
+3. **Mesaj özellikleri.** Mustafa bir mesaja tepki ve yanıt versin, resim sürükleyip bıraksın, ankette oy versin. Kutu boşken sağdaki mikrofonla sesli mesaj göndersin.
 4. **Roller ve özel kanal.** Aziz "tasarım" kanalını görür, Yusuf görmez. Mustafa, Yusuf'a "Tasarım ekibi" rolünü verince kanal Yusuf'ta anında belirir.
 5. **Arama ve kısayollar.** `Ctrl+K` ile kanala atla, `Ctrl+Shift+F` ile aramayı aç, yerini "Bu kanalda"dan "Her yerde"ye çevir, "atölye" yaz ve sonuca tıkla.
 6. **Sesli ve görüntülü arama.** Yusuf, Mustafa ile direkt mesajını açıp sağ üstteki kamera simgesine bassın. İki pencere aynı bilgisayardaysa ses yankı yapar; birinin mikrofonunu kapat.

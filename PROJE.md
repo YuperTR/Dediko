@@ -311,7 +311,7 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 
 | Gün | İş | Özellik |
 |---|---|---|
-| 15 | **Sesli mesaj:** mikrofon düğmesiyle kayıt, göndermeden dinleme, dalga biçimli oynatıcı | 50 |
+| 15 ✅ | **Sesli mesaj:** mikrofon düğmesiyle kayıt, göndermeden dinleme, dalga biçimli oynatıcı | 50 |
 | 16 | **Ekran paylaşımı:** aramada ekran ya da pencere gösterme; mikrofon ve kamera seçme | 57, 58'in bir kısmı |
 | 17 | **Thread'ler, altyapı:** veritabanı, API, canlı olaylar, yan panelde konuşma | 19 |
 | 18 | **Thread'ler, arayüz:** üç düzende görünüm, yanıt sayısı, okunmamış, bildirim, arama | 19 |

@@ -376,13 +376,18 @@ pub async fn remove_from_group(id: Uuid, user_id: Uuid) -> ApiResult<()> {
 
 pub async fn upload_file(name: String, bytes: Vec<u8>, content_type: String) -> ApiResult<Attachment> {
     let content_type = if content_type.is_empty() { "application/octet-stream".into() } else { content_type };
-    let req = request(Method::POST, "/attachments").query(&UploadQuery { name });
+    let req = request(Method::POST, "/attachments").query(&UploadQuery { name, voice_ms: None, voice_wave: None });
     send(req.header("Content-Type", content_type).body(bytes)).await
 }
 
 /// Yüklenip gönderilmeyen dosyayı siler.
 pub async fn delete_file(id: Uuid) -> ApiResult<()> {
     send_empty(request(Method::DELETE, &format!("/attachments/{id}"))).await
+}
+
+/// Sesli mesajı `voice.js` kendisi yükler.
+pub fn upload_url() -> String {
+    format!("{API_BASE}/api/attachments")
 }
 
 pub fn file_url(id: Uuid) -> String {

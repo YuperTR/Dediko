@@ -202,8 +202,8 @@ pub async fn forward(
             let copy = Uuid::new_v4();
             tokio::fs::copy(uploads::file_path(&state.config, a.id), uploads::file_path(&state.config, copy)).await?;
             sqlx::query(
-                "INSERT INTO attachments (id, uploader_id, name, content_type, size, width, height)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                "INSERT INTO attachments (id, uploader_id, name, content_type, size, width, height, voice_ms, voice_wave)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
             )
             .bind(copy)
             .bind(me)
@@ -212,6 +212,8 @@ pub async fn forward(
             .bind(a.size)
             .bind(a.width)
             .bind(a.height)
+            .bind(a.voice.as_ref().map(|v| v.ms))
+            .bind(a.voice.as_ref().map(|v| &v.wave))
             .execute(&state.db)
             .await?;
             attachments.push(copy);

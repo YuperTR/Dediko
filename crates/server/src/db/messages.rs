@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use shared::{Attachment, LinkPreview, Message, MessageAuthor, Poll, PollOption, Reaction, Reply, RoleMention, Unread, markdown};
+use shared::{Attachment, LinkPreview, Message, MessageAuthor, Poll, PollOption, Reaction, Reply, RoleMention, Unread, VoiceNote, markdown};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -67,6 +67,8 @@ pub struct AttachmentRow {
     pub size: i64,
     pub width: Option<i32>,
     pub height: Option<i32>,
+    pub voice_ms: Option<i32>,
+    pub voice_wave: Option<String>,
 }
 
 impl AttachmentRow {
@@ -78,6 +80,7 @@ impl AttachmentRow {
             size: self.size,
             width: self.width,
             height: self.height,
+            voice: self.voice_ms.zip(self.voice_wave).map(|(ms, wave)| VoiceNote { ms, wave }),
         }
     }
 }

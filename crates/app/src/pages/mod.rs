@@ -19,6 +19,7 @@ mod server_modals;
 mod server_settings;
 mod settings;
 mod shortcuts;
+mod voice;
 mod social;
 
 pub use auth::{Login, Register};
