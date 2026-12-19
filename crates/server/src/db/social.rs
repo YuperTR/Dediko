@@ -75,6 +75,7 @@ struct ConversationRow {
     id: Uuid,
     kind: String,
     name: Option<String>,
+    created_by: Uuid,
 }
 
 #[derive(sqlx::FromRow)]
@@ -87,13 +88,13 @@ struct MemberRow {
 }
 
 /// `me` kişisinin sohbetleri, en son yazışılan en üstte. `only` verilirse sadece o sohbet.
-/// Hiç mesaj yazılmamış sohbet, onu açan dışında kimsenin listesinde görünmez.
+/// Hiç mesaj yazılmamış birebir sohbet, onu açan dışında kimsenin listesinde görünmez.
 pub async fn conversations(db: &PgPool, hub: &Hub, me: Uuid, only: Option<Uuid>) -> sqlx::Result<Vec<Conversation>> {
     let rows: Vec<ConversationRow> = sqlx::query_as(
-        "SELECT c.id, c.kind, c.name
+        "SELECT c.id, c.kind, c.name, c.created_by
          FROM conversations c JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1
          WHERE CASE WHEN $2::uuid IS NULL
-                    THEN c.created_by = $1 OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)
+                    THEN c.kind = 'group_dm' OR c.created_by = $1 OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)
                     ELSE c.id = $2 END",
     )
     .bind(me)
@@ -140,6 +141,7 @@ pub async fn conversations(db: &PgPool, hub: &Hub, me: Uuid, only: Option<Uuid>)
             id: r.id,
             kind: ConversationKind::parse(&r.kind).unwrap_or(ConversationKind::Dm),
             name: r.name,
+            owner_id: r.created_by,
             members: members.remove(&r.id).unwrap_or_default(),
             last_message: last.remove(&r.id),
         })
@@ -153,6 +155,28 @@ pub async fn conversation_member_ids(db: &PgPool, id: Uuid) -> sqlx::Result<Vec<
         .bind(id)
         .fetch_all(db)
         .await
+}
+
+/// Sohbetin türü ve yöneticisi.
+pub async fn conversation_info(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(ConversationKind, Uuid)>> {
+    let row: Option<(String, Uuid)> =
+        sqlx::query_as("SELECT kind, created_by FROM conversations WHERE id = $1").bind(id).fetch_optional(db).await?;
+    Ok(row.map(|(kind, owner)| (ConversationKind::parse(&kind).unwrap_or(ConversationKind::Dm), owner)))
+}
+
+pub async fn are_friends(db: &PgPool, a: Uuid, b: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM friendships WHERE user_a = LEAST($1, $2) AND user_b = GREATEST($1, $2) AND state = 'accepted')",
+    )
+    .bind(a)
+    .bind(b)
+    .fetch_one(db)
+    .await
+}
+
+/// Kullanıcının üye olduğu bütün sohbetler.
+pub async fn conversation_ids(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar("SELECT conversation_id FROM conversation_members WHERE user_id = $1").bind(user).fetch_all(db).await
 }
 
 /// İki kişi arasındaki birebir sohbet.

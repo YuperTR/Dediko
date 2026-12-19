@@ -26,7 +26,7 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 
 ![Çalışma alanı düzeninde aynı kanal, kanallar ve direkt mesajlar aynı kenar çubuğunda](docs/calisma-alani.png)
 
-> **Geliştirme aşamasında.** Üç düzen ve mesajlaşma çalışıyor. Arama, bildirimler ve sesli arama gibi özellikler sırada.
+> **Geliştirme aşamasında.** Üç düzen ve mesajlaşma çalışıyor. Bildirimler ve sesli arama gibi özellikler sırada.
 
 ## Özellikler
 
@@ -38,6 +38,8 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Gerçek zamanlı mesajlaşma ve mesaj geçmişi; bağlantı koparsa kendiliğinden yeniden bağlanma
 - Mesaj düzenleme, silme, yanıt, emoji tepkileri, @anma ve Markdown
 - Resim, video ve dosya gönderme; sürükleyip bırakarak da eklenir
+- Mesaj arama, sabitleme, kaydetme ve iletme, anket, bağlantı önizlemesi
+- Grup sohbetleri
 - Renkli roller, rol ve kanal izinleri, özel kanallar
 - Moderasyon: atma, yasaklama, susturma ve zaman aşımı
 - Okunmamış mesaj sayaçları ve "Yeni mesajlar" çizgisi

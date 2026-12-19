@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::{core::spawn_forever, prelude::*};
 use shared::{
-    Attachment, Channel, Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, Perm, Permissions, PublicUser, RelationKind,
+    AROUND_PAGE, Attachment, Channel, Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, Perm, Permissions, PublicUser, RelationKind,
     Relationship, SendMessage, ServerDetail, ServerEvent, ServerSummary, Standing, Unread,
 };
 use uuid::Uuid;
@@ -41,6 +41,8 @@ pub struct ChannelMessages {
     /// Daha eski mesaj var mı?
     pub has_more: bool,
     pub loading_older: bool,
+    /// Eski bir mesajın çevresi açıldı; arada henüz yüklenmemiş daha yeni mesajlar var.
+    pub has_newer: bool,
 }
 
 impl ChannelMessages {
@@ -52,6 +54,15 @@ impl ChannelMessages {
         let pos = self.items.partition_point(|m| m.id < message.id);
         self.items.insert(pos, message);
     }
+}
+
+/// Yandan açılan paneldeki sekme.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PanelTab {
+    Search,
+    Pins,
+    Files,
+    Saved,
 }
 
 /// Bir sunucudaki yetkilerim. Düğmeleri göstermek için; asıl kontrol sunucudadır.
@@ -108,6 +119,12 @@ pub struct Store {
     /// Tarayıcı sekmesi görünür mü?
     pub visible: Signal<bool>,
     pub connection: Signal<Connection>,
+    /// Kaydettiğim mesajlar; en son kaydedilen önce.
+    pub saved: Signal<Vec<Message>>,
+    /// Arama, sabitlenenler vb. paneli açıksa sekmesi.
+    pub panel: Signal<Option<PanelTab>>,
+    /// Gidilecek mesaj: (kanal ya da sohbet, mesaj). Açık olan sohbet alıp kaydırır.
+    pub jump: Signal<Option<(Uuid, Uuid)>>,
     /// Katlanmış kategoriler ve üye listesinin açık olup olmadığı (sayfa yenilenene kadar).
     pub collapsed: Signal<HashSet<Uuid>>,
     pub show_members: Signal<bool>,
@@ -138,6 +155,9 @@ impl Store {
             viewing: Signal::new(None),
             visible: Signal::new(true),
             connection: Signal::new(Connection::Connecting),
+            saved: Signal::new(Vec::new()),
+            panel: Signal::new(None),
+            jump: Signal::new(None),
             collapsed: Signal::new(HashSet::new()),
             show_members: Signal::new(true),
             last_server: Signal::new(None),
@@ -154,6 +174,9 @@ impl Store {
         self.relations.set(Vec::new());
         self.conversations.set(Vec::new());
         self.social_loaded.set(false);
+        self.saved.set(Vec::new());
+        self.panel.set(None);
+        self.jump.set(None);
         self.last_server.set(None);
         self.last_route.set(None);
         self.invalidate();
@@ -262,17 +285,33 @@ impl Store {
 
     /// Sunucu listesi, arkadaşlar ve sohbetler: girişte ve her yeniden bağlanışta.
     pub async fn reload_lists(mut self) {
+        let before: HashSet<Uuid> = self.conversations.peek().iter().map(|c| c.id).collect();
         let social = async move {
             if let (Ok(relations), Ok(conversations)) = futures_join(api::relationships(), api::conversations()).await {
                 self.relations.set(relations);
-                // Sohbetler hiç silinmez; istek sürerken WebSocket'ten gelenleri ezme.
+                // Bağlantı yokken çıkarıldığım gruplar gitsin; istek sürerken
+                // WebSocket'ten gelenleri ezme.
+                self.conversations.write().retain(|c| !before.contains(&c.id) || conversations.iter().any(|n| n.id == c.id));
                 for c in conversations {
                     self.upsert_conversation(c);
                 }
                 self.social_loaded.set(true);
             }
         };
-        futures::join!(self.reload_servers(), social, self.reload_unread());
+        futures::join!(self.reload_servers(), social, self.reload_unread(), self.reload_saved());
+    }
+
+    async fn reload_saved(mut self) {
+        let me = self.my_id();
+        if let Ok(list) = api::bookmarks().await {
+            if self.my_id() == me {
+                self.saved.set(list);
+            }
+        }
+    }
+
+    pub fn is_saved(self, message_id: Uuid) -> bool {
+        self.saved.read().iter().any(|m| m.id == message_id)
     }
 
     pub fn social_loaded(self) -> bool {
@@ -388,13 +427,26 @@ impl Store {
             sort_conversations(&mut list);
         }
         // Yüklenmemişse eklemeye gerek yok; açılınca zaten gelir.
-        if let Some(e) = self.messages.write().get_mut(&message.channel_id) {
-            e.insert(message);
+        let mine = Some(message.author.id) == self.my_id();
+        let mut map = self.messages.write();
+        match map.get_mut(&message.channel_id) {
+            // Araya boşluk girmesin: eski mesajlara bakarken yeni gelen eklenmez.
+            // Kendim yazdıysam en yeni mesajlara dönülür.
+            Some(e) if e.has_newer => {
+                if mine {
+                    map.remove(&message.channel_id);
+                }
+            }
+            Some(e) => e.insert(message),
+            None => {}
         }
     }
 
     /// Yüklenmiş mesajlarda, verilen kanaldaki bir mesajı değiştirir.
-    fn with_message(mut self, channel_id: Uuid, message_id: Uuid, f: impl FnOnce(&mut Message)) {
+    fn with_message(mut self, channel_id: Uuid, message_id: Uuid, f: impl Fn(&mut Message)) {
+        if self.saved.peek().iter().any(|m| m.id == message_id) {
+            self.saved.write().iter_mut().filter(|m| m.id == message_id).for_each(&f);
+        }
         if let Some(m) = self.messages.write().get_mut(&channel_id).and_then(|e| e.items.iter_mut().find(|m| m.id == message_id)) {
             f(m);
         }
@@ -474,12 +526,13 @@ impl Store {
                     entry.insert(m);
                 }
                 // Yüklenirken WebSocket'ten gelmiş olanları kaybetme.
-                if let Some(existing) = self.messages.peek().get(&channel_id) {
-                    for m in existing.items.clone() {
+                let existing = self.messages.peek().get(&channel_id).cloned().unwrap_or_default();
+                if !existing.has_newer {
+                    for m in existing.items {
                         entry.insert(m);
                     }
+                    self.messages.write().insert(channel_id, entry);
                 }
-                self.messages.write().insert(channel_id, entry);
             }
             self.finish(channel_id);
         });
@@ -499,7 +552,7 @@ impl Store {
             e.loading_older = true;
         }
         spawn_forever(async move {
-            let result = api::messages(channel_id, &MessageQuery { before, limit: None }).await;
+            let result = api::messages(channel_id, &MessageQuery { before, ..Default::default() }).await;
             if let Some(e) = self.messages.write().get_mut(&channel_id) {
                 e.loading_older = false;
                 if let Ok(items) = result {
@@ -512,10 +565,54 @@ impl Store {
         });
     }
 
+    /// Bir mesajı çevresiyle yükler; listede başka yerdeki mesajların yerini alır.
+    pub async fn load_around(mut self, channel_id: Uuid, message_id: Uuid) -> Result<(), String> {
+        let query = MessageQuery { around: Some(message_id), ..Default::default() };
+        let items = api::messages(channel_id, &query).await.map_err(|e| e.message)?;
+        let before = items.iter().filter(|m| m.id < message_id).count() as i64;
+        let after = items.iter().filter(|m| m.id > message_id).count() as i64;
+        let mut entry = ChannelMessages { has_more: before == AROUND_PAGE, has_newer: after == AROUND_PAGE, ..Default::default() };
+        let last = items.last().map(|m| m.id);
+        items.into_iter().for_each(|m| entry.insert(m));
+        let mut map = self.messages.write();
+        if !entry.has_newer {
+            // Yüklenirken WebSocket'ten gelenler.
+            let newer = map.get(&channel_id).map(|e| e.items.clone()).unwrap_or_default();
+            newer.into_iter().filter(|m| Some(m.id) > last).for_each(|m| entry.insert(m));
+        }
+        map.insert(channel_id, entry);
+        Ok(())
+    }
+
+    /// Eski bir mesaja gidildikten sonra, sonraki sayfa.
+    pub async fn load_newer(mut self, channel_id: Uuid) {
+        let after = self.messages.peek().get(&channel_id).and_then(|e| e.items.last().map(|m| m.id));
+        let Ok(items) = api::messages(channel_id, &MessageQuery { after, ..Default::default() }).await else { return };
+        if let Some(e) = self.messages.write().get_mut(&channel_id) {
+            e.has_newer = items.len() as i64 == MESSAGE_PAGE;
+            items.into_iter().for_each(|m| e.insert(m));
+        }
+    }
+
+    /// Listeyi boşaltır; açık sohbet en yeni mesajları yeniden yükler.
+    pub fn show_latest(mut self, channel_id: Uuid) {
+        self.messages.write().remove(&channel_id);
+    }
+
+    /// Mesajı (gerekirse başka bir kanalda) açar.
+    pub fn go_to(mut self, message: &Message) {
+        self.jump.set(Some((message.channel_id, message.id)));
+        let nav = navigator();
+        match message.server_id {
+            Some(id) => nav.push(Route::ChannelPage { id, channel: message.channel_id }),
+            None => nav.push(Route::DmPage { id: message.channel_id }),
+        };
+    }
+
     /// Mesaj gönderir. Onay gelene kadar "gönderiliyor" olarak görünür.
     pub fn send_message(mut self, channel_id: Uuid, content: String, reply_to: Option<Uuid>, files: Vec<Attachment>) {
         let nonce = Uuid::from_u128(js_random_u128());
-        let request = SendMessage { content, nonce: Some(nonce), reply_to, attachments: files.iter().map(|f| f.id).collect() };
+        let request = SendMessage { content, nonce: Some(nonce), reply_to, attachments: files.iter().map(|f| f.id).collect(), poll: None };
         self.pending
             .write()
             .entry(channel_id)
@@ -588,11 +685,14 @@ impl Store {
                         c.last_message = Some(message.clone());
                     }
                 }
-                self.with_message(channel_id, message.id, |m| *m = message);
+                self.with_message(channel_id, message.id, |m| *m = message.clone());
             }
             ServerEvent::MessageDeleted { channel_id, message_id } => {
                 if let Some(e) = self.messages.write().get_mut(&channel_id) {
                     e.items.retain(|m| m.id != message_id);
+                }
+                if self.saved.peek().iter().any(|m| m.id == message_id) {
+                    self.saved.write().retain(|m| m.id != message_id);
                 }
                 self.with_replies(channel_id, message_id, |r| {
                     r.author = None;
@@ -612,7 +712,18 @@ impl Store {
                 }
             }
             ServerEvent::ReactionsUpdated { channel_id, message_id, reactions } => {
-                self.with_message(channel_id, message_id, |m| m.reactions = reactions);
+                self.with_message(channel_id, message_id, |m| m.reactions = reactions.clone());
+            }
+            ServerEvent::PollUpdated { channel_id, message_id, poll } => {
+                self.with_message(channel_id, message_id, |m| m.poll = Some(poll.clone()));
+            }
+            ServerEvent::BookmarkUpdated { message_id, saved } => {
+                let known = self.saved.peek().iter().any(|m| m.id == message_id);
+                if known && !saved {
+                    self.saved.write().retain(|m| m.id != message_id);
+                } else if saved && !known {
+                    spawn_forever(self.reload_saved());
+                }
             }
             ServerEvent::ReadUpdated { channel_id, message_id } => {
                 if self.unread.peek().get(&channel_id).is_some_and(|u| u.last_id <= message_id) {
@@ -628,6 +739,11 @@ impl Store {
             }
             ServerEvent::RelationRemoved { user_id } => self.relations.write().retain(|r| r.user.id != user_id),
             ServerEvent::ConversationUpdated(c) => self.upsert_conversation(c),
+            ServerEvent::ConversationRemoved { conversation_id } => {
+                self.conversations.write().retain(|c| c.id != conversation_id);
+                self.messages.write().remove(&conversation_id);
+                self.unread.write().remove(&conversation_id);
+            }
 
             ServerEvent::PresenceUpdated { user_id, presence, custom_status } => {
                 self.with_user(user_id, |u| {

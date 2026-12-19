@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Category, Channel, Conversation, Me, Member, Message, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary};
+use crate::{Category, Channel, Conversation, Me, Member, Message, Poll, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
@@ -18,6 +18,10 @@ pub enum ServerEvent {
     MessageDeleted { channel_id: Uuid, message_id: Uuid },
     /// Mesajın bütün tepkilerinin son hali.
     ReactionsUpdated { channel_id: Uuid, message_id: Uuid, reactions: Vec<Reaction> },
+    /// Anketin son hali.
+    PollUpdated { channel_id: Uuid, message_id: Uuid, poll: Poll },
+    /// Mesajı kaydettim ya da kayıtlardan çıkardım (diğer sekmelerim için).
+    BookmarkUpdated { message_id: Uuid, saved: bool },
     /// Bu kullanıcı, kanalı bu mesaja kadar okudu (diğer sekmeleri için).
     ReadUpdated { channel_id: Uuid, message_id: Uuid },
 
@@ -33,6 +37,8 @@ pub enum ServerEvent {
     RelationRemoved { user_id: Uuid },
     /// Yeni sohbet ya da sohbetteki kişilerin bilgisi değişti.
     ConversationUpdated(Conversation),
+    /// Gruptan ayrıldım ya da çıkarıldım.
+    ConversationRemoved { conversation_id: Uuid },
 
     /// Bu kullanıcı bir sunucuya katıldı ya da sunucu oluşturdu (diğer sekmeleri için).
     ServerAdded(ServerSummary),

@@ -10,7 +10,7 @@ use super::{MemberGroups, SettingsTab};
 use crate::{
     Route,
     components::{CountBadge, Glyph, Icon, ServerIcon},
-    pages::{ChannelChat, CreateServerModal, Dialog, JoinServerModal, channel_glyph},
+    pages::{ChannelChat, CreateServerModal, Dialog, HeaderTools, JoinServerModal, channel_glyph},
     session::use_servers,
     store::{Connection, Rights, use_store},
 };
@@ -94,6 +94,7 @@ pub fn ServerView(
                                 Icon { glyph: channel_glyph(c.kind) }
                                 h2 { "{c.name}" }
                                 if let Some(topic) = &c.topic { span { class: "muted topic", title: "{topic}", "{topic}" } }
+                                HeaderTools {}
                                 button { class: if show_members() { "icon-button members-toggle active" } else { "icon-button members-toggle" },
                                     title: if show_members() { "Üye listesini gizle" } else { "Üye listesini göster" },
                                     aria_pressed: show_members(),

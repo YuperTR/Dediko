@@ -3,6 +3,7 @@ mod config;
 mod db;
 mod error;
 mod hub;
+mod previews;
 mod routes;
 mod uploads;
 
@@ -19,6 +20,8 @@ pub struct AppState {
     pub db: PgPool,
     pub config: Arc<config::Config>,
     pub hub: Arc<hub::Hub>,
+    /// Bağlantı önizlemeleri için; sadece internetteki adreslere bağlanır.
+    pub web: reqwest::Client,
 }
 
 #[tokio::main]
@@ -51,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
         .allow_credentials(true);
 
     let addr = config.addr.clone();
-    let app = routes::router(AppState { db, config: Arc::new(config), hub: Arc::default() })
+    let app = routes::router(AppState { db, config: Arc::new(config), hub: Arc::default(), web: previews::client()? })
         .layer(cors)
         .layer(TraceLayer::new_for_http());
 

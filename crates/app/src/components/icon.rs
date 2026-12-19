@@ -35,6 +35,13 @@ pub enum Glyph {
     Shield,
     Muted,
     Ban,
+    Search,
+    Pin,
+    Bookmark,
+    Share,
+    Poll,
+    More,
+    Copy,
 }
 
 impl Glyph {
@@ -67,6 +74,13 @@ impl Glyph {
             Glyph::Clip => "M19.5 11.500l-7.8 7.600a4.7 4.7 0 0 1-6.6-6.700l8-7.700a3.1 3.1 0 0 1 4.4 4.400l-7.9 7.700a1.6 1.6 0 0 1-2.2-2.300l7.2-7",
             Glyph::File => "M6 3.500h8l4.5 4.500v12.500H6zM14 3.500V8h4.5",
             Glyph::Download => "M12 4v11M7.5 11l4.5 4.5 4.5-4.500M5 20h14",
+            Glyph::Search => "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.500 0 0 0 0 13zM15.300 15.300L20 20",
+            Glyph::Pin => "M9 4h6M10 4v6l-3 3.500h10L14 10V4M12 13.500V20",
+            Glyph::Bookmark => "M7 4h10v16l-5-4-5 4z",
+            Glyph::Share => "M14 6l6 5.500-6 5.500v-3.500c-5 0-8 1.500-10 5 .5-5.500 3.500-9 10-9z",
+            Glyph::Poll => "M5 20V11M12 20V4M19 20v-6",
+            Glyph::More => "M5.500 12h.01M12 12h.01M18.500 12h.01",
+            Glyph::Copy => "M9 9h11v11H9zM15 9V4H4v11h5",
             Glyph::Shield => "M12 3.500l7 2.500v5.500c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6z",
             Glyph::Muted => "M4 9.5v5h3.5L13 19V5L7.5 9.500zM16.5 9.500l5 5M21.5 9.500l-5 5",
             Glyph::Ban => "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM6 6l12 12",

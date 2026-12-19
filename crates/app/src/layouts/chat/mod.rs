@@ -11,7 +11,7 @@ use super::{MemberGroups, SettingsTab, cap, use_words};
 use crate::{
     Route,
     components::{Avatar, Glyph, Icon, ServerIcon, local_time, name_hue},
-    pages::{ChannelChat, Dialog, MessageActions, MessageContent, Reactions, ReplyQuote, channel_glyph},
+    pages::{ChannelChat, Dialog, HeaderTools, MessageActions, MessageContent, Reactions, ReplyQuote, channel_glyph},
     session::use_session,
     store::{Connection, Rights, use_store},
 };
@@ -94,6 +94,7 @@ pub fn ServerView(
                                         small { class: "muted ellipsis", "{server.name} · {member_count} üye" }
                                     }
                                 }
+                                HeaderTools {}
                             }
                             ChannelChat { channel: c.clone() }
                         }

@@ -6,7 +6,8 @@ use axum::{
     http::StatusCode,
 };
 use shared::{
-    ATTACHMENTS_PER_MESSAGE, Channel, ChannelKind, EditMessage, MESSAGE_PAGE, MarkRead, Message, MessageQuery, Perm,
+    AROUND_PAGE, ATTACHMENTS_PER_MESSAGE, Channel, ChannelKind, ConversationKind, CreatePoll, EditMessage, MESSAGE_PAGE, POLL_OPTION_MAX,
+    POLL_OPTIONS, POLL_QUESTION_MAX, MarkRead, Message, MessageQuery, Perm,
     REACTIONS_PER_MESSAGE, Reaction, SendMessage, ServerEvent, Unread, clean_message, is_reaction_emoji, markdown, role_handle,
 };
 use uuid::Uuid;
@@ -21,33 +22,33 @@ use crate::{
         social,
     },
     error::{AppError, AppResult},
-    select_messages, uploads,
+    previews, select_messages, uploads,
 };
 
 /// Mesajların yazıldığı yer. Uç noktalardaki `{id}` ikisinden biri olabilir.
 pub enum Place {
     /// Kanal ve isteği yapanın sunucudaki yetkileri.
     Channel(Channel, Access),
-    /// Sohbetin id'si ve üyeleri (kendisi dahil).
-    Conversation(Uuid, Vec<Uuid>),
+    /// Sohbetin id'si, üyeleri (kendisi dahil) ve grup olup olmadığı.
+    Conversation(Uuid, Vec<Uuid>, bool),
 }
 
 impl Place {
-    fn id(&self) -> Uuid {
+    pub fn id(&self) -> Uuid {
         match self {
             Place::Channel(c, _) => c.id,
-            Place::Conversation(id, _) => *id,
+            Place::Conversation(id, ..) => *id,
         }
     }
 
     /// Buradaki mesajları gören herkese gönderir.
-    async fn broadcast(&self, state: &AppState, event: &ServerEvent) {
+    pub async fn broadcast(&self, state: &AppState, event: &ServerEvent) {
         match self {
             Place::Channel(channel, access) => match access::viewers(&state.db, &access.server, channel).await {
                 Ok(ids) => state.hub.send_to(&ids, event),
                 Err(e) => tracing::error!("kanalı görenler alınamadı: {e}"),
             },
-            Place::Conversation(_, members) => state.hub.send_to(members, event),
+            Place::Conversation(_, members, _) => state.hub.send_to(members, event),
         }
     }
 }
@@ -66,11 +67,12 @@ pub async fn place_for_user(state: &AppState, id: Uuid, user_id: Uuid) -> AppRes
     if !members.contains(&user_id) {
         return Err(not_found());
     }
-    Ok(Place::Conversation(id, members))
+    let group = matches!(social::conversation_info(&state.db, id).await?, Some((ConversationKind::GroupDm, _)));
+    Ok(Place::Conversation(id, members, group))
 }
 
 /// Kullanıcı buraya yazabilir mi?
-async fn check_can_write(state: &AppState, place: &Place) -> AppResult<()> {
+pub async fn check_can_write(state: &AppState, place: &Place) -> AppResult<()> {
     match place {
         Place::Channel(channel, access) => {
             if channel.kind == ChannelKind::Voice {
@@ -89,7 +91,7 @@ async fn check_can_write(state: &AppState, place: &Place) -> AppResult<()> {
     }
 }
 
-fn check_not_silenced(access: &Access) -> AppResult<()> {
+pub fn check_not_silenced(access: &Access) -> AppResult<()> {
     if access.standing.is_silenced(chrono::Utc::now()) && !access.can(Perm::Administrator) {
         return Err(AppError::forbidden("Bu sunucuda susturuldun; mesaj yazamaz ve tepki veremezsin."));
     }
@@ -97,7 +99,7 @@ fn check_not_silenced(access: &Access) -> AppResult<()> {
 }
 
 /// Kanalda verilen izin var mı? DM'lerde kısıtlama yoktur.
-fn check_perm(place: &Place, perm: Perm, message: &str) -> AppResult<()> {
+pub fn check_perm(place: &Place, perm: Perm, message: &str) -> AppResult<()> {
     match place {
         Place::Channel(channel, access) if !access.in_channel(channel).has(perm) => Err(AppError::forbidden(message)),
         _ => Ok(()),
@@ -105,8 +107,8 @@ fn check_perm(place: &Place, perm: Perm, message: &str) -> AppResult<()> {
 }
 
 /// Birebir sohbette iki taraftan biri engellediyse yazılamaz, tepki verilemez.
-async fn check_not_blocked(state: &AppState, place: &Place) -> AppResult<()> {
-    if let Place::Conversation(_, members) = place {
+pub async fn check_not_blocked(state: &AppState, place: &Place) -> AppResult<()> {
+    if let Place::Conversation(_, members, false) = place {
         if let [a, b] = members[..] {
             if social::blocked_between(&state.db, a, b).await? {
                 return Err(AppError::forbidden("Bu kişiye mesaj gönderemezsin."));
@@ -117,14 +119,14 @@ async fn check_not_blocked(state: &AppState, place: &Place) -> AppResult<()> {
 }
 
 /// Mesajı ve bulunduğu yeri getirir. Göremeyen kişi için de 404.
-async fn message_for_user(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<(MessageRow, Place)> {
+pub async fn message_for_user(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<(MessageRow, Place)> {
     let not_found = || AppError::not_found("Mesaj bulunamadı.");
     let row = messages::find_row(&state.db, id).await?.ok_or_else(not_found)?;
     let place = place_for_user(state, row.channel_id, user_id).await.map_err(|_| not_found())?;
     Ok((row, place))
 }
 
-async fn load_one(state: &AppState, id: Uuid) -> AppResult<Message> {
+pub async fn load_one(state: &AppState, id: Uuid) -> AppResult<Message> {
     let row = messages::find_row(&state.db, id).await?.ok_or_else(|| AppError::not_found("Mesaj bulunamadı."))?;
     messages::load(&state.db, vec![row]).await?.pop().ok_or_else(|| AppError::internal("mesaj yüklenemedi"))
 }
@@ -156,7 +158,7 @@ async fn resolve_mentions(state: &AppState, place: &Place, content: &str) -> App
     };
     let scope = match place {
         Place::Channel(_, access) => access.server.id,
-        Place::Conversation(id, _) => *id,
+        Place::Conversation(id, ..) => *id,
     };
     let found: Vec<(Uuid, String)> = sqlx::query_as(query).bind(scope).bind(&names).fetch_all(&state.db).await?;
     names.retain(|n| !found.iter().any(|(_, username)| username == n));
@@ -178,20 +180,160 @@ pub async fn list(
     Query(q): Query<MessageQuery>,
 ) -> AppResult<Json<Vec<Message>>> {
     let place = place_for_user(&state, channel_id, auth.user.id).await?;
+    let is_dm = matches!(place, Place::Conversation(..));
+    let older = async |before: Option<Uuid>, limit: i64| -> sqlx::Result<Vec<MessageRow>> {
+        let mut rows: Vec<MessageRow> = sqlx::query_as(select_messages!(
+            "WHERE ((m.channel_id = $1 AND NOT $4) OR (m.conversation_id = $1 AND $4))
+               AND m.deleted_at IS NULL AND ($2::uuid IS NULL OR m.id < $2)
+             ORDER BY m.id DESC LIMIT $3"
+        ))
+        .bind(channel_id)
+        .bind(before)
+        .bind(limit)
+        .bind(is_dm)
+        .fetch_all(&state.db)
+        .await?;
+        rows.reverse();
+        Ok(rows)
+    };
+    // `inclusive`: verilen mesajın kendisi de gelsin.
+    let newer = async |from: Uuid, inclusive: bool, limit: i64| -> sqlx::Result<Vec<MessageRow>> {
+        sqlx::query_as(select_messages!(
+            "WHERE ((m.channel_id = $1 AND NOT $4) OR (m.conversation_id = $1 AND $4))
+               AND m.deleted_at IS NULL AND (m.id > $2 OR (m.id = $2 AND $5))
+             ORDER BY m.id LIMIT $3"
+        ))
+        .bind(channel_id)
+        .bind(from)
+        .bind(limit)
+        .bind(is_dm)
+        .bind(inclusive)
+        .fetch_all(&state.db)
+        .await
+    };
     let limit = q.limit.unwrap_or(MESSAGE_PAGE).clamp(1, 100);
-    let mut rows: Vec<MessageRow> = sqlx::query_as(select_messages!(
-        "WHERE ((m.channel_id = $1 AND NOT $4) OR (m.conversation_id = $1 AND $4))
-           AND m.deleted_at IS NULL AND ($2::uuid IS NULL OR m.id < $2)
-         ORDER BY m.id DESC LIMIT $3"
-    ))
-    .bind(channel_id)
-    .bind(q.before)
-    .bind(limit)
-    .bind(matches!(place, Place::Conversation(..)))
-    .fetch_all(&state.db)
-    .await?;
-    rows.reverse();
+    let rows = match (q.around, q.after) {
+        (Some(id), _) => {
+            let mut rows = older(Some(id), AROUND_PAGE).await?;
+            rows.extend(newer(id, true, AROUND_PAGE + 1).await?);
+            rows
+        }
+        (None, Some(id)) => newer(id, false, limit).await?,
+        _ => older(q.before, limit).await?,
+    };
     Ok(Json(messages::load(&state.db, rows).await?))
+}
+
+/// Kaydedilecek mesaj; metni temizlenmiş ve izinleri denetlenmiş olmalı.
+#[derive(Default)]
+pub struct NewMessage {
+    pub content: String,
+    pub nonce: Option<Uuid>,
+    pub reply_to: Option<Uuid>,
+    /// Yazarın yüklediği, henüz gönderilmemiş dosyalar.
+    pub attachments: Vec<Uuid>,
+    pub mentions: Vec<Uuid>,
+    pub mention_roles: Vec<Uuid>,
+    pub mentions_everyone: bool,
+    pub forwarded: bool,
+    pub poll: Option<CreatePoll>,
+}
+
+/// Mesajı kaydeder, görenlere gönderir ve bağlantı önizlemelerini arka planda başlatır.
+pub async fn create_message(state: &AppState, me: Uuid, place: &Place, new: NewMessage) -> AppResult<Message> {
+    let place_id = place.id();
+    // Birebir sohbetin ilk mesajı mı? Öyleyse karşı tarafın listesine de eklenecek.
+    let (channel, conversation, first_in_conversation) = match place {
+        Place::Channel(..) => (Some(place_id), None, false),
+        Place::Conversation(id, ..) => {
+            let any: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messages WHERE conversation_id = $1)")
+                .bind(id)
+                .fetch_one(&state.db)
+                .await?;
+            (None, Some(*id), !any)
+        }
+    };
+
+    let id = Uuid::now_v7();
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "INSERT INTO messages (id, channel_id, conversation_id, author_id, content, nonce, reply_to, mentions, mentions_everyone,
+                               mention_roles, forwarded)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+    )
+    .bind(id)
+    .bind(channel)
+    .bind(conversation)
+    .bind(me)
+    .bind(&new.content)
+    .bind(new.nonce)
+    .bind(new.reply_to)
+    .bind(&new.mentions)
+    .bind(new.mentions_everyone)
+    .bind(&new.mention_roles)
+    .bind(new.forwarded)
+    .execute(&mut *tx)
+    .await?;
+    if !new.attachments.is_empty() {
+        // Sadece kendi yüklediği ve henüz kullanılmamış dosyalar.
+        let claimed = sqlx::query(
+            "UPDATE attachments SET message_id = $1, position = array_position($2, id)
+             WHERE id = ANY($2) AND uploader_id = $3 AND message_id IS NULL",
+        )
+        .bind(id)
+        .bind(&new.attachments)
+        .bind(me)
+        .execute(&mut *tx)
+        .await?;
+        if claimed.rows_affected() != new.attachments.len() as u64 {
+            return Err(AppError::bad_request("file_not_found", "Dosya bulunamadı. Yeniden yüklemeyi dene."));
+        }
+    }
+    if let Some(poll) = &new.poll {
+        sqlx::query("INSERT INTO polls (message_id, multiple, closes_at) VALUES ($1, $2, $3)")
+            .bind(id)
+            .bind(poll.multiple)
+            .bind(poll.hours.map(|h| chrono::Utc::now() + chrono::Duration::hours(h)))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO poll_options (message_id, position, text) SELECT $1, (i - 1)::int, t FROM unnest($2::text[]) WITH ORDINALITY x(t, i)")
+            .bind(id)
+            .bind(&poll.options)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    // Yazan kişi, yazdığı yeri okumuş demektir.
+    messages::mark_read(&state.db, me, place_id, id).await?;
+    let message = load_one(state, id).await?;
+
+    if let (true, Place::Conversation(id, members, _)) = (first_in_conversation, place) {
+        send_conversation(state, *id, members).await?;
+    }
+    place.broadcast(state, &ServerEvent::MessageCreated(message.clone())).await;
+    if message.poll.is_none() {
+        previews::fetch_in_background(state, &message);
+    }
+    Ok(message)
+}
+
+/// Anketi denetler, seçeneklerdeki boşlukları temizler.
+fn clean_poll(question: &str, poll: CreatePoll) -> AppResult<CreatePoll> {
+    let bad = |m: &str| Err(AppError::bad_request("invalid_poll", m));
+    if question.chars().count() > POLL_QUESTION_MAX {
+        return bad("Anket sorusu en fazla 300 karakter olabilir.");
+    }
+    let options: Vec<String> = poll.options.iter().map(|o| o.trim().to_string()).filter(|o| !o.is_empty()).collect();
+    if !POLL_OPTIONS.contains(&options.len()) {
+        return bad("Ankette 2-10 seçenek olmalı.");
+    }
+    if options.iter().any(|o| o.chars().count() > POLL_OPTION_MAX) {
+        return bad("Seçenekler en fazla 100 karakter olabilir.");
+    }
+    if poll.hours.is_some_and(|h| !(1..=24 * 30).contains(&h)) {
+        return bad("Anket süresi 1 saat ile 30 gün arasında olmalı.");
+    }
+    Ok(CreatePoll { options, ..poll })
 }
 
 /// `POST /api/channels/{id}/messages`
@@ -210,6 +352,10 @@ pub async fn send(
     let content = clean_message(&req.content, !req.attachments.is_empty()).map_err(|m| AppError::bad_request("invalid_message", m))?;
     if req.attachments.len() > ATTACHMENTS_PER_MESSAGE {
         return Err(AppError::bad_request("too_many_files", format!("Bir mesaja en fazla {ATTACHMENTS_PER_MESSAGE} dosya eklenebilir.")));
+    }
+    let poll = req.poll.map(|p| clean_poll(&content, p)).transpose()?;
+    if poll.is_some() && (content.is_empty() || !req.attachments.is_empty()) {
+        return Err(AppError::bad_request("invalid_poll", "Anketin bir sorusu olmalı ve dosya eklenemez."));
     }
 
     // Aynı nonce ile daha önce kaydedilmişse onu döndür (tekrar deneme).
@@ -234,66 +380,22 @@ pub async fn send(
             mentions.push(target.author_id);
         }
     }
-
-    // Sohbetin ilk mesajı mı? Öyleyse karşı tarafın listesine de eklenecek.
-    let (channel, conversation, first_in_conversation) = match place {
-        Place::Channel(..) => (Some(channel_id), None, false),
-        Place::Conversation(id, _) => {
-            let any: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messages WHERE conversation_id = $1)")
-                .bind(id)
-                .fetch_one(&state.db)
-                .await?;
-            (None, Some(id), !any)
-        }
+    let new = NewMessage {
+        content,
+        nonce: req.nonce,
+        reply_to: req.reply_to,
+        attachments: req.attachments,
+        mentions,
+        mention_roles,
+        mentions_everyone: everyone,
+        forwarded: false,
+        poll,
     };
-
-    let id = Uuid::now_v7();
-    let mut tx = state.db.begin().await?;
-    sqlx::query(
-        "INSERT INTO messages (id, channel_id, conversation_id, author_id, content, nonce, reply_to, mentions, mentions_everyone, mention_roles)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-    )
-    .bind(id)
-    .bind(channel)
-    .bind(conversation)
-    .bind(me)
-    .bind(&content)
-    .bind(req.nonce)
-    .bind(req.reply_to)
-    .bind(&mentions)
-    .bind(everyone)
-    .bind(&mention_roles)
-    .execute(&mut *tx)
-    .await?;
-    if !req.attachments.is_empty() {
-        // Sadece kendi yüklediği ve henüz kullanılmamış dosyalar.
-        let claimed = sqlx::query(
-            "UPDATE attachments SET message_id = $1, position = array_position($2, id)
-             WHERE id = ANY($2) AND uploader_id = $3 AND message_id IS NULL",
-        )
-        .bind(id)
-        .bind(&req.attachments)
-        .bind(me)
-        .execute(&mut *tx)
-        .await?;
-        if claimed.rows_affected() != req.attachments.len() as u64 {
-            return Err(AppError::bad_request("file_not_found", "Dosya bulunamadı. Yeniden yüklemeyi dene."));
-        }
-    }
-    tx.commit().await?;
-    // Yazan kişi, yazdığı yeri okumuş demektir.
-    messages::mark_read(&state.db, me, channel_id, id).await?;
-    let message = load_one(&state, id).await?;
-
-    if let (true, Place::Conversation(id, members)) = (first_in_conversation, &place) {
-        send_conversation(&state, *id, members).await?;
-    }
-    place.broadcast(&state, &ServerEvent::MessageCreated(message.clone())).await;
-    Ok((StatusCode::CREATED, Json(message)))
+    Ok((StatusCode::CREATED, Json(create_message(&state, me, &place, new).await?)))
 }
 
 /// Sohbetin son halini her üyeye kendi gözünden gönderir.
-async fn send_conversation(state: &AppState, id: Uuid, members: &[Uuid]) -> AppResult<()> {
+pub async fn send_conversation(state: &AppState, id: Uuid, members: &[Uuid]) -> AppResult<()> {
     for &member in members {
         if let Some(c) = social::conversations(&state.db, &state.hub, member, Some(id)).await?.pop() {
             state.hub.send_to_user(member, &ServerEvent::ConversationUpdated(c));
@@ -312,6 +414,9 @@ pub async fn edit(
     let (row, place) = message_for_user(&state, id, auth.user.id).await?;
     if row.author_id != auth.user.id {
         return Err(AppError::forbidden("Sadece kendi mesajını düzenleyebilirsin."));
+    }
+    if load_one(&state, id).await?.poll.is_some() {
+        return Err(AppError::bad_request("poll", "Anketler düzenlenemez."));
     }
     check_can_write(&state, &place).await?;
     let has_files: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM attachments WHERE message_id = $1)")
@@ -340,6 +445,9 @@ pub async fn edit(
     .await?;
     let message = load_one(&state, id).await?;
     place.broadcast(&state, &ServerEvent::MessageUpdated(message.clone())).await;
+    if markdown::links(&message.content) != markdown::links(&row.content) {
+        previews::fetch_in_background(&state, &message);
+    }
     Ok(Json(message))
 }
 
@@ -352,11 +460,13 @@ pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Pat
         return Err(AppError::forbidden("Bu mesajı silemezsin."));
     }
     let mut tx = state.db.begin().await?;
-    sqlx::query("UPDATE messages SET deleted_at = now(), content = '', mentions = '{}', mention_roles = '{}', mentions_everyone = false WHERE id = $1")
+    sqlx::query("UPDATE messages SET deleted_at = now(), content = '', pinned_at = NULL, mentions = '{}', mention_roles = '{}', mentions_everyone = false WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM reactions WHERE message_id = $1").bind(id).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM polls WHERE message_id = $1").bind(id).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM bookmarks WHERE message_id = $1").bind(id).execute(&mut *tx).await?;
     let files: Vec<Uuid> = sqlx::query_scalar("DELETE FROM attachments WHERE message_id = $1 RETURNING id")
         .bind(id)
         .fetch_all(&mut *tx)
@@ -366,10 +476,11 @@ pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Pat
         uploads::remove_file(&state.config, file).await;
     }
 
+    previews::clear(&state, id).await?;
     let channel_id = place.id();
     place.broadcast(&state, &ServerEvent::MessageDeleted { channel_id, message_id: id }).await;
     // Sohbet listesinde bir önceki mesaj görünsün.
-    if let Place::Conversation(id, members) = &place {
+    if let Place::Conversation(id, members, _) = &place {
         send_conversation(&state, *id, members).await?;
     }
     Ok(StatusCode::NO_CONTENT)

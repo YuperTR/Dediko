@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::{
     Route, api,
     components::{Avatar, ErrorBox, Glyph, Icon, Modal, name_hue},
-    pages::{chat::ChatView, moderation::MemberAdmin},
+    pages::{GroupModal, HeaderTools, chat::ChatView, groups::GroupInfo, moderation::MemberAdmin},
     session::use_session,
     store::{Event, Store, use_store},
 };
@@ -29,6 +29,7 @@ pub fn DmPage(id: Uuid) -> Element {
     };
     let title = c.title();
     let peer = c.peer().cloned();
+    let is_group = peer.is_none();
     let blocked = peer.as_ref().is_some_and(|p| store.relation(p.id) == Some(RelationKind::Blocked));
 
     rsx! {
@@ -47,19 +48,28 @@ pub fn DmPage(id: Uuid) -> Element {
                     }
                     if let Some(cs) = &p.custom_status { span { class: "muted topic", "{cs}" } }
                 } else {
-                    h2 { "{title}" }
+                    button { class: "header-person", title: "Grup bilgisi", onclick: move |_| profile.set(true),
+                        Avatar { name: title.clone(), url: None::<String>, size: 30 }
+                        div { class: "member-text",
+                            h2 { "{title}" }
+                            small { class: "muted ellipsis", "{c.members.len() + 1} kişi" }
+                        }
+                    }
                 }
+                HeaderTools {}
             }
             ChatView { id: c.id, server_id: None,
                 intro_title: "{title}",
-                intro_text: "{title} ile mesajlaşmanın başlangıcı.",
-                placeholder: "{title} kişisine mesaj gönder",
+                intro_text: if is_group { "Grubun başlangıcı.".to_string() } else { format!("{title} ile mesajlaşmanın başlangıcı.") },
+                placeholder: if is_group { format!("{title} grubuna mesaj gönder") } else { format!("{title} kişisine mesaj gönder") },
                 permissions: Permissions::default_role(),
-                show_author: false,
+                show_author: is_group,
                 disabled: blocked.then(|| "Bu kişiyi engelledin. Mesajlaşmak için profilinden engeli kaldır.".to_string()) }
         }
-        if let (true, Some(p)) = (profile(), peer) {
-            ProfileModal { user: p, on_close: move |_| profile.set(false) }
+        match peer {
+            _ if !profile() => rsx! {},
+            Some(p) => rsx! { ProfileModal { user: p, on_close: move |_| profile.set(false) } },
+            None => rsx! { GroupInfo { group: c, on_close: move |_| profile.set(false) } },
         }
     }
 }
@@ -77,6 +87,7 @@ enum Tab {
 pub fn FriendsPage() -> Element {
     let store = use_store();
     let mut tab = use_signal(|| Tab::Online);
+    let mut new_group = use_signal(|| false);
     let mut profile = use_signal(|| None::<PublicUser>);
     let incoming = store.incoming_count();
 
@@ -105,6 +116,7 @@ pub fn FriendsPage() -> Element {
         header { class: "channel-header friends-header",
             Link { class: "icon-button back-link", to: Route::Home {}, title: "Geri", Icon { glyph: Glyph::Back } }
             h2 { "Arkadaşlar" }
+            button { class: "new-group", onclick: move |_| new_group.set(true), Icon { glyph: Glyph::People, size: 16 } "Yeni grup" }
             div { class: "segmented", role: "tablist",
                 for (t, label) in [(Tab::Online, "Çevrimiçi"), (Tab::All, "Tümü"), (Tab::Pending, "Bekleyen"),
                                    (Tab::Blocked, "Engellenen"), (Tab::Add, "Arkadaş ekle")] {
@@ -129,6 +141,7 @@ pub fn FriendsPage() -> Element {
                 }
             }
         }
+        if new_group() { GroupModal { on_close: move |_| new_group.set(false) } }
         if let Some(user) = profile() {
             ProfileModal { user, on_close: move |_| profile.set(None) }
         }

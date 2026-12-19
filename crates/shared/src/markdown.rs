@@ -255,6 +255,26 @@ pub fn mentions(content: &str) -> (Vec<String>, bool) {
     (names, everyone)
 }
 
+/// Metindeki bağlantılar, tekrarsız. Kod ve spoiler içindekiler sayılmaz.
+pub fn links(content: &str) -> Vec<String> {
+    fn walk(list: &[Inline], out: &mut Vec<String>) {
+        for x in list {
+            match x {
+                Inline::Link(url) if !out.contains(url) => out.push(url.clone()),
+                Inline::Bold(v) | Inline::Italic(v) | Inline::Strike(v) => walk(v, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for block in parse(content) {
+        if let Block::Text(v) | Block::Quote(v) = &block {
+            walk(v, &mut out);
+        }
+    }
+    out
+}
+
 /// Biçim işaretleri atılmış, tek satırlık kısa metin: listeler ve yanıt alıntıları için.
 /// Spoiler'ların içeriği gösterilmez.
 pub fn plain(content: &str, max: usize) -> String {
@@ -339,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn links() {
+    fn link_tokens() {
         assert_eq!(inline("bak https://a.com/b_c_d."), vec![t("bak "), Inline::Link("https://a.com/b_c_d".into()), t(".")]);
         assert_eq!(inline("(http://a.com)"), vec![t("("), Inline::Link("http://a.com".into()), t(")")]);
         assert_eq!(inline("javascript:alert(1) https://"), vec![t("javascript:alert(1) https://")]);
@@ -360,6 +380,11 @@ mod tests {
     }
 
     /// Her metin çökmeden ve makul sürede ayrıştırılmalı.
+    #[test]
+    fn link_list() {
+        assert_eq!(links("https://a.com **https://b.com** https://a.com ||https://c.com|| `https://d.com`"), ["https://a.com", "https://b.com"]);
+    }
+
     #[test]
     fn hostile_input() {
         for pat in ["*", "_", "**a", "||", "`", "*a_", "> ", "\\", "~~||**__*_", "```", "@", "https://"] {

@@ -8,7 +8,7 @@ use super::super::{ServerMenu, use_words};
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon},
-    pages::{Dialog, channel_glyph},
+    pages::{Dialog, GroupModal, channel_glyph},
     store::{Rights, use_store},
 };
 
@@ -21,6 +21,7 @@ pub fn Sidebar(server: Option<ServerDetail>, active: Option<Uuid>, rights: Right
     let store = use_store();
     let w = use_words();
     let mut menu = use_signal(|| false);
+    let mut new_group = use_signal(|| false);
     let dms_collapsed = store.collapsed.read().contains(&DMS);
     let conversations: Vec<Conversation> =
         store.conversations.read().iter().filter(|c| !dms_collapsed || active == Some(c.id) || store.unread_in(c.id).0 > 0).cloned().collect();
@@ -83,9 +84,11 @@ pub fn Sidebar(server: Option<ServerDetail>, active: Option<Uuid>, rights: Right
                         DmRow { key: "{c.id}", active: active == Some(c.id), conversation: c }
                     }
                     Link { class: "add-row", to: Route::FriendsPage {}, Icon { glyph: Glyph::Plus, size: 16 } "Yeni mesaj" }
+                    button { class: "add-row", onclick: move |_| new_group.set(true), Icon { glyph: Glyph::People, size: 16 } "Yeni grup" }
                 }
             }
         }
+        if new_group() { GroupModal { on_close: move |_| new_group.set(false) } }
     }
 }
 

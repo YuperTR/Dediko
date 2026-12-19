@@ -118,6 +118,7 @@ pub fn Composer(placeholder: String) -> Element {
     let session = use_session();
     let chat = use_context::<Chat>();
     let (mut uploads, mut replying, mut editing, mut picker) = (chat.uploads, chat.replying, chat.editing, chat.picker);
+    let mut polling = chat.polling;
     let mut text = use_signal(String::new);
     let mut cursor = use_signal(|| 0usize);
     let mut selected = use_signal(|| 0usize);
@@ -262,6 +263,7 @@ pub fn Composer(placeholder: String) -> Element {
                         }
                     }
                 }
+                button { class: "icon-button", r#type: "button", title: "Anket oluştur", onclick: move |_| polling.set(true), Icon { glyph: Glyph::Poll } }
                 button { class: "icon-button", r#type: "button", title: "Emoji ekle",
                     onclick: move |e: MouseEvent| { let p = e.client_coordinates(); picker.set(Some((PickerTarget::Composer, p.x, p.y))) },
                     Icon { glyph: Glyph::Smile } }
@@ -290,7 +292,7 @@ pub fn Composer(placeholder: String) -> Element {
                         // Boş kutuda yukarı ok, son mesajımı düzenler.
                         Key::ArrowUp if text.peek().is_empty() => {
                             let last = store.messages.peek().get(&chat.id)
-                                .and_then(|l| l.items.iter().rev().find(|m| Some(m.author.id) == me).map(|m| m.id));
+                                .and_then(|l| l.items.iter().rev().find(|m| Some(m.author.id) == me && m.poll.is_none()).map(|m| m.id));
                             if last.is_some() { e.prevent_default(); editing.set(last) }
                         }
                         _ => {}

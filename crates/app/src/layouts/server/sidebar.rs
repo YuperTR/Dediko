@@ -8,7 +8,7 @@ use super::super::ServerMenu;
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon, Menu, presence_of},
-    pages::{Dialog, StatusPicker, channel_glyph},
+    pages::{Dialog, GroupModal, SavedButton, StatusPicker, channel_glyph},
     session::use_session,
     store::{Rights, use_store},
 };
@@ -25,6 +25,7 @@ pub fn HomeLayout() -> Element {
     };
     let my_id = session.read().me().map(|m| m.id);
     let incoming = store.incoming_count();
+    let mut new_group = use_signal(|| false);
     let nav_class = |on: bool| if on { "home-link active" } else { "home-link" };
 
     rsx! {
@@ -38,10 +39,12 @@ pub fn HomeLayout() -> Element {
                         Icon { glyph: Glyph::People } span { "Arkadaşlar" }
                         if incoming > 0 { span { class: "badge", title: "Bekleyen istek", "{incoming}" } }
                     }
+                    SavedButton { class: "home-link" }
                 }
                 div { class: "category-header dm-heading",
                     span { "Direkt mesajlar" }
                     Link { class: "icon-button", to: Route::FriendsPage {}, title: "Yeni sohbet", Icon { glyph: Glyph::Plus, size: 16 } }
+                    button { class: "icon-button", title: "Yeni grup", onclick: move |_| new_group.set(true), Icon { glyph: Glyph::People, size: 16 } }
                 }
                 nav { class: "channel-list dm-list", aria_label: "Direkt mesajlar",
                     for c in store.conversations.read().iter().cloned() {
@@ -55,6 +58,7 @@ pub fn HomeLayout() -> Element {
             }
             section { class: "channel-view", Outlet::<Route> {} }
         }
+        if new_group() { GroupModal { on_close: move |_| new_group.set(false) } }
     }
 }
 

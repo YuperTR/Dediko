@@ -3,10 +3,14 @@
 mod auth;
 mod chat;
 mod composer;
+mod forward;
+mod groups;
 mod home;
 mod invite;
 mod message_parts;
 mod moderation;
+mod panel;
+mod polls;
 mod roles;
 mod server;
 mod server_modals;
@@ -16,9 +20,11 @@ mod social;
 
 pub use auth::{Login, Register};
 pub use chat::ChannelChat;
+pub use groups::GroupModal;
 pub use home::Home;
 pub use invite::InvitePage;
 pub use message_parts::{MessageActions, MessageContent, Reactions, ReplyQuote};
+pub use panel::{HeaderTools, SavedButton, SidePanel};
 pub use server::{Dialog, ServerDialogs, ServerPage, ServerPane, channel_glyph};
 pub use server_modals::{CreateServerModal, JoinServerModal};
 pub use server_settings::ServerSettingsPage;

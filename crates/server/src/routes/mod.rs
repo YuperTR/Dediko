@@ -1,8 +1,10 @@
 mod attachments;
 mod auth;
 mod channels;
+mod groups;
 mod health;
 mod invites;
+mod message_extras;
 mod messages;
 mod moderation;
 mod roles;
@@ -20,6 +22,8 @@ use shared::{ATTACHMENT_MAX_BYTES, AVATAR_MAX_BYTES};
 use tower_http::services::ServeDir;
 
 use crate::AppState;
+
+pub use messages::{load_one, place_for_user};
 
 pub fn router(state: AppState) -> Router {
     // Resim yüklenen uç noktalar için gövde sınırı (varsayılan 2 MB).
@@ -43,6 +47,9 @@ pub fn router(state: AppState) -> Router {
         .route("/friends/{id}", put(social::add_friend).delete(social::remove_friend))
         .route("/blocks/{id}", put(social::block).delete(social::unblock))
         .route("/conversations", get(social::conversations).post(social::open_conversation))
+        .route("/groups", post(groups::create))
+        .route("/groups/{id}", patch(groups::rename))
+        .route("/groups/{id}/members/{user}", put(groups::add).delete(groups::remove))
         // Sunucular
         .route("/servers", get(servers::list).post(servers::create))
         .route("/servers/{id}", get(servers::get).patch(servers::update).delete(servers::delete))
@@ -70,6 +77,13 @@ pub fn router(state: AppState) -> Router {
         .route("/unread", get(messages::unread))
         .route("/messages/{id}", patch(messages::edit).delete(messages::delete))
         .route("/messages/{id}/reactions/{emoji}", put(messages::add_reaction).delete(messages::remove_reaction))
+        .route("/messages/{id}/pin", put(message_extras::pin).delete(message_extras::unpin))
+        .route("/messages/{id}/vote", put(message_extras::vote))
+        .route("/messages/{id}/forward", post(message_extras::forward))
+        .route("/channels/{id}/pins", get(message_extras::pins))
+        .route("/bookmarks", get(message_extras::bookmarks))
+        .route("/bookmarks/{id}", put(message_extras::save).delete(message_extras::unsave))
+        .route("/search", get(message_extras::search))
         // Mesajlara eklenen dosyalar
         .route("/attachments", post(attachments::upload).layer(DefaultBodyLimit::max(ATTACHMENT_MAX_BYTES + 1024)))
         .route("/attachments/{id}", get(attachments::download).delete(attachments::delete))
@@ -84,5 +98,6 @@ pub fn router(state: AppState) -> Router {
         // Sadece herkese açık klasörler; mesaj dosyaları (`files/`) buradan verilmez.
         .nest_service("/uploads/avatars", ServeDir::new(state.config.upload_dir.join("avatars")))
         .nest_service("/uploads/icons", ServeDir::new(state.config.upload_dir.join("icons")))
+        .nest_service("/uploads/previews", ServeDir::new(state.config.upload_dir.join("previews")))
         .with_state(state)
 }

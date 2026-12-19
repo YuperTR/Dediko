@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 10. günün sonu.
+> Son güncelleme: 11. günün sonu.
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -25,8 +25,8 @@
 | 8 | ✅ | Çalışma alanı düzeni (Slack tarzı), düzen geçişi ve tema |
 | 9 | ✅ | Mesaj düzenleme/silme/yanıt/tepki/mention/Markdown, dosya, okunmamış sayaçları |
 | 10 | ✅ | Roller, izinler, özel kanallar, kanal izinleri, moderasyon, @rol anması |
-| **11** | **sıradaki** | **Arama, sabitleme, yer imleri, grup DM, iletme, anket, bağlantı önizlemesi** |
-| 12 | | Bildirimler, sessize alma, gizlilik, i18n, kısayollar, hesap silme |
+| 11 | ✅ | Arama, sabitleme, kayıtlı mesajlar, grup sohbeti, iletme, anket, bağlantı önizlemesi, dosyalar sekmesi |
+| **12** | **sıradaki** | **Bildirimler, sessize alma, gizlilik, i18n, kısayollar, hesap silme** |
 | 13 | | P2: birebir sesli ve görüntülü arama |
 | 14 | | Hata düzeltme, demo verisi, prova |
 
@@ -83,6 +83,12 @@ crates/
 - **Özel kanal:** `is_private` ise görmek için rollerden birine o kanalda "gör" izni verilmiş olmalı. Kanal olayları ve mesajlar sadece görenlere gider (`access::viewers`). Rol ya da izin değişince her üyeye görebildiği kanalların tamamı gönderilir (`ChannelsSynced`).
 - **Susturma** (`server_mutes`): süreliyse zaman aşımı, süresizse susturma. Üyelikten ayrı durur; çıkıp girmek kaldırmaz.
 - **@rol:** boşluklar tire olur (`@takım-lideri`), büyük/küçük harf ve i/ı önemsizdir. İzni olmayanın yazdığı @herkes ve @rol düz yazı kalır.
+- **Yan panel** ([crates/app/src/pages/panel.rs](crates/app/src/pages/panel.rs)): arama, sabitlenenler, dosyalar ve kayıtlılar tek panelde, üç düzende aynı. Açık olan kanal ya da sohbeti izler (`Store::panel`).
+- **Mesaja gitme:** `Store::go_to` (ya da `store.jump`). Mesaj yüklü değilse çevresi yüklenir; o sırada listede `has_newer` açıktır, yeni gelen mesajlar araya girmesin diye eklenmez.
+- **Arama:** PostgreSQL tam metin (`messages.search`, `simple` sözlük). ı/I/İ/i aynı sayılır, kelime başından eşleşir ("topl" → "toplantı"). Sadece görülebilen kanal ve sohbetler aranır.
+- **Anket** bir mesajdır; sorusu mesajın metni. Düzenlenmez ve iletilmez.
+- **Grup sohbeti** `conversations.kind = 'group_dm'`. Sadece arkadaşlar eklenir. Kuran yönetir; ayrılırsa en eski üyeye geçer, son kişi ayrılınca silinir.
+- **Bağlantı önizlemesi** ([crates/server/src/previews.rs](crates/server/src/previews.rs)): sayfayı sunucu açar, yerel ağ adreslerine bağlanmaz, resmi `uploads/previews/` altına kopyalar. Mesaj beklemez; önizleme birkaç saniye sonra `MessageUpdated` ile gelir.
 - **Türkçe:** Kök elemana `lang` atanıyor, böylece CSS büyük harf dönüşümü "SESLİ" doğru çıkıyor. Kanal adları "Genel Sohbet" → "genel-sohbet" (I→ı, İ→i kuralıyla).
 
 ### Veritabanı (migration'lar)
@@ -95,6 +101,7 @@ crates/
 | `0004_social.sql` | `friendships`, `blocks`, `conversations`, `conversation_members`; `messages.conversation_id` |
 | `0005_message_features.sql` | `reactions`, `attachments`, `read_states`; `messages` içinde yanıt ve anmalar |
 | `0006_roles.sql` | `roles`, `member_roles`, `channel_overrides`, `server_mutes`, `bans`; `messages.mention_roles` |
+| `0007_message_extras.sql` | `bookmarks`, `polls`, `poll_options`, `poll_votes`, `link_previews`; `messages` içinde sabitleme, iletme ve arama |
 
 ## Bilinen tuzaklar
 

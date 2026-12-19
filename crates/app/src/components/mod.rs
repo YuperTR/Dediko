@@ -154,6 +154,20 @@ pub async fn read_image(file: dioxus::html::FileData) -> Result<(Vec<u8>, String
     Ok((bytes, content_type))
 }
 
+/// Verilen ekran noktasında açılan menü (mesaj işlemleri gibi).
+#[component]
+pub fn PointMenu(label: String, x: f64, y: f64, on_close: EventHandler<()>, children: Element) -> Element {
+    rsx! {
+        div { class: "menu-backdrop", onclick: move |_| on_close.call(()) }
+        div { class: "menu point-menu", role: "group", aria_label: "{label}", tabindex: "-1",
+            style: "left: clamp(8px, {x - 190.0}px, calc(100vw - 228px)); top: clamp(8px, {y + 12.0}px, calc(100vh - 240px));",
+            onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+            onkeydown: move |e| if e.key() == Key::Escape { on_close.call(()) },
+            {children}
+        }
+    }
+}
+
 /// Metni panoya kopyalar.
 pub fn copy_to_clipboard(text: &str) {
     let text = serde_json::to_string(text).unwrap_or_default();

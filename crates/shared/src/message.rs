@@ -9,6 +9,15 @@ use crate::{markdown, role_handle};
 pub const MESSAGE_MAX: usize = 4000;
 /// Bir seferde yüklenen en fazla mesaj sayısı.
 pub const MESSAGE_PAGE: i64 = 50;
+/// Bir mesajın çevresi yüklenirken ondan önce ve sonra gelen mesaj sayısı.
+pub const AROUND_PAGE: i64 = 25;
+pub const SEARCH_PAGE: i64 = 25;
+pub const PINS_MAX: i64 = 50;
+pub const FORWARD_MAX: usize = 5;
+pub const POLL_QUESTION_MAX: usize = 300;
+pub const POLL_OPTION_MAX: usize = 100;
+pub const POLL_OPTIONS: std::ops::RangeInclusive<usize> = 2..=10;
+pub const PREVIEWS_PER_MESSAGE: usize = 3;
 pub const ATTACHMENT_MAX_BYTES: usize = 25 * 1024 * 1024;
 pub const ATTACHMENTS_PER_MESSAGE: usize = 10;
 /// Bir mesajdaki en fazla farklı tepki emojisi.
@@ -47,6 +56,13 @@ pub struct Message {
     pub mention_roles: Vec<RoleMention>,
     pub attachments: Vec<Attachment>,
     pub reactions: Vec<Reaction>,
+    pub pinned: bool,
+    /// Başka bir yerden iletildi.
+    pub forwarded: bool,
+    /// Doluysa `content` anketin sorusudur.
+    pub poll: Option<Poll>,
+    /// Mesajdaki bağlantıların önizlemeleri; gönderildikten birkaç saniye sonra gelir.
+    pub previews: Vec<LinkPreview>,
     pub edited_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -70,10 +86,88 @@ impl Message {
     pub fn summary(&self) -> String {
         let text = markdown::plain_with(&self.content, 120, |n| self.mention_name(n));
         match self.attachments.first() {
+            _ if self.poll.is_some() => format!("📊 {text}"),
             Some(a) if text.is_empty() => a.label(),
             _ => text,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Poll {
+    pub options: Vec<PollOption>,
+    /// Birden fazla seçenek işaretlenebilir.
+    pub multiple: bool,
+    /// None: süresiz
+    pub closes_at: Option<DateTime<Utc>>,
+}
+
+impl Poll {
+    pub fn is_closed(&self, now: DateTime<Utc>) -> bool {
+        self.closes_at.is_some_and(|t| t <= now)
+    }
+
+    /// Oy veren kişi sayısı (birden fazla seçenek işaretleyen bir kez sayılır).
+    pub fn voters(&self) -> usize {
+        self.options.iter().flat_map(|o| &o.votes).collect::<std::collections::HashSet<_>>().len()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PollOption {
+    pub text: String,
+    pub votes: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreatePoll {
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub multiple: bool,
+    /// None: süresiz
+    #[serde(default)]
+    pub hours: Option<i64>,
+}
+
+/// `PUT /api/messages/{id}/vote`: seçtiğim seçeneklerin sırası; boş liste oyu geri alır.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Vote {
+    pub options: Vec<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LinkPreview {
+    pub url: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub site_name: Option<String>,
+    /// Sunucuda saklanan kopya; resmi gören kişi karşı siteye bağlanmaz.
+    pub image_url: Option<String>,
+}
+
+/// `POST /api/messages/{id}/forward`: kanal ya da sohbet id'leri.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ForwardMessage {
+    pub to: Vec<Uuid>,
+}
+
+/// `GET /api/search`. Verilen koşulların hepsi aranır.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SearchQuery {
+    #[serde(default)]
+    pub q: String,
+    /// Sadece bu kanal ya da sohbet.
+    pub place: Option<Uuid>,
+    /// Sadece bu sunucunun kanalları.
+    pub server: Option<Uuid>,
+    pub author: Option<Uuid>,
+    pub after: Option<DateTime<Utc>>,
+    pub before: Option<DateTime<Utc>>,
+    /// Sadece dosyalı mesajlar.
+    #[serde(default)]
+    pub files: bool,
+    /// Bu mesajdan daha eskiler (sonraki sayfa).
+    pub cursor: Option<Uuid>,
 }
 
 /// Mesajda anılan rol.
@@ -191,6 +285,9 @@ pub struct SendMessage {
     /// Önceden yüklenmiş dosyalar.
     #[serde(default)]
     pub attachments: Vec<Uuid>,
+    /// Anket; `content` sorusu olur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll: Option<CreatePoll>,
 }
 
 /// `GET /api/channels/{id}/messages?before=...&limit=...`
@@ -198,6 +295,12 @@ pub struct SendMessage {
 pub struct MessageQuery {
     /// Bu mesajdan daha eskiler. Yoksa en yeniler.
     pub before: Option<Uuid>,
+    /// Bu mesajdan daha yeniler.
+    #[serde(default)]
+    pub after: Option<Uuid>,
+    /// Bu mesaj ve çevresi (`AROUND_PAGE` önce, `AROUND_PAGE` sonra).
+    #[serde(default)]
+    pub around: Option<Uuid>,
     pub limit: Option<i64>,
 }
 

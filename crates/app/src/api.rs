@@ -3,10 +3,10 @@
 use reqwest::{Method, RequestBuilder};
 use serde::{Serialize, de::DeserializeOwned};
 use shared::{
-    ApiError, Attachment, Ban, BanMember, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateInvite, CreateRole, CreateServer, EditMessage,
-    Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, MuteMember, OpenConversation, PublicUser, Reaction, RegisterRequest, Relationship,
-    Role, RoleOrder, SendMessage, ServerDetail, ServerSummary, Unread,
-    UpdateCategory, UpdateChannel, UpdateProfile, UpdateRole, UpdateServer, UpdateSettings, UpdateStatus, UploadQuery, UserSearchQuery,
+    ApiError, Attachment, Ban, BanMember, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateGroup, CreateInvite, CreateRole, CreateServer, EditMessage, ForwardMessage,
+    Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, MuteMember, OpenConversation, Poll, PublicUser, Reaction, RegisterRequest, Relationship,
+    Role, RoleOrder, SearchQuery, SendMessage, ServerDetail, ServerSummary, Unread,
+    UpdateCategory, UpdateChannel, UpdateGroup, UpdateProfile, UpdateRole, UpdateServer, UpdateSettings, UpdateStatus, UploadQuery, UserSearchQuery, Vote,
 };
 use uuid::Uuid;
 
@@ -285,6 +285,55 @@ pub async fn unread() -> ApiResult<Vec<Unread>> {
 
 pub async fn mark_read(channel_id: Uuid, message_id: Uuid) -> ApiResult<()> {
     send_empty(request(Method::PUT, &format!("/channels/{channel_id}/read")).json(&MarkRead { message_id })).await
+}
+
+pub async fn pin(id: Uuid, on: bool) -> ApiResult<Message> {
+    let method = if on { Method::PUT } else { Method::DELETE };
+    send(request(method, &format!("/messages/{id}/pin"))).await
+}
+
+pub async fn pins(channel_id: Uuid) -> ApiResult<Vec<Message>> {
+    send(request(Method::GET, &format!("/channels/{channel_id}/pins"))).await
+}
+
+pub async fn bookmarks() -> ApiResult<Vec<Message>> {
+    send(request(Method::GET, "/bookmarks")).await
+}
+
+pub async fn bookmark(id: Uuid, on: bool) -> ApiResult<()> {
+    let method = if on { Method::PUT } else { Method::DELETE };
+    send_empty(request(method, &format!("/bookmarks/{id}"))).await
+}
+
+pub async fn search(q: &SearchQuery) -> ApiResult<Vec<Message>> {
+    send(request(Method::GET, "/search").query(q)).await
+}
+
+pub async fn vote(id: Uuid, options: Vec<i32>) -> ApiResult<Poll> {
+    send_json(Method::PUT, &format!("/messages/{id}/vote"), &Vote { options }).await
+}
+
+pub async fn forward(id: Uuid, to: Vec<Uuid>) -> ApiResult<Vec<Message>> {
+    send_json(Method::POST, &format!("/messages/{id}/forward"), &ForwardMessage { to }).await
+}
+
+// ---- Gruplar ----
+
+pub async fn create_group(name: String, user_ids: Vec<Uuid>) -> ApiResult<Conversation> {
+    send_json(Method::POST, "/groups", &CreateGroup { name, user_ids }).await
+}
+
+pub async fn rename_group(id: Uuid, name: String) -> ApiResult<Conversation> {
+    send_json(Method::PATCH, &format!("/groups/{id}"), &UpdateGroup { name }).await
+}
+
+pub async fn add_to_group(id: Uuid, user_id: Uuid) -> ApiResult<Conversation> {
+    send(request(Method::PUT, &format!("/groups/{id}/members/{user_id}"))).await
+}
+
+/// Kendi id'm verilirse gruptan ayrılırım.
+pub async fn remove_from_group(id: Uuid, user_id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/groups/{id}/members/{user_id}"))).await
 }
 
 // ---- Mesaj dosyaları ----

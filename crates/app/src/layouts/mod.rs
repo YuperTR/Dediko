@@ -15,7 +15,7 @@ use dioxus::prelude::*;
 use shared::{Channel, Layout, Member, Message, ServerDetail};
 use uuid::Uuid;
 
-use crate::{components::Glyph, pages::Dialog, session::use_session, store::Rights};
+use crate::{components::Glyph, pages::{Dialog, SidePanel}, session::use_session, store::Rights};
 
 use flat_message::FlatMessage;
 pub use parts::{MemberGroups, RoleName, ServerMenu};
@@ -66,10 +66,13 @@ pub fn use_ui() -> Ui {
 /// Uygulamanın ana çerçevesi.
 #[component]
 pub fn Shell() -> Element {
-    match use_ui() {
-        Ui::Server => rsx! { server::Shell {} },
-        Ui::Chat => rsx! { chat::Shell {} },
-        Ui::Workspace => rsx! { workspace::Shell {} },
+    rsx! {
+        match use_ui() {
+            Ui::Server => rsx! { server::Shell {} },
+            Ui::Chat => rsx! { chat::Shell {} },
+            Ui::Workspace => rsx! { workspace::Shell {} },
+        }
+        SidePanel {}
     }
 }
 

@@ -8,7 +8,7 @@ use super::super::{ServerMenu, cap, use_words};
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon, Menu, ServerIcon, presence_of, short_date},
-    pages::{CreateServerModal, Dialog, JoinServerModal, StatusPicker, channel_glyph},
+    pages::{CreateServerModal, Dialog, GroupModal, JoinServerModal, SavedButton, StatusPicker, channel_glyph},
     session::{use_servers, use_session},
     store::{Rights, use_store},
 };
@@ -54,6 +54,7 @@ enum Filter {
 enum Popup {
     Status,
     New,
+    Group,
     Create,
     Join,
 }
@@ -98,6 +99,7 @@ pub fn ChatList(active: Option<Uuid>) -> Element {
                 }
             }
             h1 { "Sohbetler" }
+            SavedButton { class: "icon-button", compact: true }
             div { class: "new-menu",
                 button { class: "icon-button", title: "Yeni", aria_expanded: popup() == Some(Popup::New),
                     onclick: move |_| popup.set(Some(Popup::New)), Icon { glyph: Glyph::Plus, size: 22 }
@@ -105,6 +107,7 @@ pub fn ChatList(active: Option<Uuid>) -> Element {
                 if popup() == Some(Popup::New) {
                     Menu { label: "Yeni", on_close: close,
                         button { onclick: move |_| { nav.push(Route::FriendsPage {}); }, Icon { glyph: Glyph::Chat, size: 18 } "Yeni sohbet" }
+                        button { onclick: move |_| popup.set(Some(Popup::Group)), Icon { glyph: Glyph::People, size: 18 } "Yeni grup" }
                         button { onclick: move |_| popup.set(Some(Popup::Create)), Icon { glyph: Glyph::People, size: 18 } "{cap(w.base)} oluştur" }
                         button { onclick: move |_| popup.set(Some(Popup::Join)), Icon { glyph: Glyph::Door, size: 18 } "{cap(w.dat)} katıl" }
                     }
@@ -150,6 +153,7 @@ pub fn ChatList(active: Option<Uuid>) -> Element {
             }
         }
         match popup() {
+            Some(Popup::Group) => rsx! { GroupModal { on_close: close } },
             Some(Popup::Create) => rsx! { CreateServerModal { on_close: close } },
             Some(Popup::Join) => rsx! { JoinServerModal { on_close: close } },
             _ => rsx! {},

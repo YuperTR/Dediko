@@ -12,7 +12,7 @@ use super::{MemberGroups, SettingsTab, cap, use_words};
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon, Menu, ServerIcon, presence_of},
-    pages::{ChannelChat, CreateServerModal, Dialog, JoinServerModal, ServerDialogs, StatusPicker, channel_glyph},
+    pages::{ChannelChat, CreateServerModal, Dialog, HeaderTools, JoinServerModal, SavedButton, ServerDialogs, StatusPicker, channel_glyph},
     session::{use_servers, use_session},
     store::{Connection, Rights, use_store},
 };
@@ -82,6 +82,7 @@ pub fn Shell() -> Element {
                     Icon { glyph: Glyph::People } "Kişiler"
                     if incoming > 0 { span { class: "badge", title: "Bekleyen arkadaşlık isteği", "{incoming}" } }
                 }
+                SavedButton { class: "rail-link" }
                 div { class: "rail-space" }
                 Link { class: "rail-link", to: Route::Settings {}, title: "Ayarlar", Icon { glyph: Glyph::Gear } "Ayarlar" }
                 div { class: "user-panel",
@@ -173,6 +174,7 @@ pub fn ServerView(
                                     Icon { glyph: Glyph::Chevron, size: 14 }
                                 }
                                 if let Some(topic) = &c.topic { span { class: "muted topic", title: "{topic}", "{topic}" } }
+                                HeaderTools {}
                                 button { class: "member-stack", title: "Üyeleri göster", onclick: move |_| details.set(Some(Details::Members)),
                                     for m in members.iter().take(3) {
                                         Avatar { key: "{m.user.id}", name: m.name().to_string(), url: m.user.avatar_url.clone(), size: 24 }

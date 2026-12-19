@@ -6,7 +6,12 @@ use dioxus::prelude::*;
 use shared::{Attachment, Channel, ChannelKind, Message, Perm, Permissions, PublicUser, Role};
 use uuid::Uuid;
 
-use super::composer::{Composer, Upload};
+use super::{
+    composer::{Composer, Upload},
+    forward::ForwardModal,
+    message_parts::MessageMenu,
+    polls::PollModal,
+};
 use crate::{
     api,
     components::{EmojiPicker, Glyph, Icon, Markdown, Modal},
@@ -40,6 +45,11 @@ pub struct Chat {
     pub picker: Signal<Option<(PickerTarget, f64, f64)>>,
     pub lightbox: Signal<Option<Attachment>>,
     pub uploads: Signal<Vec<Upload>>,
+    /// "Diğer işlemler" menüsü açıksa: hangi mesaj ve ekranın neresinde.
+    pub menu: Signal<Option<(Message, f64, f64)>>,
+    pub forwarding: Signal<Option<Message>>,
+    /// Anket penceresi açık mı?
+    pub polling: Signal<bool>,
     notice: Signal<Option<String>>,
     /// "Yeni mesajlar" çizgisinin hemen altındaki mesaj.
     divider: Signal<Option<Uuid>>,
@@ -79,17 +89,26 @@ impl Chat {
         });
     }
 
-    /// Listedeki mesaja kaydırır ve kısa süre vurgular.
-    pub fn jump_to(self, message_id: Uuid) {
+    /// Sabitleme: kanalda yetkililer, DM'de herkes.
+    pub fn can_pin(self) -> bool {
+        self.server_id.is_none() || self.can(Perm::ManageMessages)
+    }
+
+    /// Mesaja kaydırır ve kısa süre vurgular; yüklü değilse çevresini yükler.
+    async fn show_message(self, store: Store, message_id: Uuid) {
         let js = format!(
-            "const m = document.getElementById('m-{message_id}'); if (!m) return false;
+            "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+             const m = document.getElementById('m-{message_id}'); if (!m) return false;
              m.scrollIntoView({{ block: 'center' }}); m.classList.remove('flash'); void m.offsetWidth; m.classList.add('flash'); return true;"
         );
-        spawn(async move {
-            if let Ok(false) = document::eval(&js).join::<bool>().await {
-                self.notify("Bu mesaj daha yukarıda. Eski mesajlar yüklenince görünür.");
+        if let Ok(false) = document::eval(&js).join::<bool>().await {
+            if let Err(e) = store.load_around(self.id, message_id).await {
+                return self.notify(e);
             }
-        });
+            if let Ok(false) = document::eval(&js).join::<bool>().await {
+                self.notify("Bu mesaj silinmiş.");
+            }
+        }
     }
 
     fn scroll_to_bottom(self) {
@@ -170,6 +189,9 @@ pub fn ChatView(
         picker: Signal::new(None),
         lightbox: Signal::new(None),
         uploads: Signal::new(vec![]),
+        menu: Signal::new(None),
+        forwarding: Signal::new(None),
+        polling: Signal::new(false),
         notice: Signal::new(None),
         divider: Signal::new(None),
         at_bottom: Signal::new(true),
@@ -179,6 +201,16 @@ pub fn ChatView(
         chat.permissions.set(permissions);
     }));
     use_mark_read(chat);
+    // Yanıt alıntısı, arama ya da sabitlenenlerden gelen "şu mesaja git".
+    let mut jump = store.jump;
+    use_effect(move || {
+        if let Some((_, target)) = jump().filter(|(place, _)| *place == id) {
+            if store.messages.read().contains_key(&id) {
+                jump.set(None);
+                spawn(chat.show_message(store, target));
+            }
+        }
+    });
 
     // Sürüklenen dosyalar. Sayfanın içinden başlayan sürüklemeler (metin, bağlantı) sayılmaz.
     let mut dragging = use_signal(|| false);
@@ -192,6 +224,7 @@ pub fn ChatView(
     }));
 
     let entry = store.messages.read().get(&id).cloned();
+    let has_newer = entry.as_ref().is_some_and(|e| e.has_newer);
     let pending = store.pending.read().get(&id).cloned().unwrap_or_default();
 
     rsx! {
@@ -205,11 +238,11 @@ pub fn ChatView(
                 None => rsx! { div { class: "pane-message muted", "Mesajlar yükleniyor..." } },
                 Some(entry) => rsx! {
                     MessageList { channel_id: id, intro_title, intro_text, items: entry.items, pending, show_author,
-                        has_more: entry.has_more, loading_older: entry.loading_older }
+                        has_more: entry.has_more, loading_older: entry.loading_older, has_newer: entry.has_newer }
                 },
             }
-            if !*chat.at_bottom.read() {
-                button { class: "jump-latest", onclick: move |_| chat.scroll_to_bottom(),
+            if !*chat.at_bottom.read() || has_newer {
+                button { class: "jump-latest", onclick: move |_| if has_newer { store.show_latest(id) } else { chat.scroll_to_bottom() },
                     match store.unread_in(id).0 {
                         0 => "En yeni mesajlara git".to_string(),
                         n => format!("{n} yeni mesaj"),
@@ -239,6 +272,13 @@ pub fn ChatView(
             EmojiPicker { x, y, on_close: move |_| chat.picker.set(None),
                 on_pick: move |emoji| { chat.picker.set(None); chat.react(store, id, message_id, emoji, true) } }
         }
+        if let Some((message, x, y)) = chat.menu.read().clone() {
+            MessageMenu { key: "{message.id}", message, x, y }
+        }
+        if let Some(message) = chat.forwarding.read().clone() {
+            ForwardModal { key: "{message.id}", message, on_close: move |_| chat.forwarding.set(None) }
+        }
+        if *chat.polling.read() { PollModal { on_close: move |_| chat.polling.set(false) } }
         if let Some(message) = chat.deleting.read().clone() {
             DeleteModal { key: "{message.id}", message, on_close: move |_| chat.deleting.set(None) }
         }
@@ -268,7 +308,7 @@ fn use_mark_read(mut chat: Chat) {
     let mut settled = use_signal(|| false);
     use_effect(move || {
         let watching = *store.visible.read() && *chat.at_bottom.read();
-        let loaded = store.messages.read().contains_key(&id) && store.unread_loaded();
+        let loaded = store.messages.read().get(&id).is_some_and(|e| !e.has_newer) && store.unread_loaded();
         let unread = store.unread.read().get(&id).cloned();
         if !watching || !loaded {
             if !watching {
@@ -335,6 +375,7 @@ fn MessageList(
     show_author: bool,
     has_more: bool,
     loading_older: bool,
+    has_newer: bool,
 ) -> Element {
     let store = use_store();
     let session = use_session();
@@ -346,6 +387,7 @@ fn MessageList(
         // column-reverse: tarayıcı kaydırmayı en altta tutar; yeni mesaj gelince
         // kendiliğinden aşağıda kalır, yukarıdayken de sayfa zıplamaz.
         div { class: "message-scroller",
+            onmounted: move |_| at_bottom.set(true),
             onscroll: move |e| {
                 // column-reverse'te en üst = -(scrollHeight - clientHeight)
                 let top = e.data().scroll_top();
@@ -381,6 +423,23 @@ fn MessageList(
                         let mine = me.as_ref().is_some_and(|me| me.id == m.author.id);
                         let day = new_day.then(|| day_label(m.created_at));
                         rsx! { MessageItem { key: "{m.id}", message: m.clone(), grouped, mine, show_author, day, first_new } }
+                    }
+                }
+                if has_newer {
+                    div { class: "history-start muted",
+                        button { onclick: move |_| async move {
+                                // Bakılan mesaj yerinde kalsın.
+                                let eval = document::eval(
+                                    "const s = document.querySelector('.message-scroller'), m = [...s.querySelectorAll('article.message')].pop();
+                                     const y = m.getBoundingClientRect().top; await dioxus.recv();
+                                     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                                     s.scrollTop += m.getBoundingClientRect().top - y;",
+                                );
+                                store.load_newer(channel_id).await;
+                                let _ = eval.send(true);
+                                let _ = eval.join::<()>().await;
+                            },
+                            "Daha yeni mesajları yükle" }
                     }
                 }
                 for p in pending {

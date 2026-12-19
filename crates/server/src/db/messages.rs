@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use shared::{Attachment, Message, MessageAuthor, Reaction, Reply, RoleMention, Unread, markdown};
+use shared::{Attachment, LinkPreview, Message, MessageAuthor, Poll, PollOption, Reaction, Reply, RoleMention, Unread, markdown};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -25,6 +25,8 @@ pub struct MessageRow {
     mentions: Vec<Uuid>,
     mentions_everyone: bool,
     mention_roles: Vec<Uuid>,
+    pub forwarded: bool,
+    pub pinned: bool,
 
     pub reply_to: Option<Uuid>,
     reply_content: Option<String>,
@@ -42,8 +44,8 @@ macro_rules! select_messages {
     ($rest:literal) => {
         concat!(
             "SELECT m.id, COALESCE(m.channel_id, m.conversation_id) AS channel_id, ch.server_id, m.author_id,
-                    m.content, m.edited_at, m.created_at, m.mentions, m.mentions_everyone, m.mention_roles,
-                    u.username, u.display_name, u.avatar_url,
+                    m.content, m.edited_at, m.created_at, m.mentions, m.mentions_everyone, m.mention_roles, m.forwarded,
+                    m.pinned_at IS NOT NULL AS pinned, u.username, u.display_name, u.avatar_url,
                     m.reply_to, r.content AS reply_content, ru.id AS reply_author_id, ru.username AS reply_username,
                     ru.display_name AS reply_display_name, ru.avatar_url AS reply_avatar_url
              FROM messages m JOIN users u ON u.id = m.author_id
@@ -126,6 +128,19 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
         roles.extend(list.into_iter().map(|(id, name, color, members)| (id, RoleMention { id, name, color, members })));
     }
 
+    let mut polls = polls(db, &ids).await?;
+    let mut previews: HashMap<Uuid, Vec<LinkPreview>> = HashMap::new();
+    let list: Vec<(Uuid, String, String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT message_id, url, title, description, site_name, image_url FROM link_previews
+         WHERE message_id = ANY($1) ORDER BY message_id, position",
+    )
+    .bind(&ids)
+    .fetch_all(db)
+    .await?;
+    for (id, url, title, description, site_name, image_url) in list {
+        previews.entry(id).or_default().push(LinkPreview { url, title, description, site_name, image_url });
+    }
+
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -159,6 +174,10 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
                 mention_roles: r.mention_roles.iter().filter_map(|id| roles.get(id).cloned()).collect(),
                 attachments: files.get(&r.id).cloned().unwrap_or_default(),
                 reactions: reactions.remove(&r.id).unwrap_or_default(),
+                pinned: r.pinned,
+                forwarded: r.forwarded,
+                poll: polls.remove(&r.id),
+                previews: previews.remove(&r.id).unwrap_or_default(),
                 edited_at: r.edited_at,
                 created_at: r.created_at,
             }
@@ -169,6 +188,30 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
 /// Silinmemiş mesajı getirir.
 pub async fn find_row(db: &PgPool, id: Uuid) -> sqlx::Result<Option<MessageRow>> {
     sqlx::query_as(select_messages!("WHERE m.id = $1 AND m.deleted_at IS NULL")).bind(id).fetch_optional(db).await
+}
+
+pub async fn polls(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<Uuid, Poll>> {
+    let rows: Vec<(Uuid, bool, Option<DateTime<Utc>>)> =
+        sqlx::query_as("SELECT message_id, multiple, closes_at FROM polls WHERE message_id = ANY($1)").bind(messages).fetch_all(db).await?;
+    let mut map: HashMap<Uuid, Poll> =
+        rows.into_iter().map(|(id, multiple, closes_at)| (id, Poll { options: vec![], multiple, closes_at })).collect();
+    if map.is_empty() {
+        return Ok(map);
+    }
+    let options: Vec<(Uuid, String, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT o.message_id, o.text, ARRAY(
+            SELECT v.user_id FROM poll_votes v WHERE v.message_id = o.message_id AND v.position = o.position ORDER BY v.created_at)
+         FROM poll_options o WHERE o.message_id = ANY($1) ORDER BY o.message_id, o.position",
+    )
+    .bind(messages)
+    .fetch_all(db)
+    .await?;
+    for (id, text, votes) in options {
+        if let Some(p) = map.get_mut(&id) {
+            p.options.push(PollOption { text, votes });
+        }
+    }
+    Ok(map)
 }
 
 /// Mesajların tepkileri: ilk verilen emoji önce.
@@ -206,7 +249,7 @@ pub async fn unread(db: &PgPool, user: Uuid, visible: &[Uuid]) -> sqlx::Result<V
             SELECT cm.conversation_id, NULL, m.id, (m.mentions_everyone OR $1 = ANY(m.mentions))
             FROM conversation_members cm
             LEFT JOIN read_states rs ON rs.user_id = $1 AND rs.place_id = cm.conversation_id
-            JOIN messages m ON m.conversation_id = cm.conversation_id
+            JOIN messages m ON m.conversation_id = cm.conversation_id AND m.created_at >= cm.joined_at
              AND (rs.last_read_id IS NULL OR m.id > rs.last_read_id)
             WHERE cm.user_id = $1 AND m.author_id <> $1 AND m.deleted_at IS NULL
          ) x GROUP BY place_id, server_id",

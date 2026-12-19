@@ -2,13 +2,16 @@
 //! Düzenler bunları kendi yerleşimlerine koyar.
 
 use dioxus::prelude::*;
-use shared::{Attachment, AttachmentKind, Message, Perm, Reply};
+use shared::{Attachment, AttachmentKind, LinkPreview, Message, Perm, Reply};
 use uuid::Uuid;
 
-use super::chat::{Chat, PickerTarget};
+use super::{
+    chat::{Chat, PickerTarget},
+    polls::PollView,
+};
 use crate::{
     api,
-    components::{Glyph, Icon, Markdown, QUICK_EMOJI},
+    components::{Glyph, Icon, Markdown, PointMenu, QUICK_EMOJI, copy_to_clipboard},
     session::use_session,
     store::{Event, use_store},
 };
@@ -16,10 +19,11 @@ use crate::{
 /// Yanıtlanan mesaj. Tıklayınca o mesaja gider.
 #[component]
 pub fn ReplyQuote(reply: Reply) -> Element {
-    let chat = use_context::<Chat>();
+    let mut jump = use_store().jump;
+    let place = use_context::<Chat>().id;
     let id = reply.id;
     rsx! {
-        button { class: "reply-quote", title: "Yanıtlanan mesaja git", disabled: reply.author.is_none(), onclick: move |_| chat.jump_to(id),
+        button { class: "reply-quote", title: "Yanıtlanan mesaja git", disabled: reply.author.is_none(), onclick: move |_| jump.set(Some((place, id))),
             match &reply.author {
                 Some(a) => rsx! { strong { "{a.name()}" } span { class: "ellipsis", "{reply.summary}" } },
                 None => rsx! { em { "Silinmiş mesaj" } },
@@ -31,6 +35,7 @@ pub fn ReplyQuote(reply: Reply) -> Element {
 /// Mesajın metni ve dosyaları; düzenleniyorsa yazma kutusu.
 #[component]
 pub fn MessageContent(message: Message) -> Element {
+    let store = use_store();
     let session = use_session();
     let chat = use_context::<Chat>();
     let me = session.read().me().map(|m| m.id);
@@ -38,6 +43,7 @@ pub fn MessageContent(message: Message) -> Element {
         return rsx! { EditBox { message } };
     }
     rsx! {
+        MessageTags { forwarded: message.forwarded, pinned: message.pinned, saved: store.is_saved(message.id) }
         if !message.content.is_empty() {
             div { class: "message-content",
                 Markdown { content: message.content.clone(), people: message.mentions.clone(), roles: message.mention_roles.clone(), everyone: message.mentions_everyone, me }
@@ -47,6 +53,83 @@ pub fn MessageContent(message: Message) -> Element {
         if !message.attachments.is_empty() {
             div { class: "attachments",
                 for a in message.attachments.iter().cloned() { AttachmentView { key: "{a.id}", attachment: a } }
+            }
+        }
+        if message.poll.is_some() { PollView { message: message.clone() } }
+        for p in message.previews.iter().cloned() { PreviewCard { key: "{p.url}", preview: p } }
+    }
+}
+
+#[component]
+fn MessageTags(forwarded: bool, pinned: bool, saved: bool) -> Element {
+    if !(forwarded || pinned || saved) {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "message-tags muted",
+            if forwarded { span { Icon { glyph: Glyph::Share, size: 13 } "İletildi" } }
+            if pinned { span { Icon { glyph: Glyph::Pin, size: 13 } "Sabitlendi" } }
+            if saved { span { Icon { glyph: Glyph::Bookmark, size: 13 } "Kayıtlı" } }
+        }
+    }
+}
+
+/// Bağlantının başlığı, açıklaması ve resmi.
+#[component]
+fn PreviewCard(preview: LinkPreview) -> Element {
+    rsx! {
+        a { class: "link-preview", href: "{preview.url}", target: "_blank", rel: "noopener noreferrer",
+            if let Some(image) = &preview.image_url { img { src: api::asset_url(image), alt: "" } }
+            span { class: "link-preview-text",
+                if let Some(site) = &preview.site_name { small { class: "muted", "{site}" } }
+                strong { "{preview.title}" }
+                if let Some(d) = &preview.description { small { class: "muted", "{d}" } }
+            }
+        }
+    }
+}
+
+/// Mesajın "Diğer işlemler" menüsü.
+#[component]
+pub fn MessageMenu(message: Message, x: f64, y: f64) -> Element {
+    let store = use_store();
+    let chat = use_context::<Chat>();
+    let (mut menu, mut forwarding) = (chat.menu, chat.forwarding);
+    let (id, pinned, saved) = (message.id, message.pinned, store.is_saved(message.id));
+    let content = message.content.clone();
+    // `spawn_forever`: menü kapanınca istek iptal olmasın.
+    rsx! {
+        PointMenu { label: "Mesaj işlemleri", x, y, on_close: move |_| menu.set(None),
+            if message.poll.is_none() {
+                button { onclick: { let m = message.clone(); move |_| { forwarding.set(Some(m.clone())); menu.set(None) } },
+                    Icon { glyph: Glyph::Share, size: 18 } "İlet" }
+            }
+            button {
+                onclick: move |_| {
+                    menu.set(None);
+                    dioxus::core::spawn_forever(async move {
+                        match api::bookmark(id, !saved).await {
+                            Ok(()) => store.apply(Event::BookmarkUpdated { message_id: id, saved: !saved }),
+                            Err(e) => chat.notify(e.message),
+                        }
+                    });
+                },
+                Icon { glyph: Glyph::Bookmark, size: 18 } if saved { "Kayıtlardan çıkar" } else { "Kaydet" } }
+            if chat.can_pin() {
+                button {
+                    onclick: move |_| {
+                        menu.set(None);
+                        dioxus::core::spawn_forever(async move {
+                            match api::pin(id, !pinned).await {
+                                Ok(m) => store.apply(Event::MessageUpdated(m)),
+                                Err(e) => chat.notify(e.message),
+                            }
+                        });
+                    },
+                    Icon { glyph: Glyph::Pin, size: 18 } if pinned { "Sabitlemeyi kaldır" } else { "Sabitle" } }
+            }
+            if !content.is_empty() {
+                button { onclick: move |_| { copy_to_clipboard(&content); menu.set(None) }, Icon { glyph: Glyph::Copy, size: 18 } "Metni kopyala" }
             }
         }
     }
@@ -160,9 +243,12 @@ pub fn MessageActions(message: Message, mine: bool) -> Element {
                     onclick: { let m = message.clone(); move |_| { replying.set(Some(m.clone())); focus_composer() } },
                     Icon { glyph: Glyph::Reply, size: 18 } }
             }
-            if mine && can_write {
+            if mine && can_write && message.poll.is_none() {
                 button { class: "icon-button", title: "Düzenle", onclick: move |_| editing.set(Some(id)), Icon { glyph: Glyph::Pencil, size: 18 } }
             }
+            button { class: "icon-button", title: "Diğer işlemler",
+                onclick: { let (m, mut menu) = (message.clone(), chat.menu); move |e: MouseEvent| { let p = e.client_coordinates(); menu.set(Some((m.clone(), p.x, p.y))) } },
+                Icon { glyph: Glyph::More, size: 18 } }
             if can_delete {
                 button { class: "icon-button delete", title: "Sil",
                     onclick: { let m = message.clone(); move |_| deleting.set(Some(m.clone())) },

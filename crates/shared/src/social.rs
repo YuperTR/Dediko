@@ -33,7 +33,6 @@ pub struct Relationship {
 text_enum! {
     ConversationKind {
         Dm => "dm",
-        /// 11. günde.
         GroupDm => "group_dm",
     }
 }
@@ -46,6 +45,8 @@ pub struct Conversation {
     pub kind: ConversationKind,
     /// Sadece grup DM'lerde.
     pub name: Option<String>,
+    /// Grubu yöneten kişi (kuran ya da o ayrıldıysa yerine geçen).
+    pub owner_id: Uuid,
     pub members: Vec<PublicUser>,
     pub last_message: Option<Message>,
 }
@@ -53,9 +54,11 @@ pub struct Conversation {
 impl Conversation {
     /// Listede ve başlıkta görünen ad.
     pub fn title(&self) -> String {
-        self.name
-            .clone()
-            .unwrap_or_else(|| self.members.iter().map(PublicUser::name).collect::<Vec<_>>().join(", "))
+        match &self.name {
+            Some(name) => name.clone(),
+            None if self.members.is_empty() => "Boş grup".into(),
+            None => self.members.iter().map(PublicUser::name).collect::<Vec<_>>().join(", "),
+        }
     }
 
     /// Listede görünen son mesaj, tek satır. Kendi mesajım "Sen: " ile başlar.
@@ -75,6 +78,23 @@ impl Conversation {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenConversation {
     pub user_id: Uuid,
+}
+
+/// Grup sohbetinde en fazla kişi (kuran dahil).
+pub const GROUP_MEMBERS_MAX: usize = 20;
+pub const GROUP_NAME_MAX: usize = 50;
+
+/// `POST /api/groups`: sadece arkadaşlar eklenebilir.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateGroup {
+    pub name: String,
+    pub user_ids: Vec<Uuid>,
+}
+
+/// `PATCH /api/groups/{id}`: boş ad, üyelerin adlarını gösterir.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateGroup {
+    pub name: String,
 }
 
 /// `GET /api/users/search?q=...`
