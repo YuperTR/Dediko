@@ -1,13 +1,15 @@
 //! Üç düzen. Veri yükleme, yönlendirme ve pencereler `pages/` içinde bir kez
 //! yazılır; buradaki bileşenler sadece seçili düzenin görünümünü çizer.
 //!
-//! Yeni düzen eklerken (8. gün): klasörünü oluştur, `Ui`'a ekle,
-//! aşağıdaki `match`'lerde karşılığını ver. Derleyici eksik ekranı söyler.
+//! Yeni bir ekran parçası düzene göre değişecekse aşağıya bir bileşen ekle ve
+//! üç düzende de karşılığını ver; eksik kalanı derleyici söyler.
 
 pub mod chat;
+mod flat_message;
 mod parts;
 pub mod server;
 mod words;
+pub mod workspace;
 
 use dioxus::prelude::*;
 use shared::{Channel, Layout, Member, Message, ServerDetail};
@@ -15,14 +17,16 @@ use uuid::Uuid;
 
 use crate::{components::Glyph, pages::Dialog, session::use_session};
 
+use flat_message::FlatMessage;
 pub use parts::{MemberGroups, ServerMenu};
 pub use words::{cap, use_words};
 
-/// Çizimi hazır olan düzenler.
+/// Çizilen düzen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Ui {
     Server,
     Chat,
+    Workspace,
 }
 
 impl Ui {
@@ -30,8 +34,7 @@ impl Ui {
         match layout {
             Layout::Server => Ui::Server,
             Layout::Chat => Ui::Chat,
-            // Kendi tasarımı gelene kadar Sunucu düzeniyle çizilir (8. gün).
-            Layout::Workspace => Ui::Server,
+            Layout::Workspace => Ui::Workspace,
         }
     }
 
@@ -40,6 +43,7 @@ impl Ui {
         match self {
             Ui::Server => "ui-server",
             Ui::Chat => "ui-chat",
+            Ui::Workspace => "ui-workspace",
         }
     }
 
@@ -47,7 +51,7 @@ impl Ui {
     /// önce kanal listesi görünür (dar ekranda geri dönülebilsin diye).
     pub fn opens_first_channel(self) -> bool {
         match self {
-            Ui::Server => true,
+            Ui::Server | Ui::Workspace => true,
             Ui::Chat => false,
         }
     }
@@ -65,6 +69,7 @@ pub fn Shell() -> Element {
     match use_ui() {
         Ui::Server => rsx! { server::Shell {} },
         Ui::Chat => rsx! { chat::Shell {} },
+        Ui::Workspace => rsx! { workspace::Shell {} },
     }
 }
 
@@ -74,6 +79,7 @@ pub fn HomeLayout() -> Element {
     match use_ui() {
         Ui::Server => rsx! { server::HomeLayout {} },
         Ui::Chat => rsx! { chat::HomeLayout {} },
+        Ui::Workspace => rsx! { workspace::HomeLayout {} },
     }
 }
 
@@ -89,6 +95,7 @@ pub fn ServerView(
     match use_ui() {
         Ui::Server => rsx! { server::ServerView { server, members, active, is_owner, dialog } },
         Ui::Chat => rsx! { chat::ServerView { server, members, active, is_owner, dialog } },
+        Ui::Workspace => rsx! { workspace::ServerView { server, members, active, is_owner, dialog } },
     }
 }
 
@@ -97,7 +104,7 @@ pub fn ServerView(
 #[component]
 pub fn MessageRow(message: Message, grouped: bool, mine: bool, show_author: bool) -> Element {
     match use_ui() {
-        Ui::Server => rsx! { server::MessageRow { message, grouped, mine } },
+        Ui::Server | Ui::Workspace => rsx! { FlatMessage { message, grouped, mine } },
         Ui::Chat => rsx! { chat::MessageRow { message, grouped, mine, show_author } },
     }
 }
@@ -132,6 +139,7 @@ pub fn SettingsFrame(
     match use_ui() {
         Ui::Server => rsx! { server::SettingsFrame { title, tabs, active, on_select, on_close, {children} } },
         Ui::Chat => rsx! { chat::SettingsFrame { title, hero, tabs, active, on_select, on_close, {children} } },
+        Ui::Workspace => rsx! { workspace::SettingsFrame { title, tabs, active, on_select, on_close, {children} } },
     }
 }
 

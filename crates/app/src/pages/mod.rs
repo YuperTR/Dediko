@@ -14,7 +14,7 @@ pub use auth::{Login, Register};
 pub use chat::ChannelChat;
 pub use home::Home;
 pub use invite::InvitePage;
-pub use server::{Dialog, ServerPage, ServerPane, channel_glyph};
+pub use server::{Dialog, ServerDialogs, ServerPage, ServerPane, channel_glyph};
 pub use server_modals::{CreateServerModal, JoinServerModal};
 pub use server_settings::ServerSettingsPage;
 pub use settings::{Settings, StatusPicker};

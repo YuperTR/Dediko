@@ -1,7 +1,6 @@
 //! Sunucu düzeni (Discord tarzı): solda sunucu şeridi, yanında kanal ya da
 //! sohbet listesi, ortada mesajlar, sağda üyeler. Stiller: `assets/server.css`.
 
-mod message;
 mod sidebar;
 
 use dioxus::prelude::*;
@@ -16,7 +15,6 @@ use crate::{
     store::{Connection, use_store},
 };
 
-pub use message::MessageRow;
 pub use sidebar::HomeLayout;
 use sidebar::ChannelSidebar;
 

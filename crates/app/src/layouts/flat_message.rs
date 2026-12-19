@@ -1,4 +1,5 @@
 //! Düz mesaj satırı: solda avatar, yanında ad, saat ve metin.
+//! Sunucu ve Çalışma alanı düzenleri kullanır; farkları CSS'te.
 
 use dioxus::prelude::*;
 use shared::Message;
@@ -6,7 +7,7 @@ use shared::Message;
 use crate::components::{Avatar, local_time};
 
 #[component]
-pub fn MessageRow(message: Message, grouped: bool, mine: bool) -> Element {
+pub fn FlatMessage(message: Message, grouped: bool, mine: bool) -> Element {
     let time = local_time(message.created_at, "%H:%M");
     let full_time = local_time(message.created_at, "%d.%m.%Y %H:%M");
     let name = message.author.name().to_string();

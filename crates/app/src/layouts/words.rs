@@ -53,10 +53,24 @@ const COMMUNITY: Words = Words {
     own_abl: "topluluğundan",
 };
 
+const WORKSPACE: Words = Words {
+    base: "çalışma alanı",
+    plural: "çalışma alanları",
+    acc: "çalışma alanını",
+    dat: "çalışma alanına",
+    loc: "çalışma alanında",
+    abl: "çalışma alanından",
+    gen_: "çalışma alanının",
+    own: "çalışma alanı",
+    own_dat: "çalışma alanına",
+    own_abl: "çalışma alanından",
+};
+
 pub fn use_words() -> Words {
     match use_ui() {
         Ui::Server => SERVER,
         Ui::Chat => COMMUNITY,
+        Ui::Workspace => WORKSPACE,
     }
 }
 

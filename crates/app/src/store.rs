@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use dioxus::prelude::*;
+use dioxus::{core::spawn_forever, prelude::*};
 use shared::{
     Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, PublicUser, RelationKind, Relationship,
     ServerDetail, ServerEvent, ServerSummary,
@@ -76,6 +76,8 @@ pub struct Store {
     /// Katlanmış kategoriler ve üye listesinin açık olup olmadığı (sayfa yenilenene kadar).
     pub collapsed: Signal<HashSet<Uuid>>,
     pub show_members: Signal<bool>,
+    /// En son açılan sunucu (Çalışma alanı düzeni DM'deyken de onu gösterir).
+    pub last_server: Signal<Option<Uuid>>,
     /// Ayarlardan çıkınca dönülecek sayfa.
     pub last_route: Signal<Option<Route>>,
     /// Şu an yüklenen şeyler (aynı isteği iki kez atmamak için).
@@ -99,6 +101,7 @@ impl Store {
             connection: Signal::new(Connection::Connecting),
             collapsed: Signal::new(HashSet::new()),
             show_members: Signal::new(true),
+            last_server: Signal::new(None),
             last_route: Signal::new(None),
             inflight: Signal::new(HashSet::new()),
         }
@@ -112,6 +115,7 @@ impl Store {
         self.relations.set(Vec::new());
         self.conversations.set(Vec::new());
         self.social_loaded.set(false);
+        self.last_server.set(None);
         self.last_route.set(None);
         self.invalidate();
     }
@@ -158,6 +162,13 @@ impl Store {
 
     pub fn social_loaded(self) -> bool {
         *self.social_loaded.read()
+    }
+
+    /// Son açılan sunucu; yoksa (ya da artık üye değilsek) listedeki ilk sunucu.
+    pub fn current_server(self) -> Option<Uuid> {
+        let servers = self.servers.read();
+        let last = *self.last_server.read();
+        servers.iter().find(|s| Some(s.id) == last).or(servers.first()).map(|s| s.id)
     }
 
     /// Bu kullanıcıyla ilişkim (arkadaş, istek, engel); yoksa `None`.
@@ -217,13 +228,26 @@ impl Store {
         }
     }
 
+    /// Yükleme sürerken çıkış yapılıp başka hesapla girilirse eski sonucu atmak için.
+    fn my_id(self) -> Option<Uuid> {
+        self.session.peek().me().map(|m| m.id)
+    }
+
+    // Aşağıdaki istekler `spawn_forever` ile başlar: `spawn` isteği, başlatan
+    // ekran kapanınca iptal eder; `inflight` kaydı kalır ve veri bir daha yüklenmezdi.
+
     /// Sunucu yapısı ve üyeleri önbellekte yoksa yükler.
     pub fn ensure_server(mut self, id: Uuid) {
         if self.details.peek().contains_key(&id) || self.errors.peek().contains_key(&id) || !self.start(id) {
             return;
         }
-        spawn(async move {
-            match futures_join(api::server(id), api::members(id)).await {
+        let me = self.my_id();
+        spawn_forever(async move {
+            let result = futures_join(api::server(id), api::members(id)).await;
+            if self.my_id() != me {
+                return;
+            }
+            match result {
                 (Ok(detail), Ok(members)) => {
                     self.details.write().insert(id, detail);
                     self.members.write().insert(id, members);
@@ -241,8 +265,13 @@ impl Store {
         if self.messages.peek().contains_key(&channel_id) || !self.start(channel_id) {
             return;
         }
-        spawn(async move {
-            if let Ok(items) = api::messages(channel_id, &MessageQuery::default()).await {
+        let me = self.my_id();
+        spawn_forever(async move {
+            let result = api::messages(channel_id, &MessageQuery::default()).await;
+            if self.my_id() != me {
+                return;
+            }
+            if let Ok(items) = result {
                 let has_more = items.len() as i64 == MESSAGE_PAGE;
                 let mut entry = ChannelMessages { has_more, ..Default::default() };
                 for m in items {
@@ -273,7 +302,7 @@ impl Store {
         if let Some(e) = self.messages.write().get_mut(&channel_id) {
             e.loading_older = true;
         }
-        spawn(async move {
+        spawn_forever(async move {
             let result = api::messages(channel_id, &MessageQuery { before, limit: None }).await;
             if let Some(e) = self.messages.write().get_mut(&channel_id) {
                 e.loading_older = false;
@@ -318,7 +347,7 @@ impl Store {
     }
 
     fn deliver(mut self, channel_id: Uuid, nonce: Uuid, content: String) {
-        spawn(async move {
+        spawn_forever(async move {
             let result = api::send_message(channel_id, &shared::SendMessage { content, nonce: Some(nonce) }).await;
             let mut pending = self.pending.write();
             let list = pending.entry(channel_id).or_default();

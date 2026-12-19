@@ -34,7 +34,7 @@ pub fn DmPage(id: Uuid) -> Element {
     rsx! {
         div { key: "{c.id}", class: "channel-content",
             header { class: "channel-header",
-                // Sadece Sohbet düzeninin dar ekranında görünür.
+                // Sadece tek panel gösteren dar ekranlarda görünür.
                 Link { class: "icon-button back-link", to: Route::Home {}, title: "Sohbetlere dön", Icon { glyph: Glyph::Back } }
                 if let Some(p) = &peer {
                     button { class: "header-person", title: "Profili aç", onclick: move |_| profile.set(true),
@@ -102,6 +102,7 @@ pub fn FriendsPage() -> Element {
 
     rsx! {
         header { class: "channel-header friends-header",
+            Link { class: "icon-button back-link", to: Route::Home {}, title: "Geri", Icon { glyph: Glyph::Back } }
             h2 { "Arkadaşlar" }
             div { class: "segmented", role: "tablist",
                 for (t, label) in [(Tab::Online, "Çevrimiçi"), (Tab::All, "Tümü"), (Tab::Pending, "Bekleyen"),

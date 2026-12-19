@@ -45,7 +45,7 @@ pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
     let session = use_session();
     let store = use_store();
     let my_id = session.read().me().map(|m| m.id);
-    let mut dialog = use_signal(|| None::<Dialog>);
+    let dialog = use_signal(|| None::<Dialog>);
     let nav = navigator();
     let open_first = use_ui().opens_first_channel();
 
@@ -92,10 +92,19 @@ pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
     let members = store.members.read().get(&id).cloned().unwrap_or_default();
     let is_owner = my_id == Some(server.owner_id);
     let active = channel.and_then(|cid| server.channels.iter().find(|c| c.id == cid).cloned());
-    let close = move |_| dialog.set(None);
 
     rsx! {
         ServerView { server: server.clone(), members, active, is_owner, dialog }
+        ServerDialogs { server, dialog }
+    }
+}
+
+/// `dialog`'da açık olan pencere.
+#[component]
+pub fn ServerDialogs(server: ServerDetail, dialog: Signal<Option<Dialog>>) -> Element {
+    let nav = navigator();
+    let close = move |_| dialog.set(None);
+    rsx! {
         match dialog() {
             Some(Dialog::CreateChannel(category)) => rsx! {
                 CreateChannelModal { server: server.clone(), category, on_close: close,

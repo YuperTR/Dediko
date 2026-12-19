@@ -1,4 +1,5 @@
 mod icon;
+mod layout_picker;
 
 use dioxus::prelude::*;
 use shared::{Presence, Status};
@@ -6,6 +7,7 @@ use shared::{Presence, Status};
 use crate::api::asset_url;
 
 pub use icon::{Glyph, Icon};
+pub use layout_picker::LayoutPicker;
 
 /// İsimden üretilen sabit renk tonu; herkesin rengi hep aynı kalır.
 pub fn name_hue(name: &str) -> u32 {

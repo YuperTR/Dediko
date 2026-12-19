@@ -209,6 +209,7 @@ fn Composer(channel_id: Uuid, placeholder: String) -> Element {
                 onmousedown: move |e| e.prevent_default(),
                 Icon { glyph: Glyph::Send }
             }
+            small { class: "muted composer-hint", "Enter ile gönder, Shift+Enter ile yeni satır" }
             if over { small { class: "err", "{text().chars().count()} / {shared::MESSAGE_MAX}" } }
         }
     }

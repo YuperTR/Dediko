@@ -2,11 +2,11 @@
 //! için bu ekranlar düzenden bağımsız, sade bir tasarımda.
 
 use dioxus::prelude::*;
-use shared::{LoginRequest, RegisterRequest, validate_email, validate_password, validate_username};
+use shared::{Layout, LoginRequest, RegisterRequest, UpdateSettings, validate_email, validate_password, validate_username};
 
 use crate::{
     Route, api,
-    components::ErrorBox,
+    components::{ErrorBox, LayoutPicker},
     session::{Session, use_return_to, use_session},
 };
 
@@ -80,6 +80,7 @@ pub fn Register() -> Element {
     let mut email = use_signal(String::new);
     let mut password = use_signal(String::new);
     let mut password2 = use_signal(String::new);
+    let mut layout = use_signal(Layout::default);
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
 
@@ -108,7 +109,16 @@ pub fn Register() -> Element {
         spawn(async move {
             let req = RegisterRequest { username: username(), email: email(), password: password() };
             match api::register(&req).await {
-                Ok(me) => session.set(Session::User(me)),
+                Ok(mut me) => {
+                    if me.settings.layout != layout() {
+                        // Olmazsa hesap yine açılır; düzen ayarlardan değiştirilebilir.
+                        let req = UpdateSettings { layout: Some(layout()), ..Default::default() };
+                        if let Ok(updated) = api::update_settings(&req).await {
+                            me = updated;
+                        }
+                    }
+                    session.set(Session::User(me))
+                }
                 Err(e) => error.set(Some(e.message)),
             }
             busy.set(false);
@@ -136,6 +146,11 @@ pub fn Register() -> Element {
                     input { r#type: "password", value: "{password2}", autocomplete: "new-password", required: true,
                         oninput: move |e| password2.set(e.value()) }
                     if mismatch() { small { class: "hint", "Şifreler eşleşmiyor." } }
+                }
+                fieldset {
+                    legend { "Hangi arayüze alışkınsın?" }
+                    LayoutPicker { value: layout(), on_select: move |l| layout.set(l) }
+                    small { class: "muted", "Sonra ayarlardan değiştirebilirsin." }
                 }
                 ErrorBox { message: error() }
                 button { class: "primary", r#type: "submit", disabled: busy(),

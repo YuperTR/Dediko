@@ -299,7 +299,7 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 | 5 ✅ | DM, arkadaşlık sistemi, engelleme, kullanıcı arama |
 | 6 ✅ | **Sunucu düzeni** (Discord tarzı): tüm P0 ekranları |
 | 7 ✅ | **Sohbet düzeni** (WhatsApp tarzı): tüm P0 ekranları |
-| 8 | **Çalışma alanı düzeni** (Slack tarzı): tüm P0 ekranları. Düzen geçişi, tema |
+| 8 ✅ | **Çalışma alanı düzeni** (Slack tarzı): tüm P0 ekranları. Düzen geçişi, tema |
 | 9 | Mesaj düzenleme, silme, yanıt, tepki, mention, Markdown. Dosya yükleme. Okunmamış sayaçları |
 | 10 | Roller, izinler, kanal izinleri, moderasyon |
 | 11 | Arama, sabitleme, yer imleri, grup DM, iletme, anket, bağlantı önizlemesi |

@@ -18,6 +18,7 @@ use store::{Store, use_store};
 const MAIN_CSS: Asset = asset!("/assets/main.css");
 const SERVER_CSS: Asset = asset!("/assets/server.css");
 const CHAT_CSS: Asset = asset!("/assets/chat.css");
+const WORKSPACE_CSS: Asset = asset!("/assets/workspace.css");
 
 #[derive(Routable, Clone, PartialEq, Debug)]
 #[rustfmt::skip]
@@ -91,6 +92,7 @@ fn App() -> Element {
         document::Stylesheet { href: MAIN_CSS }
         document::Stylesheet { href: SERVER_CSS }
         document::Stylesheet { href: CHAT_CSS }
+        document::Stylesheet { href: WORKSPACE_CSS }
         div { class: "{class}", style: "font-size: {font}%;", lang: "{lang}",
             Router::<Route> {}
         }
@@ -122,8 +124,12 @@ fn RequireAuth() -> Element {
     });
     // Ayarlardan çıkınca dönülecek yeri hatırla.
     let mut last_route = store.last_route;
+    let mut last_server = store.last_server;
     let current = use_route::<Route>();
     use_effect(use_reactive!(|current| {
+        if let Route::ServerPage { id } | Route::ChannelPage { id, .. } = current {
+            last_server.set(Some(id));
+        }
         if !matches!(current, Route::Settings {} | Route::ServerSettingsPage { .. } | Route::InvitePage { .. }) {
             last_route.set(Some(current));
         }

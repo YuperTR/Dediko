@@ -2,14 +2,14 @@
 
 use dioxus::prelude::*;
 use shared::{
-    AVATAR_MAX_BYTES, AVATAR_TYPES, Density, Layout, Me, Status, Theme, UpdateProfile,
+    AVATAR_MAX_BYTES, AVATAR_TYPES, Density, Me, Status, Theme, UpdateProfile,
     UpdateSettings, UpdateStatus,
 };
 
 use crate::{
     Route, api,
     api::ApiResult,
-    components::{Avatar, ErrorBox, Glyph, local_time, presence_of},
+    components::{Avatar, ErrorBox, Glyph, LayoutPicker, local_time, presence_of},
     layouts::{SettingsFrame, SettingsTab},
     session::{Session, use_session},
     store::use_store,
@@ -218,21 +218,7 @@ fn AppearanceSettings() -> Element {
         section { class: "card",
             h3 { "Arayüz düzeni" }
             p { class: "muted", "Herkes aynı sohbetleri görür; sadece senin ekranının görünümü değişir." }
-            div { class: "choice-grid",
-                for l in Layout::ALL.iter().copied() {
-                    button { class: if settings.layout == l { "choice active" } else { "choice" },
-                        onclick: move |_| update(UpdateSettings { layout: Some(l), ..Default::default() }),
-                        strong { "{l.label()}" }
-                        small { class: "muted",
-                            match l {
-                                Layout::Chat => "WhatsApp tarzı",
-                                Layout::Server => "Discord tarzı",
-                                Layout::Workspace => "Slack tarzı",
-                            }
-                        }
-                    }
-                }
-            }
+            LayoutPicker { value: settings.layout, on_select: move |l| update(UpdateSettings { layout: Some(l), ..Default::default() }) }
         }
         section { class: "card",
             h3 { "Tema" }

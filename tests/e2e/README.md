@@ -21,5 +21,6 @@ tests/e2e/run.sh --restart  # ayrıca sunucuyu kapatıp açar, yeniden bağlanma
 | `api_social.mjs`, `ui_social.mjs` | Arkadaşlık, engelleme, arama, DM |
 | `ui_layout_server.mjs` | Sunucu düzeninin kendi parçaları |
 | `ui_layout_chat.mjs` | Sohbet düzeni: liste, balonlar, topluluk, ayarlar, dar ekran |
+| `ui_layout_workspace.mjs` | Çalışma alanı düzeni, kayıtta düzen seçimi, üç düzen ve iki tema arasında geçiş |
 
 `cdp.mjs`, Chromium'u yöneten küçük yardımcıdır.

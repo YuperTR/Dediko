@@ -12,7 +12,7 @@ Yeni bir mesajlaşma uygulamasına geçmenin zor yanı, arayüze yeniden alışm
 
 Sunucusu da arayüzü de Rust ile yazılıyor.
 
-Aynı kanal, iki farklı kullanıcının ekranında:
+Aynı kanal, üç farklı kullanıcının ekranında:
 
 **Sunucu düzeni**
 
@@ -22,7 +22,11 @@ Aynı kanal, iki farklı kullanıcının ekranında:
 
 ![Sohbet düzeninde aynı kanal, mesajlar balon olarak](docs/sohbet.png)
 
-> **Geliştirme aşamasında.** Mesajlaşma altyapısı çalışıyor. Sunucu düzeni ve Sohbet düzeni hazır. Çalışma alanı düzeni seçilebiliyor, ama kendi tasarımı gelene kadar Sunucu düzeninin farklı vurgu rengiyle görünüyor.
+**Çalışma alanı düzeni**
+
+![Çalışma alanı düzeninde aynı kanal, kanallar ve direkt mesajlar aynı kenar çubuğunda](docs/calisma-alani.png)
+
+> **Geliştirme aşamasında.** Üç düzen ve mesajlaşma çalışıyor. Mesaj düzenleme, dosya gönderme ve roller gibi özellikler sırada.
 
 ## Özellikler
 
@@ -35,11 +39,12 @@ Aynı kanal, iki farklı kullanıcının ekranında:
 - Birebir mesajlar (DM), arkadaşlık istekleri, engelleme ve kullanıcı arama
 - Sunucu düzeni: sunucu şeridi, katlanan kategoriler, üye listesi ve tam ekran ayarlar
 - Sohbet düzeni: tek sohbet listesi, mesaj balonları, topluluklar ve telefon genişliğine uyan görünüm
+- Çalışma alanı düzeni: kanallar ve DM'ler tek kenar çubuğunda, kanal ayrıntıları paneli
+- Düzeni kayıtta seçme, ayarlardan istediğin an değiştirme
 - Açık ve koyu tema, yazı boyutu ve sıkışık görünüm
 
 **Sırada**
 
-- Çalışma alanı düzeni
 - Mesaj düzenleme, yanıt, emoji tepkileri, mention, Markdown ve dosya gönderme
 - Roller, izinler ve moderasyon
 - Mesaj arama, bildirimler ve İngilizce arayüz
