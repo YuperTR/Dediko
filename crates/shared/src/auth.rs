@@ -1,3 +1,4 @@
+use crate::ts;
 use serde::{Deserialize, Serialize};
 
 pub const USERNAME_MIN: usize = 3;
@@ -24,16 +25,16 @@ pub struct LoginRequest {
 pub fn validate_username(username: &str) -> Result<(), &'static str> {
     let len = username.chars().count();
     if len < USERNAME_MIN {
-        return Err("Kullanıcı adı en az 3 karakter olmalı.");
+        return Err(ts!("Kullanıcı adı en az 3 karakter olmalı.", "Username must be at least 3 characters."));
     }
     if len > USERNAME_MAX {
-        return Err("Kullanıcı adı en fazla 32 karakter olabilir.");
+        return Err(ts!("Kullanıcı adı en fazla 32 karakter olabilir.", "Username can be at most 32 characters."));
     }
     if !username
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
     {
-        return Err("Kullanıcı adında sadece harf (a-z), rakam, _ ve . kullanılabilir.");
+        return Err(ts!("Kullanıcı adında sadece harf (a-z), rakam, _ ve . kullanılabilir.", "Username can only contain letters (a-z), digits, _ and ."));
     }
     Ok(())
 }
@@ -46,7 +47,7 @@ pub fn validate_email(email: &str) -> Result<(), &'static str> {
         None => false,
     };
     if !valid || email.len() > 254 || email.contains(char::is_whitespace) {
-        return Err("Geçerli bir e-posta adresi girin.");
+        return Err(ts!("Geçerli bir e-posta adresi girin.", "Enter a valid email address."));
     }
     Ok(())
 }
@@ -54,10 +55,10 @@ pub fn validate_email(email: &str) -> Result<(), &'static str> {
 pub fn validate_password(password: &str) -> Result<(), &'static str> {
     let len = password.chars().count();
     if len < PASSWORD_MIN {
-        return Err("Şifre en az 8 karakter olmalı.");
+        return Err(ts!("Şifre en az 8 karakter olmalı.", "Password must be at least 8 characters."));
     }
     if len > PASSWORD_MAX {
-        return Err("Şifre en fazla 128 karakter olabilir.");
+        return Err(ts!("Şifre en fazla 128 karakter olabilir.", "Password can be at most 128 characters."));
     }
     Ok(())
 }

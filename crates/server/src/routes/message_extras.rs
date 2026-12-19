@@ -1,5 +1,7 @@
 //! Mesajla yapılan diğer işler: sabitleme, kaydetme, anket oyu, iletme ve arama.
 
+use shared::t;
+use shared::ts;
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -28,7 +30,7 @@ use crate::{
 
 async fn set_pin(state: &AppState, me: Uuid, id: Uuid, on: bool) -> AppResult<Json<Message>> {
     let (row, place) = message_for_user(state, id, me).await?;
-    check_perm(&place, Perm::ManageMessages, "Mesaj sabitleme iznin yok.")?;
+    check_perm(&place, Perm::ManageMessages, ts!("Mesaj sabitleme iznin yok.", "You don't have permission to pin messages."))?;
     if row.pinned != on {
         if on {
             let count: i64 =
@@ -37,7 +39,7 @@ async fn set_pin(state: &AppState, me: Uuid, id: Uuid, on: bool) -> AppResult<Js
                     .fetch_one(&state.db)
                     .await?;
             if count >= PINS_MAX {
-                return Err(AppError::bad_request("too_many_pins", format!("En fazla {PINS_MAX} mesaj sabitlenebilir.")));
+                return Err(AppError::bad_request("too_many_pins", t!("En fazla {PINS_MAX} mesaj sabitlenebilir.", "At most {PINS_MAX} messages can be pinned.")));
             }
         }
         sqlx::query("UPDATE messages SET pinned_at = CASE WHEN $2 THEN now() END WHERE id = $1")
@@ -129,18 +131,18 @@ pub async fn vote(State(state): State<AppState>, auth: AuthUser, Path(id): Path<
         check_not_silenced(access)?;
     }
     let load = async || -> AppResult<Poll> {
-        messages::polls(&state.db, &[id]).await?.remove(&id).ok_or_else(|| AppError::bad_request("not_a_poll", "Bu mesaj bir anket değil."))
+        messages::polls(&state.db, &[id]).await?.remove(&id).ok_or_else(|| AppError::bad_request("not_a_poll", ts!("Bu mesaj bir anket değil.", "This message is not a poll.")))
     };
     let poll = load().await?;
     if poll.is_closed(chrono::Utc::now()) {
-        return Err(AppError::bad_request("poll_closed", "Bu anket kapandı."));
+        return Err(AppError::bad_request("poll_closed", ts!("Bu anket kapandı.", "This poll is closed.")));
     }
     let mut options = req.options;
     options.sort();
     options.dedup();
     let valid = options.iter().all(|o| (0..poll.options.len() as i32).contains(o));
     if !valid || (!poll.multiple && options.len() > 1) {
-        return Err(AppError::bad_request("invalid_vote", "Geçersiz seçim."));
+        return Err(AppError::bad_request("invalid_vote", ts!("Geçersiz seçim.", "Invalid choice.")));
     }
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM poll_votes WHERE message_id = $1 AND user_id = $2 AND NOT position = ANY($3)")
@@ -175,13 +177,13 @@ pub async fn forward(
     message_for_user(&state, id, me).await?;
     let source = load_one(&state, id).await?;
     if source.poll.is_some() {
-        return Err(AppError::bad_request("poll", "Anketler iletilemez."));
+        return Err(AppError::bad_request("poll", ts!("Anketler iletilemez.", "Polls can't be forwarded.")));
     }
     let mut to = req.to;
     to.sort();
     to.dedup();
     if to.is_empty() || to.len() > FORWARD_MAX {
-        return Err(AppError::bad_request("invalid_targets", format!("1-{FORWARD_MAX} yer seçmelisin.")));
+        return Err(AppError::bad_request("invalid_targets", t!("1-{FORWARD_MAX} yer seçmelisin.", "Pick 1-{FORWARD_MAX} places.")));
     }
     // Önce hepsini denetle ki bir kısmına gidip kalanında hata vermesin.
     let mut places = Vec::new();
@@ -189,7 +191,7 @@ pub async fn forward(
         let place = place_for_user(&state, target, me).await?;
         check_can_write(&state, &place).await?;
         if !source.attachments.is_empty() {
-            check_perm(&place, Perm::AttachFiles, "Seçtiğin kanallardan birine dosya gönderme iznin yok.")?;
+            check_perm(&place, Perm::AttachFiles, ts!("Seçtiğin kanallardan birine dosya gönderme iznin yok.", "You can't send files to one of the channels you picked."))?;
         }
         places.push(place);
     }

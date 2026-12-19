@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use shared::{Density, Layout, Me, Presence, PublicUser, Settings, Status, Theme};
+use shared::{Density, Layout, Me, NotifyLevel, Presence, PublicUser, Settings, Status, Theme};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -24,6 +24,7 @@ pub struct UserRow {
     pub locale: String,
     pub show_typing: bool,
     pub send_read_receipts: bool,
+    pub notify_level: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -70,6 +71,7 @@ impl UserRow {
                 locale: self.locale.clone(),
                 show_typing: self.show_typing,
                 send_read_receipts: self.send_read_receipts,
+                notify_level: NotifyLevel::parse(&self.notify_level).unwrap_or(NotifyLevel::All),
             },
             created_at: self.created_at,
         }

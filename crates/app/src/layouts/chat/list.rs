@@ -1,5 +1,7 @@
 //! Sol panel: sohbet listesi ya da bir topluluğun kanalları, altta sekmeler.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Channel, Conversation, Perm, ServerDetail, ServerSummary};
 use uuid::Uuid;
@@ -8,7 +10,7 @@ use super::super::{ServerMenu, cap, use_words};
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon, Menu, ServerIcon, presence_of, short_date},
-    pages::{CreateServerModal, Dialog, GroupModal, JoinServerModal, SavedButton, StatusPicker, channel_glyph},
+    pages::{MutedIcon, CreateServerModal, Dialog, GroupModal, JoinServerModal, SavedButton, StatusPicker, channel_glyph},
     session::{use_servers, use_session},
     store::{Rights, use_store},
 };
@@ -28,16 +30,16 @@ pub fn SidePane(tab: NavTab, children: Element) -> Element {
     rsx! {
         aside { class: "side-pane",
             div { class: "side-content", {children} }
-            nav { class: "bottom-tabs", aria_label: "Bölümler",
+            nav { class: "bottom-tabs", aria_label: ts!("Bölümler", "Sections"),
                 Link { class: class(NavTab::Chats), to: Route::Home {},
-                    Icon { glyph: Glyph::Chat, size: 22 } "Sohbetler"
-                    CountBadge { count: store.unread_total(), label: "okunmamış mesaj" }
+                    Icon { glyph: Glyph::Chat, size: 22 } {ts!("Sohbetler", "Chats")}
+                    CountBadge { count: store.unread_total(), label: ts!("okunmamış mesaj", "unread messages") }
                 }
                 Link { class: class(NavTab::Contacts), to: Route::FriendsPage {},
-                    Icon { glyph: Glyph::People, size: 22 } "Kişiler"
-                    if incoming > 0 { span { class: "badge", title: "Bekleyen arkadaşlık isteği", "{incoming}" } }
+                    Icon { glyph: Glyph::People, size: 22 } {ts!("Kişiler", "People")}
+                    if incoming > 0 { span { class: "badge", title: ts!("Bekleyen arkadaşlık isteği", "Pending friend requests"), "{incoming}" } }
                 }
-                Link { to: Route::Settings {}, title: "Ayarlar", Icon { glyph: Glyph::Gear, size: 22 } "Ayarlar" }
+                Link { to: Route::Settings {}, title: ts!("Ayarlar", "Settings"), Icon { glyph: Glyph::Gear, size: 22 } {ts!("Ayarlar", "Settings")} }
             }
         }
     }
@@ -90,41 +92,41 @@ pub fn ChatList(active: Option<Uuid>) -> Element {
     rsx! {
         header { class: "side-header",
             div { class: "user-panel",
-                button { class: "user-panel-main", title: "Durumunu değiştir", aria_expanded: popup() == Some(Popup::Status),
+                button { class: "user-panel-main", title: ts!("Durumunu değiştir", "Change your status"), aria_expanded: popup() == Some(Popup::Status),
                     onclick: move |_| popup.set(Some(Popup::Status)),
                     Avatar { name: me.name().to_string(), url: me.avatar_url.clone(), size: 36, presence: presence_of(me.status) }
                 }
                 if popup() == Some(Popup::Status) {
-                    Menu { label: "Durum", on_close: close, StatusPicker { on_done: close } }
+                    Menu { label: ts!("Durum", "Status"), on_close: close, StatusPicker { on_done: close } }
                 }
             }
-            h1 { "Sohbetler" }
+            h1 { {ts!("Sohbetler", "Chats")} }
             SavedButton { class: "icon-button", compact: true }
             div { class: "new-menu",
-                button { class: "icon-button", title: "Yeni", aria_expanded: popup() == Some(Popup::New),
+                button { class: "icon-button", title: ts!("Yeni", "New"), aria_expanded: popup() == Some(Popup::New),
                     onclick: move |_| popup.set(Some(Popup::New)), Icon { glyph: Glyph::Plus, size: 22 }
                 }
                 if popup() == Some(Popup::New) {
-                    Menu { label: "Yeni", on_close: close,
-                        button { onclick: move |_| { nav.push(Route::FriendsPage {}); }, Icon { glyph: Glyph::Chat, size: 18 } "Yeni sohbet" }
-                        button { onclick: move |_| popup.set(Some(Popup::Group)), Icon { glyph: Glyph::People, size: 18 } "Yeni grup" }
-                        button { onclick: move |_| popup.set(Some(Popup::Create)), Icon { glyph: Glyph::People, size: 18 } "{cap(w.base)} oluştur" }
-                        button { onclick: move |_| popup.set(Some(Popup::Join)), Icon { glyph: Glyph::Door, size: 18 } "{cap(w.dat)} katıl" }
+                    Menu { label: ts!("Yeni", "New"), on_close: close,
+                        button { onclick: move |_| { nav.push(Route::FriendsPage {}); }, Icon { glyph: Glyph::Chat, size: 18 } {ts!("Yeni sohbet", "New chat")} }
+                        button { onclick: move |_| popup.set(Some(Popup::Group)), Icon { glyph: Glyph::People, size: 18 } {ts!("Yeni grup", "New group")} }
+                        button { onclick: move |_| popup.set(Some(Popup::Create)), Icon { glyph: Glyph::People, size: 18 } {cap(&t!("{0} oluştur", "create a {0}", w.base))} }
+                        button { onclick: move |_| popup.set(Some(Popup::Join)), Icon { glyph: Glyph::Door, size: 18 } {cap(&t!("{0} katıl", "join a {0}", w.dat))} }
                     }
                 }
             }
         }
         div { class: "side-search",
-            input { r#type: "search", value: "{query}", placeholder: "Sohbetlerde ara", aria_label: "Sohbetlerde ara",
+            input { r#type: "search", value: "{query}", placeholder: ts!("Sohbetlerde ara", "Search chats"), aria_label: ts!("Sohbetlerde ara", "Search chats"),
                 oninput: move |e| query.set(e.value()) }
         }
-        div { class: "filter-chips", role: "group", aria_label: "Listeyi süz",
-            for (f, label) in [(Filter::All, "Tümü".to_string()), (Filter::People, "Kişiler".into()), (Filter::Communities, cap(w.plural))] {
+        div { class: "filter-chips", role: "group", aria_label: ts!("Listeyi süz", "Filter the list"),
+            for (f, label) in [(Filter::All, ts!("Tümü", "All").to_string()), (Filter::People, ts!("Kişiler", "People").into()), (Filter::Communities, cap(w.plural))] {
                 button { key: "{label}", class: if filter() == f { "active" }, aria_pressed: filter() == f,
                     onclick: move |_| filter.set(f), "{label}" }
             }
         }
-        nav { class: "chat-list", aria_label: "Sohbetler",
+        nav { class: "chat-list", aria_label: ts!("Sohbetler", "Chats"),
             for c in people {
                 ConversationRow { key: "{c.id}", active: active == Some(c.id), conversation: c, my_id: me.id }
             }
@@ -137,18 +139,18 @@ pub fn ChatList(active: Option<Uuid>) -> Element {
                     div { class: "member-text",
                         span { class: "member-name", "{s.name}" }
                         small { class: "muted",
-                            if store.unread_in_server(s.id).0 > 0 { "{store.unread_in_server(s.id).0} yeni mesaj" }
-                            else if s.owner_id == me.id { "Yöneticisi sensin" } else { "{cap(w.base)}" } }
+                            if store.unread_in_server(s.id).0 > 0 { {t!("{0} yeni mesaj", "{0} new messages", store.unread_in_server(s.id).0)} }
+                            else if s.owner_id == me.id { {ts!("Yöneticisi sensin", "You run it")} } else { "{cap(w.base)}" } }
                     }
-                    CountBadge { count: store.unread_in_server(s.id).1, label: "mesajda anıldın", class: "badge mention-badge" }
-                    CountBadge { count: store.unread_in_server(s.id).0, label: "okunmamış mesaj" }
+                    CountBadge { count: store.unread_in_server(s.id).1, label: ts!("mesajda anıldın", "mentions"), class: "badge mention-badge" }
+                    CountBadge { count: store.unread_in_server(s.id).0, label: ts!("okunmamış mesaj", "unread messages") }
                     Icon { glyph: Glyph::Forward, size: 16 }
                 }
             }
             if loaded && empty {
                 p { class: "muted empty-note",
-                    if q.is_empty() { "Burada henüz bir şey yok. Artı düğmesiyle bir sohbet ya da {w.base} başlatabilirsin." }
-                    else { "Sonuç bulunamadı." }
+                    if q.is_empty() { {t!("Burada henüz bir şey yok. Artı düğmesiyle bir sohbet ya da {0} başlatabilirsin.", "Nothing here yet. Start a chat or a {0} with the plus button.", w.base)} }
+                    else { {ts!("Sonuç bulunamadı.", "No results.")} }
                 }
             }
         }
@@ -174,9 +176,10 @@ fn ConversationRow(conversation: Conversation, active: bool, my_id: Uuid) -> Ele
                     span { class: "member-name", "{title}" }
                     if let Some(m) = &conversation.last_message { time { class: "muted", {short_date(m.created_at)} } }
                 }
-                small { class: "muted ellipsis", {conversation.preview(Some(my_id)).unwrap_or_else(|| "Henüz mesaj yok".into())} }
+                small { class: "muted ellipsis", {conversation.preview(Some(my_id)).unwrap_or_else(|| ts!("Henüz mesaj yok", "No messages yet").into())} }
             }
-            CountBadge { count: unread, label: "okunmamış mesaj" }
+            MutedIcon { target: conversation.id }
+            CountBadge { count: unread, label: ts!("okunmamış mesaj", "unread messages") }
         }
     }
 }
@@ -187,20 +190,20 @@ pub fn ChannelList(server: ServerDetail, active: Option<Uuid>, rights: Rights, d
     let mut menu = use_signal(|| false);
     rsx! {
         header { class: "side-header",
-            Link { class: "icon-button", to: Route::Home {}, title: "Sohbetlere dön", Icon { glyph: Glyph::Back } }
+            Link { class: "icon-button", to: Route::Home {}, title: ts!("Sohbetlere dön", "Back to chats"), Icon { glyph: Glyph::Back } }
             button { class: "server-menu-button", aria_expanded: menu(), title: "{server.name}", onclick: move |_| menu.toggle(),
                 ServerIcon { name: server.name.clone(), url: server.icon_url.clone(), size: 36 }
                 span { class: "ellipsis", "{server.name}" }
                 Icon { glyph: Glyph::Chevron, size: 16 }
             }
             if rights.can(Perm::CreateInvite) {
-                button { class: "icon-button", title: "Arkadaşlarını davet et", onclick: move |_| dialog.set(Some(Dialog::Invite)),
+                button { class: "icon-button", title: ts!("Arkadaşlarını davet et", "Invite your friends"), onclick: move |_| dialog.set(Some(Dialog::Invite)),
                     Icon { glyph: Glyph::Invite }
                 }
             }
             if menu() { ServerMenu { server_id: server.id, rights, dialog, on_close: move |_| menu.set(false) } }
         }
-        nav { class: "chat-list", aria_label: "Kanallar",
+        nav { class: "chat-list", aria_label: ts!("Kanallar", "Channels"),
             for c in server.channels_in(None).cloned() {
                 ChannelRow { key: "{c.id}", active: active == Some(c.id), channel: c, rights, dialog }
             }
@@ -210,10 +213,10 @@ pub fn ChannelList(server: ServerDetail, active: Option<Uuid>, rights: Rights, d
                         h3 { class: "list-heading", "{cat.name}" }
                         if rights.can(Perm::ManageChannels) {
                             span { class: "hover-actions",
-                                button { class: "icon-button", title: "Kategoriyi düzenle",
+                                button { class: "icon-button", title: ts!("Kategoriyi düzenle", "Edit category"),
                                     onclick: { let cat = cat.clone(); move |_| dialog.set(Some(Dialog::EditCategory(cat.clone()))) },
                                     Icon { glyph: Glyph::Pencil, size: 14 } }
-                                button { class: "icon-button", title: "Kanal oluştur",
+                                button { class: "icon-button", title: ts!("Kanal oluştur", "Create channel"),
                                     onclick: move |_| dialog.set(Some(Dialog::CreateChannel(Some(cat.id)))),
                                     Icon { glyph: Glyph::Plus, size: 14 } }
                             }
@@ -245,16 +248,17 @@ fn ChannelRow(channel: Channel, active: bool, rights: Rights, dialog: Signal<Opt
                 div { class: "member-text",
                     span { class: "row-top",
                         span { class: "member-name channel-name", "{channel.name}" }
-                        if channel.is_private { span { class: "muted", title: "Özel kanal", Icon { glyph: Glyph::Lock, size: 13 } } }
+                        if channel.is_private { span { class: "muted", title: ts!("Özel kanal", "Private channel"), Icon { glyph: Glyph::Lock, size: 13 } } }
                         if let Some(m) = &last { time { class: "muted", {short_date(m.created_at)} } }
                     }
                     small { class: "muted ellipsis", "{detail}" }
                 }
-                CountBadge { count: mentions, label: "mesajda anıldın", class: "badge mention-badge" }
-                CountBadge { count: unread, label: "okunmamış mesaj" }
+                MutedIcon { target: channel.id }
+                CountBadge { count: mentions, label: ts!("mesajda anıldın", "mentions"), class: "badge mention-badge" }
+                CountBadge { count: unread, label: ts!("okunmamış mesaj", "unread messages") }
             }
             if rights.can(Perm::ManageChannels) {
-                button { class: "icon-button hover-actions", title: "Kanalı düzenle",
+                button { class: "icon-button hover-actions", title: ts!("Kanalı düzenle", "Edit channel"),
                     onclick: move |_| dialog.set(Some(Dialog::EditChannel(channel.clone()))),
                     Icon { glyph: Glyph::Pencil, size: 14 } }
             }

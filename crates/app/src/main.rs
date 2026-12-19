@@ -6,6 +6,7 @@ mod realtime;
 mod session;
 mod store;
 
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Density, Theme};
 use uuid::Uuid;
@@ -60,7 +61,12 @@ fn ChannelPage(id: Uuid, channel: Uuid) -> Element {
     rsx! { pages::ServerPane { id, channel: Some(channel) } }
 }
 
+/// Seçili dil İngilizce mi? `t!` metinleri buradan okur; değişince ekrandaki
+/// bütün metinler kendiliğinden yenilenir.
+pub static ENGLISH: GlobalSignal<bool> = Signal::global(|| false);
+
 fn main() {
+    shared::i18n::set_source(|| *ENGLISH.read());
     dioxus::launch(App);
 }
 
@@ -71,6 +77,14 @@ fn App() -> Element {
     use_context_provider(|| Store::new(session));
     // Açılışta mevcut oturumu (çerez) sunucuya sor.
     use_future(move || session::refresh(session));
+
+    // Çıkış yapınca son seçilen dil kalır.
+    use_effect(move || {
+        let english = session.read().me().map(|me| me.settings.locale == "en");
+        if let Some(en) = english.filter(|en| *en != *ENGLISH.peek()) {
+            *ENGLISH.write() = en;
+        }
+    });
 
     // Tema, düzen, yoğunluk ve yazı boyutu tüm sayfaya kök elemandan uygulanır.
     // `lang`, büyük harf dönüşümünde Türkçe kuralını (i → İ) uygular.
@@ -85,7 +99,7 @@ fn App() -> Element {
                 s.locale.clone(),
             )
         }
-        None => ("root theme-dark".to_string(), 100.0, "tr".to_string()),
+        None => ("root theme-dark".to_string(), 100.0, if *ENGLISH.read() { "en" } else { "tr" }.to_string()),
     };
 
     rsx! {
@@ -144,16 +158,17 @@ fn RequireAuth() -> Element {
     match &*session.read() {
         Session::User(_) => rsx! {
             Realtime {}
+            pages::Shortcuts {}
             Outlet::<Route> {}
         },
         Session::Error(msg) => rsx! {
             main { class: "splash",
                 h1 { "Dediko" }
                 p { class: "err", "{msg}" }
-                button { onclick: move |_| { spawn(session::refresh(session)); }, "Tekrar dene" }
+                button { onclick: move |_| { spawn(session::refresh(session)); }, {ts!("Tekrar dene", "Try again")} }
             }
         },
-        _ => rsx! { main { class: "splash", h1 { "Dediko" } p { class: "muted", "Yükleniyor..." } } },
+        _ => rsx! { main { class: "splash", h1 { "Dediko" } p { class: "muted", {ts!("Yükleniyor...", "Loading...")} } } },
     }
 }
 
@@ -172,6 +187,16 @@ fn Realtime() -> Element {
         );
         while let Ok(v) = eval.recv::<bool>().await {
             visible.set(v);
+        }
+    });
+    // Bildirime tıklanınca ilgili mesaja git.
+    use_future(move || async move {
+        let mut eval = document::eval(
+            "removeEventListener('dediko-open', window.__dedikoOpen);
+             window.__dedikoOpen = e => dioxus.send(e.detail); addEventListener('dediko-open', window.__dedikoOpen); await new Promise(() => {});",
+        );
+        while let Ok(place) = eval.recv::<(Option<Uuid>, Uuid, Uuid)>().await {
+            store.open_message(place.0, place.1, place.2);
         }
     });
     // Sekme başlığında okunmamış DM ve anma sayısı.

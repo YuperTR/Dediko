@@ -1,5 +1,6 @@
 //! Arkadaşlık, engelleme ve sunucu dışı sohbetler (DM).
 
+use crate::ts;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -56,7 +57,7 @@ impl Conversation {
     pub fn title(&self) -> String {
         match &self.name {
             Some(name) => name.clone(),
-            None if self.members.is_empty() => "Boş grup".into(),
+            None if self.members.is_empty() => ts!("Boş grup", "Empty group").into(),
             None => self.members.iter().map(PublicUser::name).collect::<Vec<_>>().join(", "),
         }
     }
@@ -64,7 +65,7 @@ impl Conversation {
     /// Listede görünen son mesaj, tek satır. Kendi mesajım "Sen: " ile başlar.
     pub fn preview(&self, me: Option<Uuid>) -> Option<String> {
         let m = self.last_message.as_ref()?;
-        let who = if Some(m.author.id) == me { "Sen: " } else { "" };
+        let who = if Some(m.author.id) == me { crate::ts!("Sen: ", "You: ") } else { "" };
         Some(format!("{who}{}", m.summary()))
     }
 

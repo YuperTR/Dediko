@@ -1,6 +1,8 @@
 //! Markdown ağacını (shared::markdown) elemanlara çizer. Metin hiçbir zaman HTML
 //! olarak yorumlanmaz.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{
     MessageAuthor, RoleMention,
@@ -62,7 +64,7 @@ fn inline(list: &[Inline], who: &Mentioned) -> Element {
                         let mine = who.me.is_some_and(|me| r.members.contains(&me));
                         rsx! {
                             span { key: "{i}", class: if mine { "mention me" } else if r.color.is_some() { "mention role-mention" } else { "mention" },
-                                style: r.color.as_ref().map(|c| format!("--role: {c};")), title: "{r.members.len()} kişi", "@{r.name}" }
+                                style: r.color.as_ref().map(|c| format!("--role: {c};")), title: t!("{0} kişi", "{0} people", r.members.len()), "@{r.name}" }
                         }
                     } else {
                         rsx! { "@{name}" }
@@ -81,8 +83,8 @@ fn Spoiler(children: Element) -> Element {
         span {
             class: if open() { "spoiler open" } else { "spoiler" },
             role: "button", tabindex: "0",
-            title: if !open() { "Göstermek için tıkla" },
-            aria_label: if !open() { "Spoiler, göstermek için tıkla" },
+            title: if !open() { {ts!("Göstermek için tıkla", "Click to reveal")} },
+            aria_label: if !open() { {ts!("Spoiler, göstermek için tıkla", "Spoiler, click to reveal")} },
             onclick: move |_| open.set(true),
             onkeydown: move |e| if e.key() == Key::Enter { open.set(true) },
             span { aria_hidden: !open(), {children} }

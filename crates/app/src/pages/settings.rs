@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use shared::{
     AVATAR_TYPES, Density, Me, Status, Theme, UpdateProfile,
-    UpdateSettings, UpdateStatus,
+    UpdateSettings, UpdateStatus, t, ts,
 };
 
 use crate::{
@@ -11,6 +11,7 @@ use crate::{
     api::ApiResult,
     components::{Avatar, ErrorBox, Glyph, LayoutPicker, local_time, presence_of, read_image},
     layouts::{SettingsFrame, SettingsTab},
+    pages::{notifications::NotificationSettings, shortcuts::ShortcutList},
     session::{Session, use_session},
     store::use_store,
 };
@@ -19,18 +20,22 @@ use crate::{
 enum Tab {
     Profile,
     Appearance,
+    Notifications,
     Privacy,
+    Shortcuts,
     Account,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Profile, Tab::Appearance, Tab::Privacy, Tab::Account];
+    const ALL: [Tab; 6] = [Tab::Profile, Tab::Appearance, Tab::Notifications, Tab::Privacy, Tab::Shortcuts, Tab::Account];
     fn info(self) -> SettingsTab {
         match self {
-            Tab::Profile => SettingsTab::new("Profil", "Ad, fotoğraf ve durum", Glyph::User),
-            Tab::Appearance => SettingsTab::new("Görünüm", "Düzen, tema ve yazı boyutu", Glyph::Palette),
-            Tab::Privacy => SettingsTab::new("Gizlilik", "Yazıyor ve okundu bilgisi", Glyph::Lock),
-            Tab::Account => SettingsTab::new("Hesap", "Hesap bilgileri ve çıkış", Glyph::Gear),
+            Tab::Profile => SettingsTab::new(ts!("Profil", "Profile"), ts!("Ad, fotoğraf ve durum", "Name, photo and status"), Glyph::User),
+            Tab::Appearance => SettingsTab::new(ts!("Görünüm", "Appearance"), ts!("Düzen, tema ve yazı boyutu", "Layout, theme and font size"), Glyph::Palette),
+            Tab::Privacy => SettingsTab::new(ts!("Gizlilik", "Privacy"), ts!("Yazıyor ve okundu bilgisi", "Typing and read receipts"), Glyph::Lock),
+            Tab::Notifications => SettingsTab::new(t!("Bildirimler", "Notifications"), ts!("Tarayıcı bildirimleri", "Browser notifications"), Glyph::Bell),
+            Tab::Shortcuts => SettingsTab::new(t!("Kısayollar", "Shortcuts"), ts!("Klavye kısayolları", "Keyboard shortcuts"), Glyph::Keyboard),
+            Tab::Account => SettingsTab::new(ts!("Hesap", "Account"), ts!("Hesap bilgileri ve çıkış", "Account details and log out"), Glyph::Gear),
         }
     }
 }
@@ -55,7 +60,7 @@ pub fn Settings() -> Element {
     let Some(me) = session.read().me().cloned() else { return rsx! {} };
 
     rsx! {
-        SettingsFrame { title: "Kullanıcı ayarları",
+        SettingsFrame { title: ts!("Kullanıcı ayarları", "User settings"),
             hero: rsx! {
                 Avatar { name: me.name().to_string(), url: me.avatar_url.clone(), size: 56, presence: presence_of(me.status) }
                 div { h2 { "{me.name()}" } p { class: "muted", "@{me.username}" } }
@@ -68,7 +73,9 @@ pub fn Settings() -> Element {
                 Tab::Profile => rsx! { ProfileSettings {} },
                 Tab::Appearance => rsx! { AppearanceSettings {} },
                 Tab::Privacy => rsx! { PrivacySettings {} },
-                Tab::Account => rsx! { AccountSettings {} },
+                Tab::Notifications => rsx! { NotificationSettings {} },
+                Tab::Shortcuts => rsx! { section { class: "card", ShortcutList {} } },
+                Tab::Account => rsx! { AccountSettings {} DeleteAccountCard {} },
             }
         }
     }
@@ -111,39 +118,39 @@ fn ProfileSettings() -> Element {
 
     rsx! {
         section { class: "card",
-            h3 { "Profil fotoğrafı" }
+            h3 { {ts!("Profil fotoğrafı", "Profile photo")} }
             div { class: "avatar-row",
                 Avatar { name: me.name().to_string(), url: me.avatar_url.clone(), size: 80 }
                 label { class: "button",
-                    "Fotoğraf yükle"
+                    {ts!("Fotoğraf yükle", "Upload photo")}
                     input { r#type: "file", accept: AVATAR_TYPES.join(","), class: "hidden", onchange: upload }
                 }
                 if me.avatar_url.is_some() {
-                    button { onclick: remove_avatar, "Kaldır" }
+                    button { onclick: remove_avatar, {ts!("Kaldır", "Remove")} }
                 }
             }
         }
         form { class: "card", onsubmit: save,
-            h3 { "Profil" }
-            label { "Kullanıcı adı"
+            h3 { {ts!("Profil", "Profile")} }
+            label { {ts!("Kullanıcı adı", "Username")}
                 input { value: "{me.username}", disabled: true }
             }
-            label { "Görünen ad"
+            label { {ts!("Görünen ad", "Display name")}
                 input { value: "{display_name}", placeholder: "{me.username}", maxlength: 32,
                     oninput: move |e| { display_name.set(e.value()); saved.set(false) } }
             }
-            label { "Hakkında"
+            label { {ts!("Hakkında", "About")}
                 textarea { value: "{about}", maxlength: 190, rows: 3,
                     oninput: move |e| { about.set(e.value()); saved.set(false) } }
             }
             ErrorBox { message: error() }
             div { class: "row",
-                button { class: "primary", r#type: "submit", "Kaydet" }
-                if saved() { span { class: "ok", "Kaydedildi" } }
+                button { class: "primary", r#type: "submit", {ts!("Kaydet", "Save")} }
+                if saved() { span { class: "ok", {ts!("Kaydedildi", "Saved")} } }
             }
         }
         section { class: "card",
-            h3 { "Durum" }
+            h3 { {ts!("Durum", "Status")} }
             StatusPicker {}
         }
     }
@@ -181,13 +188,13 @@ pub fn StatusPicker(on_done: Option<EventHandler<()>>) -> Element {
         }
         form { class: "row",
             onsubmit: move |evt: FormEvent| { evt.prevent_default(); set_status(me.status) },
-            input { value: "{custom}", placeholder: "Özel durum (ör. Toplantıda)", maxlength: 128,
+            input { value: "{custom}", placeholder: ts!("Özel durum (ör. Toplantıda)", "Custom status (e.g. In a meeting)"), maxlength: 128,
                 oninput: move |e| custom.set(e.value()) }
-            button { r#type: "submit", "Ayarla" }
+            button { r#type: "submit", {ts!("Ayarla", "Set")} }
             if me.custom_status.is_some() {
                 button { r#type: "button",
                     onclick: move |_| { custom.set(String::new()); set_status(me.status) },
-                    "Temizle"
+                    {ts!("Temizle", "Clear")}
                 }
             }
         }
@@ -207,23 +214,23 @@ fn AppearanceSettings() -> Element {
 
     rsx! {
         section { class: "card",
-            h3 { "Arayüz düzeni" }
-            p { class: "muted", "Herkes aynı sohbetleri görür; sadece senin ekranının görünümü değişir." }
+            h3 { {ts!("Arayüz düzeni", "Interface layout")} }
+            p { class: "muted", {ts!("Herkes aynı sohbetleri görür; sadece senin ekranının görünümü değişir.", "Everyone sees the same chats; only the look of your screen changes.")} }
             LayoutPicker { value: settings.layout, on_select: move |l| update(UpdateSettings { layout: Some(l), ..Default::default() }) }
         }
         section { class: "card",
-            h3 { "Tema" }
+            h3 { {ts!("Tema", "Theme")} }
             div { class: "segmented",
                 for t in Theme::ALL.iter().copied() {
                     button { class: if settings.theme == t { "active" },
                         onclick: move |_| update(UpdateSettings { theme: Some(t), ..Default::default() }),
-                        match t { Theme::Light => "Açık", Theme::Dark => "Koyu" }
+                        match t { Theme::Light => ts!("Açık", "Light"), Theme::Dark => ts!("Koyu", "Dark") }
                     }
                 }
             }
         }
         section { class: "card",
-            h3 { "Yazı boyutu" }
+            h3 { {ts!("Yazı boyutu", "Font size")} }
             div { class: "row",
                 input { r#type: "range", min: "0.75", max: "1.5", step: "0.05",
                     value: "{settings.font_scale}",
@@ -235,16 +242,16 @@ fn AppearanceSettings() -> Element {
                 }
                 span { "%{(settings.font_scale * 100.0).round()}" }
             }
-            h3 { "Mesaj yoğunluğu" }
+            h3 { {ts!("Mesaj yoğunluğu", "Message density")} }
             div { class: "segmented",
                 for d in Density::ALL.iter().copied() {
                     button { class: if settings.density == d { "active" },
                         onclick: move |_| update(UpdateSettings { density: Some(d), ..Default::default() }),
-                        match d { Density::Compact => "Sıkışık", Density::Cozy => "Rahat" }
+                        match d { Density::Compact => ts!("Sıkışık", "Compact"), Density::Cozy => ts!("Rahat", "Cozy") }
                     }
                 }
             }
-            h3 { "Dil" }
+            h3 { {ts!("Dil", "Language")} }
             div { class: "segmented",
                 for (code, name) in [("tr", "Türkçe"), ("en", "English")] {
                     button { class: if settings.locale == code { "active" },
@@ -253,7 +260,6 @@ fn AppearanceSettings() -> Element {
                     }
                 }
             }
-            p { class: "muted", "İngilizce çeviriler ilerleyen günlerde eklenecek." }
         }
         ErrorBox { message: error() }
     }
@@ -271,21 +277,21 @@ fn PrivacySettings() -> Element {
 
     rsx! {
         section { class: "card",
-            h3 { "Gizlilik" }
+            h3 { {ts!("Gizlilik", "Privacy")} }
             label { class: "toggle",
                 input { r#type: "checkbox", checked: settings.show_typing,
                     onchange: move |e| update(UpdateSettings { show_typing: Some(e.checked()), ..Default::default() }) }
                 div {
-                    strong { "Yazıyor göstergesi" }
-                    small { class: "muted", "Açıksa sen yazarken karşı taraf \"yazıyor...\" görür." }
+                    strong { {ts!("Yazıyor göstergesi", "Typing indicator")} }
+                    small { class: "muted", {ts!("Açıksa sen yazarken karşı taraf \"yazıyor...\" görür.", "When on, others see \"typing...\" while you type.")} }
                 }
             }
             label { class: "toggle",
                 input { r#type: "checkbox", checked: settings.send_read_receipts,
                     onchange: move |e| update(UpdateSettings { send_read_receipts: Some(e.checked()), ..Default::default() }) }
                 div {
-                    strong { "Okundu bilgisi" }
-                    small { class: "muted", "Kapalıysa sen de başkalarının mesajlarını okuyup okumadığını göremezsin." }
+                    strong { {ts!("Okundu bilgisi", "Read receipts")} }
+                    small { class: "muted", {ts!("Kapalıysa sen de başkalarının mesajlarını okuyup okumadığını göremezsin.", "When off, you can't see whether others have read your messages either.")} }
                 }
             }
         }
@@ -314,11 +320,62 @@ fn AccountSettings() -> Element {
 
     rsx! {
         section { class: "card",
-            h3 { "Hesap" }
-            p { "E-posta: " strong { "{me.email}" } }
-            p { class: "muted", "Hesap oluşturma: {local_time(me.created_at, \"%d.%m.%Y\")}" }
-            button { class: "danger", onclick: logout, "Çıkış yap" }
+            h3 { {ts!("Hesap", "Account")} }
+            p { {ts!("E-posta: ", "Email: ")} strong { "{me.email}" } }
+            p { class: "muted", {t!("Hesap oluşturma: {0}", "Account created: {0}", local_time(me.created_at, "%d.%m.%Y"))} }
+            button { class: "danger", onclick: logout, {ts!("Çıkış yap", "Log out")} }
             ErrorBox { message: error() }
+        }
+    }
+}
+
+/// Hesabı kalıcı olarak silme: önce düğme, sonra şifre.
+#[component]
+fn DeleteAccountCard() -> Element {
+    let mut session = use_session();
+    let store = use_store();
+    let mut open = use_signal(|| false);
+    let mut password = use_signal(String::new);
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+    let submit = move |e: FormEvent| async move {
+        e.prevent_default();
+        if busy() {
+            return;
+        }
+        busy.set(true);
+        match api::delete_account(password()).await {
+            Ok(()) => {
+                store.clear();
+                session.set(Session::Anonymous);
+            }
+            Err(e) => {
+                error.set(Some(e.message));
+                busy.set(false);
+            }
+        }
+    };
+    rsx! {
+        section { class: "card",
+            h3 { {t!("Hesabı sil", "Delete account")} }
+            p { class: "muted", {t!(
+                "Profilin, arkadaşların ve ayarların silinir; bu işlem geri alınamaz. Yazdığın mesajlar \"Silinmiş kullanıcı\" adıyla kalır.",
+                "Your profile, friends and settings are deleted; this can't be undone. Your messages stay under the name \"Silinmiş kullanıcı\" (deleted user)."
+            )} }
+            if open() {
+                form { class: "stack", onsubmit: submit,
+                    label { {t!("Onaylamak için şifreni yaz", "Enter your password to confirm")}
+                        input { r#type: "password", value: "{password}", autofocus: true, autocomplete: "current-password", oninput: move |e| password.set(e.value()) }
+                    }
+                    ErrorBox { message: error() }
+                    div { class: "row",
+                        button { class: "danger", r#type: "submit", disabled: busy() || password.read().is_empty(), {t!("Hesabımı kalıcı olarak sil", "Permanently delete my account")} }
+                        button { r#type: "button", onclick: move |_| { open.set(false); error.set(None); password.set(String::new()) }, {t!("Vazgeç", "Cancel")} }
+                    }
+                }
+            } else {
+                button { class: "danger", onclick: move |_| open.set(true), {t!("Hesabı sil...", "Delete account...")} }
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 11. günün sonu.
+> Son güncelleme: 12. günün sonu.
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -26,8 +26,8 @@
 | 9 | ✅ | Mesaj düzenleme/silme/yanıt/tepki/mention/Markdown, dosya, okunmamış sayaçları |
 | 10 | ✅ | Roller, izinler, özel kanallar, kanal izinleri, moderasyon, @rol anması |
 | 11 | ✅ | Arama, sabitleme, kayıtlı mesajlar, grup sohbeti, iletme, anket, bağlantı önizlemesi, dosyalar sekmesi |
-| **12** | **sıradaki** | **Bildirimler, sessize alma, gizlilik, i18n, kısayollar, hesap silme** |
-| 13 | | P2: birebir sesli ve görüntülü arama |
+| 12 | ✅ | Bildirimler, sessize alma, yazıyor, okundu, İngilizce, kısayollar, hesap silme |
+| **13** | **sıradaki** | **P2: birebir sesli ve görüntülü arama** |
 | 14 | | Hata düzeltme, demo verisi, prova |
 
 Ayrıntılı özellik listesi ve öncelikler (P0/P1/P2) [PROJE.md](PROJE.md)'nin 4. bölümünde.
@@ -89,6 +89,11 @@ crates/
 - **Anket** bir mesajdır; sorusu mesajın metni. Düzenlenmez ve iletilmez.
 - **Grup sohbeti** `conversations.kind = 'group_dm'`. Sadece arkadaşlar eklenir. Kuran yönetir; ayrılırsa en eski üyeye geçer, son kişi ayrılınca silinir.
 - **Bağlantı önizlemesi** ([crates/server/src/previews.rs](crates/server/src/previews.rs)): sayfayı sunucu açar, yerel ağ adreslerine bağlanmaz, resmi `uploads/previews/` altına kopyalar. Mesaj beklemez; önizleme birkaç saniye sonra `MessageUpdated` ile gelir.
+- **İki dil** ([crates/shared/src/i18n.rs](crates/shared/src/i18n.rs)): metinler kodda yan yana yazılır: `t!("{n} üye", "{n} members")` (String) ve `ts!("Kaydet", "Save")` (`&'static str`). Sabitlerde (`const`) kullanılamaz, fonksiyon yaz. Arayüz dili `ENGLISH` sinyalinden okur ve her istekte `Accept-Language` gönderir; sunucu yanıtını o dilde verir ([crates/server/src/lang.rs](crates/server/src/lang.rs)).
+- **Bildirim tercihi:** önce kanal/sohbet, sonra sunucu, sonra genel ayar (`Store::notify_level`). Tarayıcı izni ve açık/kapalı seçimi tarayıcıya özeldir (`localStorage: dediko-notify`). Sessiz kanal sayaçta görünmez, anmalar görünür.
+- **Okundu bilgisi** sadece DM ve gruplarda, iki taraf da açtıysa. **Yazıyor** en fazla 3 saniyede bir gönderilir, 6 saniye görünür.
+- **Hesap silme:** kişi "Silinmiş kullanıcı" olur, mesajları kalır. Sunucu sahibiyse önce sunucuyu silmesi gerekir.
+- **Kısayollar** [crates/app/src/pages/shortcuts.rs](crates/app/src/pages/shortcuts.rs) içinde.
 - **Türkçe:** Kök elemana `lang` atanıyor, böylece CSS büyük harf dönüşümü "SESLİ" doğru çıkıyor. Kanal adları "Genel Sohbet" → "genel-sohbet" (I→ı, İ→i kuralıyla).
 
 ### Veritabanı (migration'lar)
@@ -102,6 +107,7 @@ crates/
 | `0005_message_features.sql` | `reactions`, `attachments`, `read_states`; `messages` içinde yanıt ve anmalar |
 | `0006_roles.sql` | `roles`, `member_roles`, `channel_overrides`, `server_mutes`, `bans`; `messages.mention_roles` |
 | `0007_message_extras.sql` | `bookmarks`, `polls`, `poll_options`, `poll_votes`, `link_previews`; `messages` içinde sabitleme, iletme ve arama |
+| `0008_settings.sql` | `notification_overrides`; `users.notify_level` |
 
 ## Bilinen tuzaklar
 

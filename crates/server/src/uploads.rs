@@ -2,6 +2,7 @@
 //! (`/uploads/...`) sunulur. Mesajlara eklenen dosyalar `files/` klasöründedir ve
 //! sadece mesajı görebilenlere, `routes::attachments` üzerinden verilir.
 
+use shared::ts;
 use std::{collections::HashSet, path::PathBuf};
 
 use axum::{
@@ -26,10 +27,10 @@ pub async fn save_image(state: &AppState, folder: &str, headers: &HeaderMap, bod
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
     let ext = image_extension(content_type, body).ok_or_else(|| {
-        AppError::bad_request("invalid_image", "Sadece PNG, JPEG, WebP ya da GIF yüklenebilir.")
+        AppError::bad_request("invalid_image", ts!("Sadece PNG, JPEG, WebP ya da GIF yüklenebilir.", "Only PNG, JPEG, WebP or GIF can be uploaded."))
     })?;
     if body.len() > AVATAR_MAX_BYTES {
-        return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "Resim en fazla 5 MB olabilir."));
+        return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", ts!("Resim en fazla 5 MB olabilir.", "Images can be at most 5 MB.")));
     }
 
     let dir = state.config.upload_dir.join(folder);

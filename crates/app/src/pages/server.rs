@@ -1,6 +1,8 @@
 //! Sunucu sayfası: veri yükleme, yönlendirme ve kanal/kategori/davet pencereleri.
 //! Görünümü seçili düzen çizer (`layouts::ServerView`).
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{
     Category, Channel, ChannelKind, CreateCategory, CreateChannel, CreateInvite, Override, ServerDetail, UpdateCategory, UpdateChannel,
@@ -29,6 +31,7 @@ pub enum Dialog {
     EditChannel(Channel),
     EditCategory(Category),
     Invite,
+    Notifications,
 }
 
 pub fn channel_glyph(kind: ChannelKind) -> Glyph {
@@ -79,12 +82,12 @@ pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
         return rsx! {
             div { class: "pane-message",
                 p { class: "err", "{err}" }
-                Link { to: Route::Home {}, "Ana sayfaya dön" }
+                Link { to: Route::Home {}, {ts!("Ana sayfaya dön", "Back to home")} }
             }
         };
     }
     let Some(server) = store.details.read().get(&id).cloned() else {
-        return rsx! { div { class: "pane-message muted", "Yükleniyor..." } };
+        return rsx! { div { class: "pane-message muted", {ts!("Yükleniyor...", "Loading...")} } };
     };
     let members = store.members.read().get(&id).cloned().unwrap_or_default();
     let rights = store.rights(id);
@@ -123,6 +126,9 @@ pub fn ServerDialogs(server: ServerDetail, dialog: Signal<Option<Dialog>>) -> El
             Some(Dialog::Invite) => rsx! {
                 InviteModal { server_id: server.id, server_name: server.name.clone(), on_close: close }
             },
+            Some(Dialog::Notifications) => rsx! {
+                super::notifications::NotifyModal { target: server.id, name: server.name.clone(), on_close: close }
+            },
             None => rsx! {},
         }
     }
@@ -134,7 +140,7 @@ fn CategorySelect(categories: Vec<Category>, value: Option<Uuid>, on_change: Eve
     rsx! {
         select {
             onchange: move |e| on_change.call(e.value().parse().ok()),
-            option { value: "", selected: value.is_none(), "Kategori yok" }
+            option { value: "", selected: value.is_none(), {ts!("Kategori yok", "No category")} }
             for c in categories {
                 option { key: "{c.id}", value: "{c.id}", selected: value == Some(c.id), "{c.name}" }
             }
@@ -187,10 +193,10 @@ fn CreateChannelModal(
     };
 
     rsx! {
-        Modal { title: "Kanal oluştur", on_close,
+        Modal { title: ts!("Kanal oluştur", "Create channel"), on_close,
             form { class: "stack", onsubmit: submit,
                 fieldset { class: "kind-picker",
-                    legend { "Kanal türü" }
+                    legend { {ts!("Kanal türü", "Channel type")} }
                     for k in ChannelKind::ALL.iter().copied() {
                         label { class: if kind() == k { "choice active" } else { "choice" },
                             input { r#type: "radio", name: "kind", checked: kind() == k, onchange: move |_| kind.set(k) }
@@ -199,22 +205,22 @@ fn CreateChannelModal(
                         }
                     }
                 }
-                label { "Kanal adı"
-                    input { value: "{name}", autofocus: true, maxlength: 100, placeholder: "yeni-kanal",
+                label { {ts!("Kanal adı", "Channel name")}
+                    input { value: "{name}", autofocus: true, maxlength: 100, placeholder: ts!("yeni-kanal", "new-channel"),
                         oninput: move |e| name.set(e.value()) }
                     if !preview().is_empty() && preview() != name() {
-                        small { class: "muted", "Şöyle kaydedilecek: {preview}" }
+                        small { class: "muted", {t!("Şöyle kaydedilecek: {preview}", "Will be saved as: {preview}")} }
                     }
                 }
-                label { "Kategori"
+                label { {ts!("Kategori", "Category")}
                     CategorySelect { categories: server.categories.clone(), value: category(), on_change: move |v| category.set(v) }
                 }
-                label { "Konu (isteğe bağlı)"
+                label { {ts!("Konu (isteğe bağlı)", "Topic (optional)")}
                     input { value: "{topic}", maxlength: 1024, oninput: move |e| topic.set(e.value()) }
                 }
                 ChannelAccess { server_id, roles: server.roles.clone(), kind: kind(), is_private, overrides }
                 ErrorBox { message: error() }
-                button { class: "primary", r#type: "submit", disabled: preview().is_empty(), "Oluştur" }
+                button { class: "primary", r#type: "submit", disabled: preview().is_empty(), {ts!("Oluştur", "Create")} }
             }
         }
     }
@@ -270,24 +276,24 @@ fn EditChannelModal(channel: Channel, server: ServerDetail, on_close: EventHandl
     };
 
     rsx! {
-        Modal { title: "Kanalı düzenle", on_close,
+        Modal { title: ts!("Kanalı düzenle", "Edit channel"), on_close,
             form { class: "stack", onsubmit: submit,
-                label { "Kanal adı"
+                label { {ts!("Kanal adı", "Channel name")}
                     input { value: "{name}", maxlength: 100, oninput: move |e| name.set(e.value()) }
                 }
-                label { "Konu"
+                label { {ts!("Konu", "Topic")}
                     input { value: "{topic}", maxlength: 1024, oninput: move |e| topic.set(e.value()) }
                 }
-                label { "Kategori"
+                label { {ts!("Kategori", "Category")}
                     CategorySelect { categories: server.categories.clone(), value: category(), on_change: move |v| category.set(v) }
                 }
                 ChannelAccess { server_id, roles: server.roles.clone(), kind: channel.kind, is_private, overrides }
                 ErrorBox { message: error() }
                 div { class: "row spread",
                     button { class: "danger", r#type: "button", onclick: delete,
-                        if confirm_delete() { "Emin misin? Kanalı sil" } else { "Kanalı sil" }
+                        if confirm_delete() { {ts!("Emin misin? Kanalı sil", "Are you sure? Delete channel")} } else { {ts!("Kanalı sil", "Delete channel")} }
                     }
-                    button { class: "primary", r#type: "submit", "Kaydet" }
+                    button { class: "primary", r#type: "submit", {ts!("Kaydet", "Save")} }
                 }
             }
         }
@@ -312,13 +318,13 @@ fn CreateCategoryModal(server_id: Uuid, on_close: EventHandler<()>, on_done: Eve
         });
     };
     rsx! {
-        Modal { title: "Kategori oluştur", on_close,
+        Modal { title: ts!("Kategori oluştur", "Create category"), on_close,
             form { class: "stack", onsubmit: submit,
-                label { "Kategori adı"
+                label { {ts!("Kategori adı", "Category name")}
                     input { value: "{name}", autofocus: true, maxlength: 50, oninput: move |e| name.set(e.value()) }
                 }
                 ErrorBox { message: error() }
-                button { class: "primary", r#type: "submit", "Oluştur" }
+                button { class: "primary", r#type: "submit", {ts!("Oluştur", "Create")} }
             }
         }
     }
@@ -362,18 +368,18 @@ fn EditCategoryModal(category: Category, on_close: EventHandler<()>, on_done: Ev
     };
 
     rsx! {
-        Modal { title: "Kategoriyi düzenle", on_close,
+        Modal { title: ts!("Kategoriyi düzenle", "Edit category"), on_close,
             form { class: "stack", onsubmit: submit,
-                label { "Kategori adı"
+                label { {ts!("Kategori adı", "Category name")}
                     input { value: "{name}", maxlength: 50, oninput: move |e| name.set(e.value()) }
                 }
-                p { class: "muted", "Kategori silinirse içindeki kanallar silinmez, kategorisiz kalır." }
+                p { class: "muted", {ts!("Kategori silinirse içindeki kanallar silinmez, kategorisiz kalır.", "Deleting a category keeps its channels; they become uncategorized.")} }
                 ErrorBox { message: error() }
                 div { class: "row spread",
                     button { class: "danger", r#type: "button", onclick: delete,
-                        if confirm_delete() { "Emin misin? Kategoriyi sil" } else { "Kategoriyi sil" }
+                        if confirm_delete() { {ts!("Emin misin? Kategoriyi sil", "Are you sure? Delete category")} } else { {ts!("Kategoriyi sil", "Delete category")} }
                     }
-                    button { class: "primary", r#type: "submit", "Kaydet" }
+                    button { class: "primary", r#type: "submit", {ts!("Kaydet", "Save")} }
                 }
             }
         }
@@ -407,35 +413,35 @@ fn InviteModal(server_id: Uuid, server_name: String, on_close: EventHandler<()>)
     use_hook(|| generate());
 
     rsx! {
-        Modal { title: "{server_name} {w.own_dat} davet et", on_close,
+        Modal { title: t!("{server_name} {0} davet et", "Invite to the {server_name} {0}", w.own_dat), on_close,
             div { class: "stack",
-                label { "Davet bağlantısı"
+                label { {ts!("Davet bağlantısı", "Invite link")}
                     div { class: "row",
-                        input { value: link().unwrap_or_else(|| "Oluşturuluyor...".into()), readonly: true }
+                        input { value: link().unwrap_or_else(|| ts!("Oluşturuluyor...", "Creating...").into()), readonly: true }
                         button { class: "primary", disabled: link().is_none(),
                             onclick: move |_| if let Some(l) = link() { copy_to_clipboard(&l); copied.set(true) },
-                            if copied() { "Kopyalandı" } else { "Kopyala" }
+                            if copied() { {ts!("Kopyalandı", "Copied")} } else { {ts!("Kopyala", "Copy")} }
                         }
                     }
                 }
                 div { class: "row",
-                    label { "Geçerlilik süresi"
+                    label { {ts!("Geçerlilik süresi", "Expires after")}
                         select { onchange: move |e| expires.set(e.value()),
-                            for (v, l) in [("1", "1 saat"), ("24", "1 gün"), ("168", "7 gün"), ("720", "30 gün"), ("", "Süresiz")] {
+                            for (v, l) in [("1", ts!("1 saat", "1 hour")), ("24", ts!("1 gün", "1 day")), ("168", ts!("7 gün", "7 days")), ("720", ts!("30 gün", "30 days")), ("", ts!("Süresiz", "No time limit"))] {
                                 option { value: v, selected: expires() == v, "{l}" }
                             }
                         }
                     }
-                    label { "Kullanım sınırı"
+                    label { {ts!("Kullanım sınırı", "Usage limit")}
                         select { onchange: move |e| max_uses.set(e.value()),
-                            for (v, l) in [("", "Sınırsız"), ("1", "1 kişi"), ("5", "5 kişi"), ("10", "10 kişi"), ("100", "100 kişi")] {
+                            for (v, l) in [("", ts!("Sınırsız", "Unlimited")), ("1", ts!("1 kişi", "1 person")), ("5", ts!("5 kişi", "5 people")), ("10", ts!("10 kişi", "10 people")), ("100", ts!("100 kişi", "100 people"))] {
                                 option { value: v, selected: max_uses() == v, "{l}" }
                             }
                         }
                     }
                 }
                 ErrorBox { message: error() }
-                button { onclick: move |_| generate(), "Bu ayarlarla yeni bağlantı oluştur" }
+                button { onclick: move |_| generate(), {ts!("Bu ayarlarla yeni bağlantı oluştur", "Create a new link with these settings")} }
             }
         }
     }

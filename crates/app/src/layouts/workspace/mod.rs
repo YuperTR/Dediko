@@ -5,6 +5,8 @@
 
 mod sidebar;
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Channel, Member, Perm, ServerDetail};
 
@@ -48,15 +50,15 @@ pub fn Shell() -> Element {
 
     rsx! {
         div { class: "shell",
-            nav { class: "rail", aria_label: "Gezinme",
+            nav { class: "rail", aria_label: ts!("Gezinme", "Navigation"),
                 div { class: "switcher",
-                    button { class: "switcher-button", title: "{cap(w.base)} değiştir", aria_expanded: popup() == Some(Popup::Switch),
+                    button { class: "switcher-button", title: cap(&t!("{0} değiştir", "switch {0}", w.base)), aria_expanded: popup() == Some(Popup::Switch),
                         onclick: move |_| popup.set(Some(Popup::Switch)),
                         match current {
                             Some(s) => rsx! { ServerIcon { name: s.name, url: s.icon_url, size: 40 } },
                             None => rsx! { div { class: "server-icon", style: "width: 40px; height: 40px;", Icon { glyph: Glyph::Plus } } },
                         }
-                        if elsewhere { span { class: "unread-dot", title: "Başka bir {w.loc} yeni mesaj var" } }
+                        if elsewhere { span { class: "unread-dot", title: t!("Başka bir {0} yeni mesaj var", "New messages in another {0}", w.loc) } }
                     }
                     if popup() == Some(Popup::Switch) {
                         Menu { label: "{cap(w.plural)}", on_close: close,
@@ -65,33 +67,33 @@ pub fn Shell() -> Element {
                                     onclick: move |_| { popup.set(None); nav.push(Route::ServerPage { id: s.id }); },
                                     ServerIcon { name: s.name.clone(), url: s.icon_url.clone(), size: 32 }
                                     span { class: "ellipsis", "{s.name}" }
-                                    CountBadge { count: store.unread_in_server(s.id).0, label: "okunmamış mesaj" }
+                                    CountBadge { count: store.unread_in_server(s.id).0, label: ts!("okunmamış mesaj", "unread messages") }
                                     if Some(s.id) == current_id { Icon { glyph: Glyph::Check, size: 16 } }
                                 }
                             }
-                            button { onclick: move |_| popup.set(Some(Popup::Create)), Icon { glyph: Glyph::Plus, size: 18 } "{cap(w.base)} oluştur" }
-                            button { onclick: move |_| popup.set(Some(Popup::Join)), Icon { glyph: Glyph::Door, size: 18 } "{cap(w.dat)} katıl" }
+                            button { onclick: move |_| popup.set(Some(Popup::Create)), Icon { glyph: Glyph::Plus, size: 18 } {cap(&t!("{0} oluştur", "create a {0}", w.base))} }
+                            button { onclick: move |_| popup.set(Some(Popup::Join)), Icon { glyph: Glyph::Door, size: 18 } {cap(&t!("{0} katıl", "join a {0}", w.dat))} }
                         }
                     }
                 }
                 Link { class: rail_class(!matches!(route, Route::FriendsPage {})), to: Route::Home {},
-                    Icon { glyph: Glyph::Home } "Ana sayfa"
-                    CountBadge { count: store.unread_total(), label: "okunmamış DM ya da anma" }
+                    Icon { glyph: Glyph::Home } {ts!("Ana sayfa", "Home")}
+                    CountBadge { count: store.unread_total(), label: ts!("okunmamış DM ya da anma", "unread DMs or mentions") }
                 }
                 Link { class: rail_class(matches!(route, Route::FriendsPage {})), to: Route::FriendsPage {},
-                    Icon { glyph: Glyph::People } "Kişiler"
-                    if incoming > 0 { span { class: "badge", title: "Bekleyen arkadaşlık isteği", "{incoming}" } }
+                    Icon { glyph: Glyph::People } {ts!("Kişiler", "People")}
+                    if incoming > 0 { span { class: "badge", title: ts!("Bekleyen arkadaşlık isteği", "Pending friend requests"), "{incoming}" } }
                 }
                 SavedButton { class: "rail-link" }
                 div { class: "rail-space" }
-                Link { class: "rail-link", to: Route::Settings {}, title: "Ayarlar", Icon { glyph: Glyph::Gear } "Ayarlar" }
+                Link { class: "rail-link", to: Route::Settings {}, title: ts!("Ayarlar", "Settings"), Icon { glyph: Glyph::Gear } {ts!("Ayarlar", "Settings")} }
                 div { class: "user-panel",
-                    button { class: "user-panel-main", title: "Durumunu değiştir", aria_expanded: popup() == Some(Popup::Status),
+                    button { class: "user-panel-main", title: ts!("Durumunu değiştir", "Change your status"), aria_expanded: popup() == Some(Popup::Status),
                         onclick: move |_| popup.set(Some(Popup::Status)),
                         Avatar { name: me.name().to_string(), url: me.avatar_url.clone(), size: 38, presence: presence_of(me.status) }
                     }
                     if popup() == Some(Popup::Status) {
-                        Menu { label: "Durum", on_close: close,
+                        Menu { label: ts!("Durum", "Status"), on_close: close,
                             div { class: "menu-title", strong { "{me.name()}" } small { class: "muted", "@{me.username}" } }
                             StatusPicker { on_done: close }
                         }
@@ -100,7 +102,7 @@ pub fn Shell() -> Element {
             }
             div { class: "shell-content",
                 if *store.connection.read() == Connection::Reconnecting {
-                    div { class: "connection-banner", role: "status", "Bağlantı koptu, yeniden bağlanılıyor..." }
+                    div { class: "connection-banner", role: "status", {ts!("Bağlantı koptu, yeniden bağlanılıyor...", "Connection lost, reconnecting...")} }
                 }
                 Outlet::<Route> {}
             }
@@ -167,15 +169,15 @@ pub fn ServerView(
                     Some(c) => rsx! {
                         div { key: "{c.id}", class: "channel-content",
                             header { class: "channel-header",
-                                Link { class: "icon-button back-link", to: Route::Home {}, title: "Kanallara dön", Icon { glyph: Glyph::Back } }
-                                button { class: "header-person", title: "Kanal ayrıntıları", onclick: move |_| details.set(Some(Details::About)),
+                                Link { class: "icon-button back-link", to: Route::Home {}, title: ts!("Kanallara dön", "Back to channels"), Icon { glyph: Glyph::Back } }
+                                button { class: "header-person", title: ts!("Kanal ayrıntıları", "Channel details"), onclick: move |_| details.set(Some(Details::About)),
                                     Icon { glyph: channel_glyph(c.kind), size: 18 }
                                     h2 { "{c.name}" }
                                     Icon { glyph: Glyph::Chevron, size: 14 }
                                 }
                                 if let Some(topic) = &c.topic { span { class: "muted topic", title: "{topic}", "{topic}" } }
                                 HeaderTools {}
-                                button { class: "member-stack", title: "Üyeleri göster", onclick: move |_| details.set(Some(Details::Members)),
+                                button { class: "member-stack", title: ts!("Üyeleri göster", "Show members"), onclick: move |_| details.set(Some(Details::Members)),
                                     for m in members.iter().take(3) {
                                         Avatar { key: "{m.user.id}", name: m.name().to_string(), url: m.user.avatar_url.clone(), size: 24 }
                                     }
@@ -185,18 +187,18 @@ pub fn ServerView(
                             ChannelChat { channel: c.clone() }
                         }
                     },
-                    None => rsx! { div { class: "pane-message muted", "Bir kanal seç." } },
+                    None => rsx! { div { class: "pane-message muted", {ts!("Bir kanal seç.", "Pick a channel.")} } },
                 }
             }
             if let (Some(tab), Some(c)) = (details(), active) {
-                aside { class: "details-pane", aria_label: "Kanal ayrıntıları",
+                aside { class: "details-pane", aria_label: ts!("Kanal ayrıntıları", "Channel details"),
                     header { class: "channel-header",
-                        h2 { "Ayrıntılar" }
+                        h2 { {ts!("Ayrıntılar", "Details")} }
                         small { class: "muted", "#{c.name}" }
-                        button { class: "icon-button", title: "Kapat", onclick: move |_| details.set(None), Icon { glyph: Glyph::Close } }
+                        button { class: "icon-button", title: ts!("Kapat", "Close"), onclick: move |_| details.set(None), Icon { glyph: Glyph::Close } }
                     }
                     div { class: "details-tabs", role: "tablist",
-                        for (t, label) in [(Details::About, "Hakkında".to_string()), (Details::Members, format!("Üyeler {}", members.len()))] {
+                        for (t, label) in [(Details::About, ts!("Hakkında", "About").to_string()), (Details::Members, t!("Üyeler {}", "Members {}", members.len()))] {
                             button { key: "{label}", role: "tab", aria_selected: tab == t, class: if tab == t { "active" },
                                 onclick: move |_| details.set(Some(t)), "{label}" }
                         }
@@ -219,19 +221,19 @@ fn About(server: ServerDetail, channel: Channel, rights: Rights, dialog: Signal<
     let category = server.categories.iter().find(|c| Some(c.id) == channel.category_id).map(|c| c.name.clone());
     rsx! {
         dl { class: "details-list",
-            dt { "Konu" }
-            dd { class: "pre-wrap", {channel.topic.clone().unwrap_or_else(|| "Konu eklenmemiş".into())} }
-            dt { "Tür" }
+            dt { {ts!("Konu", "Topic")} }
+            dd { class: "pre-wrap", {channel.topic.clone().unwrap_or_else(|| ts!("Konu eklenmemiş", "No topic").into())} }
+            dt { {ts!("Tür", "Type")} }
             dd { "{channel.kind.label()}" }
-            if let Some(category) = category { dt { "Bölüm" } dd { "{category}" } }
+            if let Some(category) = category { dt { {ts!("Bölüm", "Section")} } dd { "{category}" } }
             dt { "{cap(w.base)}" }
             dd { "{server.name}" }
         }
         if rights.can(Perm::CreateInvite) {
-            button { onclick: move |_| dialog.set(Some(Dialog::Invite)), Icon { glyph: Glyph::Invite, size: 18 } "Kişi davet et" }
+            button { onclick: move |_| dialog.set(Some(Dialog::Invite)), Icon { glyph: Glyph::Invite, size: 18 } {ts!("Kişi davet et", "Invite people")} }
         }
         if rights.can(Perm::ManageChannels) {
-            button { onclick: move |_| dialog.set(Some(Dialog::EditChannel(channel.clone()))), Icon { glyph: Glyph::Pencil, size: 18 } "Kanalı düzenle" }
+            button { onclick: move |_| dialog.set(Some(Dialog::EditChannel(channel.clone()))), Icon { glyph: Glyph::Pencil, size: 18 } {ts!("Kanalı düzenle", "Edit channel")} }
         }
     }
 }
@@ -255,7 +257,7 @@ pub fn SettingsFrame(
             div { class: "settings-window", role: "dialog", aria_label: "{title}", onclick: move |e| e.stop_propagation(),
                 header {
                     h1 { "{title}" }
-                    button { class: "icon-button settings-close", title: "Kapat (Esc)", onclick: move |_| on_close.call(()), Icon { glyph: Glyph::Close } }
+                    button { class: "icon-button settings-close", title: ts!("Kapat (Esc)", "Close (Esc)"), onclick: move |_| on_close.call(()), Icon { glyph: Glyph::Close } }
                 }
                 div { class: "settings-columns",
                     nav { class: "settings-nav", aria_label: "{title}",

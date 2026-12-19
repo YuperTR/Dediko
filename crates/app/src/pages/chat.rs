@@ -1,9 +1,10 @@
 //! Mesaj listesi ve mesaj yazma kutusu. Tek tek mesajları (balon, düz satır)
 //! seçili düzen çizer (`layouts::MessageRow`).
 
+use shared::ts;
 use chrono::{DateTime, Duration, Local, Utc};
 use dioxus::prelude::*;
-use shared::{Attachment, Channel, ChannelKind, Message, Perm, Permissions, PublicUser, Role};
+use shared::{t, Attachment, Channel, ChannelKind, Message, Perm, Permissions, PublicUser, Role};
 use uuid::Uuid;
 
 use super::{
@@ -106,7 +107,7 @@ impl Chat {
                 return self.notify(e);
             }
             if let Ok(false) = document::eval(&js).join::<bool>().await {
-                self.notify("Bu mesaj silinmiş.");
+                self.notify(ts!("Bu mesaj silinmiş.", "This message was deleted."));
             }
         }
     }
@@ -131,33 +132,32 @@ pub fn ChannelChat(channel: Channel) -> Element {
     let standing = store.my_standing(channel.server_id).unwrap_or_default();
     let silenced = standing.is_silenced(Utc::now()) && !permissions.has(Perm::Administrator);
     let disabled = if channel.kind == ChannelKind::Voice {
-        Some("Sesli kanallarda mesajlaşma yok. Sesli görüşme ilerleyen günlerde eklenecek.".to_string())
+        Some(ts!("Sesli kanallarda mesajlaşma yok. Sesli görüşme ilerleyen günlerde eklenecek.", "Voice channels have no text chat. Voice rooms will be added later.").to_string())
     } else if silenced {
         Some(match standing.timeout_until {
-            Some(t) if !standing.muted => format!(
-                "Zaman aşımındasın: {} tarihine kadar okuyabilir ama yazamazsın.",
+            Some(t) if !standing.muted => t!("Zaman aşımındasın: {} tarihine kadar okuyabilir ama yazamazsın.", "You're timed out: you can read but not write until {}.",
                 crate::components::local_time(t, "%d.%m.%Y %H:%M")
             ),
-            _ => "Susturuldun: mesajları okuyabilir ama yazamazsın.".to_string(),
+            _ => ts!("Susturuldun: mesajları okuyabilir ama yazamazsın.", "You're muted: you can read but not write.").to_string(),
         })
     } else if !shared::can_write(permissions, channel.kind) {
         Some(match channel.kind {
-            ChannelKind::Announcement => "Bu kanala sadece yetkililer yazabilir.".to_string(),
-            _ => "Bu kanala yazma iznin yok.".to_string(),
+            ChannelKind::Announcement => ts!("Bu kanala sadece yetkililer yazabilir.", "Only authorized members can write here.").to_string(),
+            _ => ts!("Bu kanala yazma iznin yok.", "You don't have permission to write here.").to_string(),
         })
     } else {
         None
     };
-    let mut intro_text = format!("Burası #{} kanalının başlangıcı.", channel.name);
+    let mut intro_text = t!("Burası #{} kanalının başlangıcı.", "This is the beginning of #{}.", channel.name);
     if let Some(topic) = &channel.topic {
         intro_text.push('\n');
         intro_text.push_str(topic);
     }
     rsx! {
         ChatView { id: channel.id, server_id: channel.server_id,
-            intro_title: "#{channel.name} kanalına hoş geldin!",
+            intro_title: t!("#{0} kanalına hoş geldin!", "Welcome to #{0}!", channel.name),
             intro_text,
-            placeholder: "#{channel.name} kanalına mesaj gönder",
+            placeholder: t!("#{0} kanalına mesaj gönder", "Message #{0}", channel.name),
             disabled, permissions, show_author: true }
     }
 }
@@ -201,6 +201,7 @@ pub fn ChatView(
         chat.permissions.set(permissions);
     }));
     use_mark_read(chat);
+    use_read_receipts(id, server_id);
     // Yanıt alıntısı, arama ya da sabitlenenlerden gelen "şu mesaja git".
     let mut jump = store.jump;
     use_effect(move || {
@@ -235,7 +236,7 @@ pub fn ChatView(
             ondragover: move |e| e.prevent_default(),
             ondrop: move |e| e.prevent_default(),
             match entry {
-                None => rsx! { div { class: "pane-message muted", "Mesajlar yükleniyor..." } },
+                None => rsx! { div { class: "pane-message muted", {ts!("Mesajlar yükleniyor...", "Loading messages...")} } },
                 Some(entry) => rsx! {
                     MessageList { channel_id: id, intro_title, intro_text, items: entry.items, pending, show_author,
                         has_more: entry.has_more, loading_older: entry.loading_older, has_newer: entry.has_newer }
@@ -244,8 +245,8 @@ pub fn ChatView(
             if !*chat.at_bottom.read() || has_newer {
                 button { class: "jump-latest", onclick: move |_| if has_newer { store.show_latest(id) } else { chat.scroll_to_bottom() },
                     match store.unread_in(id).0 {
-                        0 => "En yeni mesajlara git".to_string(),
-                        n => format!("{n} yeni mesaj"),
+                        0 => ts!("En yeni mesajlara git", "Jump to latest").to_string(),
+                        n => t!("{n} yeni mesaj", "{n} new messages"),
                     }
                     Icon { glyph: Glyph::Chevron, size: 16 }
                 }
@@ -253,9 +254,10 @@ pub fn ChatView(
             if let Some(text) = chat.notice.read().clone() {
                 div { class: "chat-notice", role: "status",
                     span { "{text}" }
-                    button { class: "icon-button", title: "Kapat", onclick: move |_| chat.notice.set(None), Icon { glyph: Glyph::Close, size: 16 } }
+                    button { class: "icon-button", title: ts!("Kapat", "Close"), onclick: move |_| chat.notice.set(None), Icon { glyph: Glyph::Close, size: 16 } }
                 }
             }
+            TypingLine { channel: id }
             match disabled {
                 Some(reason) => rsx! { div { class: "composer-disabled muted", "{reason}" } },
                 None => rsx! { Composer { placeholder } },
@@ -264,7 +266,7 @@ pub fn ChatView(
                 div { class: "drop-zone",
                     ondragleave: move |_| dragging.set(false),
                     ondrop: move |e| { e.prevent_default(); dragging.set(false); chat.add_files(e.data_transfer().files()) },
-                    div { Icon { glyph: Glyph::Clip, size: 40 } strong { "Eklemek için bırak" } span { "Dosya başına en fazla 25 MB" } }
+                    div { Icon { glyph: Glyph::Clip, size: 40 } strong { {ts!("Eklemek için bırak", "Drop to attach")} } span { {ts!("Dosya başına en fazla 25 MB", "Up to 25 MB per file")} } }
                 }
             }
         }
@@ -290,12 +292,47 @@ pub fn ChatView(
                 img { src: api::file_url(a.id), alt: "{a.name}", onclick: move |e| e.stop_propagation() }
                 footer { onclick: move |e| e.stop_propagation(),
                     span { class: "ellipsis", "{a.name}" }
-                    a { href: api::file_url(a.id), target: "_blank", rel: "noopener", "Yeni sekmede aç" }
-                    button { class: "icon-button", title: "Kapat (Esc)", onclick: move |_| chat.lightbox.set(None), Icon { glyph: Glyph::Close } }
+                    a { href: api::file_url(a.id), target: "_blank", rel: "noopener", {ts!("Yeni sekmede aç", "Open in a new tab")} }
+                    button { class: "icon-button", title: ts!("Kapat (Esc)", "Close (Esc)"), onclick: move |_| chat.lightbox.set(None), Icon { glyph: Glyph::Close } }
                 }
             }
         }
     }
+}
+
+/// Okundu bilgisi açıksa, sohbettekilerin nereye kadar okuduğunu yükler.
+fn use_read_receipts(id: Uuid, server_id: Option<Uuid>) {
+    let store = use_store();
+    let session = use_session();
+    let on = use_memo(move || session.read().me().is_some_and(|m| m.settings.send_read_receipts));
+    use_effect(move || {
+        // `unread_loaded`: bağlantı yeniden kurulunca tekrar yüklensin.
+        match (on(), store.unread_loaded() && server_id.is_none()) {
+            (true, true) => {
+                spawn(store.load_reads(id));
+            }
+            (false, _) => store.forget_reads(),
+            _ => {}
+        }
+    });
+}
+
+/// "Bora yazıyor..."
+#[component]
+fn TypingLine(channel: Uuid) -> Element {
+    let store = use_store();
+    let chat = use_context::<Chat>();
+    let ids = store.typing_in(channel);
+    let people = chat.people(store);
+    let names: Vec<String> = ids.iter().filter_map(|id| people.iter().find(|p| p.id == *id)).map(|p| p.name().to_string()).collect();
+    let text = match &names[..] {
+        [] => String::new(),
+        [a] => t!("{a} yazıyor...", "{a} is typing..."),
+        [a, b] => t!("{a} ve {b} yazıyor...", "{a} and {b} are typing..."),
+        _ => t!("Birkaç kişi yazıyor...", "Several people are typing..."),
+    };
+    // Boşken de yer tutar; mesajlar yukarı aşağı oynamaz.
+    rsx! { div { class: "typing-line muted ellipsis", role: "status", "{text}" } }
 }
 
 /// Ekranda görünen mesajları okunmuş sayar ve "Yeni mesajlar" çizgisini yerleştirir.
@@ -342,9 +379,9 @@ fn DeleteModal(message: Message, on_close: EventHandler<()>) -> Element {
     let mut busy = use_signal(|| false);
     let (channel_id, message_id) = (message.channel_id, message.id);
     rsx! {
-        Modal { title: "Mesajı sil", on_close,
+        Modal { title: ts!("Mesajı sil", "Delete message"), on_close,
             div { class: "stack",
-                p { "Bu mesaj herkesten silinecek. Geri alınamaz." }
+                p { {ts!("Bu mesaj herkesten silinecek. Geri alınamaz.", "This message will be deleted for everyone. This can't be undone.")} }
                 blockquote { class: "delete-preview", strong { "{message.author.name()}" } p { "{message.summary()}" } }
                 crate::components::ErrorBox { message: error() }
                 div { class: "row",
@@ -356,9 +393,9 @@ fn DeleteModal(message: Message, on_close: EventHandler<()>) -> Element {
                                 Err(e) => { error.set(Some(e.message)); busy.set(false) }
                             }
                         },
-                        "Sil"
+                        {ts!("Sil", "Delete")}
                     }
-                    button { onclick: move |_| on_close.call(()), "Vazgeç" }
+                    button { onclick: move |_| on_close.call(()), {ts!("Vazgeç", "Cancel")} }
                 }
             }
         }
@@ -401,8 +438,8 @@ fn MessageList(
             div { class: "message-list",
                 if has_more {
                     div { class: "history-start muted",
-                        if loading_older { "Eski mesajlar yükleniyor..." } else {
-                            button { onclick: move |_| store.load_older(channel_id), "Daha eski mesajları yükle" }
+                        if loading_older { {ts!("Eski mesajlar yükleniyor...", "Loading older messages...")} } else {
+                            button { onclick: move |_| store.load_older(channel_id), {ts!("Daha eski mesajları yükle", "Load older messages")} }
                         }
                     }
                 } else {
@@ -439,7 +476,7 @@ fn MessageList(
                                 let _ = eval.send(true);
                                 let _ = eval.join::<()>().await;
                             },
-                            "Daha yeni mesajları yükle" }
+                            {ts!("Daha yeni mesajları yükle", "Load newer messages")} }
                     }
                 }
                 for p in pending {
@@ -457,11 +494,11 @@ fn MessageList(
                                     if let Some(error) = &p.error {
                                         div { class: "message-failed",
                                             span { "{error}" }
-                                            button { class: "link-button", onclick: move |_| store.retry_message(channel_id, nonce), "Tekrar dene" }
-                                            button { class: "link-button", onclick: move |_| store.discard_message(channel_id, nonce), "Sil" }
+                                            button { class: "link-button", onclick: move |_| store.retry_message(channel_id, nonce), {ts!("Tekrar dene", "Try again")} }
+                                            button { class: "link-button", onclick: move |_| store.discard_message(channel_id, nonce), {ts!("Sil", "Delete")} }
                                         }
                                     } else {
-                                        small { class: "muted", "Gönderiliyor... ({name})" }
+                                        small { class: "muted", {t!("Gönderiliyor... ({name})", "Sending... ({name})")} }
                                     }
                                 }
                             }
@@ -481,7 +518,7 @@ fn MessageItem(message: Message, grouped: bool, mine: bool, show_author: bool, d
             div { class: "day-separator", span { "{day}" } }
         }
         if first_new {
-            div { class: "day-separator new-separator", span { "Yeni mesajlar" } }
+            div { class: "day-separator new-separator", span { {ts!("Yeni mesajlar", "New messages")} } }
         }
         MessageRow { message, grouped, mine, show_author }
     }
@@ -495,10 +532,13 @@ fn day_label(t: DateTime<Utc>) -> String {
     let day = local_date(t);
     let today = Local::now().date_naive();
     if day == today {
-        "Bugün".into()
+        ts!("Bugün", "Today").into()
     } else if Some(day) == today.pred_opt() {
-        "Dün".into()
+        ts!("Dün", "Yesterday").into()
     } else {
+        if shared::i18n::is_english() {
+            return day.format("%-d %B %Y").to_string();
+        }
         const MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
         use chrono::Datelike;
         format!("{} {} {}", day.day(), MONTHS[day.month0() as usize], day.year())

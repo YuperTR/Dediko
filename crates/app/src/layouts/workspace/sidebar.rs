@@ -1,5 +1,7 @@
 //! Kenar çubuğu: çalışma alanının kanalları ve altında direkt mesajlar.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Channel, Conversation, Perm, ServerDetail};
 use uuid::Uuid;
@@ -8,7 +10,7 @@ use super::super::{ServerMenu, use_words};
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon},
-    pages::{Dialog, GroupModal, channel_glyph},
+    pages::{MutedIcon, Dialog, GroupModal, channel_glyph},
     store::{Rights, use_store},
 };
 
@@ -38,9 +40,9 @@ pub fn Sidebar(server: Option<ServerDetail>, active: Option<Uuid>, rights: Right
                 } else {
                     strong { class: "sidebar-title", "Dediko" }
                 }
-                Link { class: "icon-button", to: Route::FriendsPage {}, title: "Yeni mesaj", Icon { glyph: Glyph::Pencil, size: 18 } }
+                Link { class: "icon-button", to: Route::FriendsPage {}, title: ts!("Yeni mesaj", "New message"), Icon { glyph: Glyph::Pencil, size: 18 } }
             }
-            nav { class: "channel-list", aria_label: "Kanallar ve direkt mesajlar",
+            nav { class: "channel-list", aria_label: ts!("Kanallar ve direkt mesajlar", "Channels and direct messages"),
                 if let Some(s) = &server {
                     for c in s.channels_in(None).cloned() {
                         ChannelRow { key: "{c.id}", active: active == Some(c.id), channel: c, rights, dialog }
@@ -51,10 +53,10 @@ pub fn Sidebar(server: Option<ServerDetail>, active: Option<Uuid>, rights: Right
                                 SectionToggle { id: cat.id, title: cat.name.clone() }
                                 if rights.can(Perm::ManageChannels) {
                                     span { class: "hover-actions",
-                                        button { class: "icon-button", title: "Kategoriyi düzenle",
+                                        button { class: "icon-button", title: ts!("Kategoriyi düzenle", "Edit category"),
                                             onclick: { let cat = cat.clone(); move |_| dialog.set(Some(Dialog::EditCategory(cat.clone()))) },
                                             Icon { glyph: Glyph::Pencil, size: 14 } }
-                                        button { class: "icon-button", title: "Kanal oluştur",
+                                        button { class: "icon-button", title: ts!("Kanal oluştur", "Create channel"),
                                             onclick: move |_| dialog.set(Some(Dialog::CreateChannel(Some(cat.id)))),
                                             Icon { glyph: Glyph::Plus, size: 14 } }
                                     }
@@ -67,24 +69,24 @@ pub fn Sidebar(server: Option<ServerDetail>, active: Option<Uuid>, rights: Right
                     }
                     if rights.can(Perm::ManageChannels) {
                         button { class: "add-row", onclick: move |_| dialog.set(Some(Dialog::CreateChannel(None))),
-                            Icon { glyph: Glyph::Plus, size: 16 } "Kanal ekle" }
+                            Icon { glyph: Glyph::Plus, size: 16 } {ts!("Kanal ekle", "Add channel")} }
                     }
                     if rights.can(Perm::CreateInvite) {
-                        button { class: "add-row", title: "Arkadaşlarını davet et", onclick: move |_| dialog.set(Some(Dialog::Invite)),
-                            Icon { glyph: Glyph::Invite, size: 16 } "Kişi davet et" }
+                        button { class: "add-row", title: ts!("Arkadaşlarını davet et", "Invite your friends"), onclick: move |_| dialog.set(Some(Dialog::Invite)),
+                            Icon { glyph: Glyph::Invite, size: 16 } {ts!("Kişi davet et", "Invite people")} }
                     }
                 } else if *store.servers_loaded.read() && store.servers.read().is_empty() {
-                    p { class: "muted empty-note", "Henüz bir {w.loc} değilsin. Soldaki artı düğmesiyle başla." }
+                    p { class: "muted empty-note", {t!("Henüz bir {0} değilsin. Soldaki artı düğmesiyle başla.", "You're not in a {0} yet. Start with the plus button on the left.", w.loc)} }
                 }
                 section { class: "category dm-section",
                     div { class: "category-header",
-                        SectionToggle { id: DMS, title: "Direkt mesajlar" }
+                        SectionToggle { id: DMS, title: ts!("Direkt mesajlar", "Direct messages") }
                     }
                     for c in conversations {
                         DmRow { key: "{c.id}", active: active == Some(c.id), conversation: c }
                     }
-                    Link { class: "add-row", to: Route::FriendsPage {}, Icon { glyph: Glyph::Plus, size: 16 } "Yeni mesaj" }
-                    button { class: "add-row", onclick: move |_| new_group.set(true), Icon { glyph: Glyph::People, size: 16 } "Yeni grup" }
+                    Link { class: "add-row", to: Route::FriendsPage {}, Icon { glyph: Glyph::Plus, size: 16 } {ts!("Yeni mesaj", "New message")} }
+                    button { class: "add-row", onclick: move |_| new_group.set(true), Icon { glyph: Glyph::People, size: 16 } {ts!("Yeni grup", "New group")} }
                 }
             }
         }
@@ -117,11 +119,12 @@ fn ChannelRow(channel: Channel, active: bool, rights: Rights, dialog: Signal<Opt
             Link { to: Route::ChannelPage { id: channel.server_id, channel: channel.id },
                 Icon { glyph: channel_glyph(channel.kind), size: 16 }
                 span { class: "channel-name ellipsis", "{channel.name}" }
-                if channel.is_private { span { title: "Özel kanal", Icon { glyph: Glyph::Lock, size: 13 } } }
-                CountBadge { count: mentions, label: "mesajda anıldın" }
+                if channel.is_private { span { title: ts!("Özel kanal", "Private channel"), Icon { glyph: Glyph::Lock, size: 13 } } }
+                MutedIcon { target: channel.id }
+                CountBadge { count: mentions, label: ts!("mesajda anıldın", "mentions") }
             }
             if rights.can(Perm::ManageChannels) {
-                button { class: "icon-button hover-actions", title: "Kanalı düzenle",
+                button { class: "icon-button hover-actions", title: ts!("Kanalı düzenle", "Edit channel"),
                     onclick: move |_| dialog.set(Some(Dialog::EditChannel(channel.clone()))),
                     Icon { glyph: Glyph::Pencil, size: 14 } }
             }
@@ -138,7 +141,8 @@ fn DmRow(conversation: Conversation, active: bool) -> Element {
         Link { class: if active { "dm-item active" } else if unread > 0 { "dm-item unread" } else { "dm-item" }, to: Route::DmPage { id: conversation.id },
             Avatar { name: title.clone(), url: peer.and_then(|p| p.avatar_url.clone()), size: 22, presence: peer.map(|p| p.presence) }
             span { class: "ellipsis", "{title}" }
-            CountBadge { count: unread, label: "okunmamış mesaj" }
+            MutedIcon { target: conversation.id }
+            CountBadge { count: unread, label: ts!("okunmamış mesaj", "unread messages") }
         }
     }
 }

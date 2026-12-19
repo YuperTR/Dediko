@@ -174,6 +174,16 @@ pub async fn are_friends(db: &PgPool, a: Uuid, b: Uuid) -> sqlx::Result<bool> {
     .await
 }
 
+pub async fn group_ids(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT c.id FROM conversations c JOIN conversation_members m ON m.conversation_id = c.id
+         WHERE m.user_id = $1 AND c.kind = 'group_dm'",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await
+}
+
 /// Kullanıcının üye olduğu bütün sohbetler.
 pub async fn conversation_ids(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
     sqlx::query_scalar("SELECT conversation_id FROM conversation_members WHERE user_id = $1").bind(user).fetch_all(db).await

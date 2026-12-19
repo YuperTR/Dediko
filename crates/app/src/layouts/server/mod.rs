@@ -3,6 +3,7 @@
 
 mod sidebar;
 
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Channel, Member, ServerDetail};
 
@@ -40,28 +41,28 @@ pub fn Shell() -> Element {
 
     rsx! {
         div { class: "shell",
-            nav { class: "server-rail", aria_label: "Sunucular",
-                Link { class: rail_class(active_server.is_none(), dms > 0), to: Route::Home {}, title: "Ana sayfa",
+            nav { class: "server-rail", aria_label: ts!("Sunucular", "Servers"),
+                Link { class: rail_class(active_server.is_none(), dms > 0), to: Route::Home {}, title: ts!("Ana sayfa", "Home"),
                     div { class: "rail-home", Icon { glyph: Glyph::Home, size: 24 } }
-                    CountBadge { count: incoming as i64 + dms, label: "okunmamış mesaj ya da istek", class: "badge rail-badge" }
+                    CountBadge { count: incoming as i64 + dms, label: ts!("okunmamış mesaj ya da istek", "unread messages or requests"), class: "badge rail-badge" }
                 }
                 div { class: "rail-separator" }
                 for s in servers.read().iter().cloned() {
                     Link { key: "{s.id}", class: rail_class(active_server == Some(s.id), store.unread_in_server(s.id).0 > 0), to: Route::ServerPage { id: s.id },
                         ServerIcon { name: s.name.clone(), url: s.icon_url.clone() }
-                        CountBadge { count: store.unread_in_server(s.id).1, label: "mesajda anıldın", class: "badge rail-badge" }
+                        CountBadge { count: store.unread_in_server(s.id).1, label: ts!("mesajda anıldın", "mentions"), class: "badge rail-badge" }
                     }
                 }
-                button { class: "rail-action", title: "Sunucu oluştur", onclick: move |_| show_create.set(true),
+                button { class: "rail-action", title: ts!("Sunucu oluştur", "Create a server"), onclick: move |_| show_create.set(true),
                     Icon { glyph: Glyph::Plus, size: 22 }
                 }
-                button { class: "rail-action", title: "Sunucuya katıl", onclick: move |_| show_join.set(true),
+                button { class: "rail-action", title: ts!("Sunucuya katıl", "Join a server"), onclick: move |_| show_join.set(true),
                     Icon { glyph: Glyph::Door, size: 22 }
                 }
             }
             div { class: "shell-content",
                 if *store.connection.read() == Connection::Reconnecting {
-                    div { class: "connection-banner", role: "status", "Bağlantı koptu, yeniden bağlanılıyor..." }
+                    div { class: "connection-banner", role: "status", {ts!("Bağlantı koptu, yeniden bağlanılıyor...", "Connection lost, reconnecting...")} }
                 }
                 Outlet::<Route> {}
             }
@@ -96,7 +97,7 @@ pub fn ServerView(
                                 if let Some(topic) = &c.topic { span { class: "muted topic", title: "{topic}", "{topic}" } }
                                 HeaderTools {}
                                 button { class: if show_members() { "icon-button members-toggle active" } else { "icon-button members-toggle" },
-                                    title: if show_members() { "Üye listesini gizle" } else { "Üye listesini göster" },
+                                    title: if show_members() { {ts!("Üye listesini gizle", "Hide member list")} } else { {ts!("Üye listesini göster", "Show member list")} },
                                     aria_pressed: show_members(),
                                     onclick: move |_| show_members.toggle(),
                                     Icon { glyph: Glyph::People }
@@ -105,11 +106,11 @@ pub fn ServerView(
                             ChannelChat { channel: c.clone() }
                         }
                     },
-                    None => rsx! { div { class: "pane-message muted", "Bir kanal seç." } },
+                    None => rsx! { div { class: "pane-message muted", {ts!("Bir kanal seç.", "Pick a channel.")} } },
                 }
             }
             if show_members() {
-                aside { class: "member-list", aria_label: "Üyeler", MemberGroups { server_id, members } }
+                aside { class: "member-list", aria_label: ts!("Üyeler", "Members"), MemberGroups { server_id, members } }
             }
         }
     }
@@ -142,7 +143,7 @@ pub fn SettingsFrame(
                     h1 { {tabs.get(active).map(|t| t.label.clone())} }
                     {children}
                 }
-                button { class: "settings-close", title: "Kapat (Esc)", onclick: move |_| on_close.call(()),
+                button { class: "settings-close", title: ts!("Kapat (Esc)", "Close (Esc)"), onclick: move |_| on_close.call(()),
                     Icon { glyph: Glyph::Close }
                     small { "Esc" }
                 }

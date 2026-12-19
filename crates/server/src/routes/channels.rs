@@ -1,5 +1,6 @@
 //! Kategoriler ve kanallar.
 
+use shared::ts;
 use axum::{
     Json,
     extract::{Path, State},
@@ -24,9 +25,9 @@ use crate::{
 fn validate_category_name(name: &str) -> AppResult<String> {
     let name = name.trim().to_owned();
     if name.is_empty() {
-        return Err(AppError::bad_request("invalid_name", "Kategori adı boş olamaz."));
+        return Err(AppError::bad_request("invalid_name", ts!("Kategori adı boş olamaz.", "Category name can't be empty.")));
     }
-    check_len(&name, CATEGORY_NAME_MAX, "Kategori adı")?;
+    check_len(&name, CATEGORY_NAME_MAX, ts!("Kategori adı", "Category name"))?;
     Ok(name)
 }
 
@@ -38,16 +39,16 @@ fn validate_channel_name(name: &str, kind: ChannelKind) -> AppResult<String> {
         _ => normalize_channel_name(name),
     };
     if name.is_empty() {
-        return Err(AppError::bad_request("invalid_name", "Kanal adı en az bir harf ya da rakam içermeli."));
+        return Err(AppError::bad_request("invalid_name", ts!("Kanal adı en az bir harf ya da rakam içermeli.", "Channel name must contain a letter or digit.")));
     }
-    check_len(&name, CHANNEL_NAME_MAX, "Kanal adı")?;
+    check_len(&name, CHANNEL_NAME_MAX, ts!("Kanal adı", "Channel name"))?;
     Ok(name)
 }
 
 fn clean_topic(topic: Option<String>) -> AppResult<Option<String>> {
     let topic = topic.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
     if let Some(t) = &topic {
-        check_len(t, CHANNEL_TOPIC_MAX, "Kanal konusu")?;
+        check_len(t, CHANNEL_TOPIC_MAX, ts!("Kanal konusu", "Channel topic"))?;
     }
     Ok(topic)
 }
@@ -60,7 +61,7 @@ async fn ensure_category_in(state: &AppState, category_id: Uuid, server_id: Uuid
         .fetch_one(&state.db)
         .await?;
     if !ok {
-        return Err(AppError::bad_request("invalid_category", "Kategori bu sunucuda bulunamadı."));
+        return Err(AppError::bad_request("invalid_category", ts!("Kategori bu sunucuda bulunamadı.", "Category not found on this server.")));
     }
     Ok(())
 }
@@ -70,14 +71,14 @@ async fn category_to_manage(state: &AppState, id: Uuid, user_id: Uuid) -> AppRes
         .bind(id)
         .fetch_optional(&state.db)
         .await?
-        .ok_or_else(|| AppError::not_found("Kategori bulunamadı."))?;
+        .ok_or_else(|| AppError::not_found(ts!("Kategori bulunamadı.", "Category not found.")))?;
     Access::require(&state.db, category.server_id, user_id, Perm::ManageChannels).await?;
     Ok(category)
 }
 
 /// Kanal ve isteği yapanın yetkileri. Göremediği kanalı yönetemez.
 async fn channel_to_manage(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<(Channel, Access)> {
-    let not_found = || AppError::not_found("Kanal bulunamadı.");
+    let not_found = || AppError::not_found(ts!("Kanal bulunamadı.", "Channel not found."));
     let channel = servers::channel(&state.db, id).await?.ok_or_else(not_found)?;
     let access = Access::require(&state.db, channel.server_id, user_id, Perm::ManageChannels).await?;
     if !access.in_channel(&channel).has(Perm::ViewChannels) {
@@ -89,7 +90,7 @@ async fn channel_to_manage(state: &AppState, id: Uuid, user_id: Uuid) -> AppResu
 /// Yöneten kişi, yaptığı değişiklikle kanalı kendisinden gizleyemez.
 fn check_still_visible(access: &Access, channel: &Channel) -> AppResult<()> {
     if !access.in_channel(channel).has(Perm::ViewChannels) {
-        return Err(AppError::bad_request("would_hide", "Bu izinlerle kanalı sen de göremezsin. Kendi rollerinden birini ekle."));
+        return Err(AppError::bad_request("would_hide", ts!("Bu izinlerle kanalı sen de göremezsin. Kendi rollerinden birini ekle.", "With these permissions you couldn't see the channel either. Add one of your own roles.")));
     }
     Ok(())
 }

@@ -1,5 +1,7 @@
 //! Sunucu oluşturma ve sunucuya katılma pencereleri.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::CreateServer;
 
@@ -36,14 +38,14 @@ pub fn CreateServerModal(on_close: EventHandler<()>) -> Element {
     };
 
     rsx! {
-        Modal { title: "{cap(w.base)} oluştur", on_close,
+        Modal { title: cap(&t!("{0} oluştur", "create a {0}", w.base)), on_close,
             form { class: "stack", onsubmit: submit,
-                p { class: "muted", "Arkadaşlarınla ya da ekibinle konuşacağınız yer. Adını ve ikonunu sonradan değiştirebilirsin." }
-                label { "{cap(w.base)} adı"
+                p { class: "muted", {ts!("Arkadaşlarınla ya da ekibinle konuşacağınız yer. Adını ve ikonunu sonradan değiştirebilirsin.", "A place to talk with your friends or team. You can change its name and icon later.")} }
+                label { {t!("{0} adı", "{0} name", cap(w.base))}
                     input { value: "{name}", autofocus: true, maxlength: 100, oninput: move |e| name.set(e.value()) }
                 }
                 ErrorBox { message: error() }
-                button { class: "primary", r#type: "submit", "Oluştur" }
+                button { class: "primary", r#type: "submit", {ts!("Oluştur", "Create")} }
             }
         }
     }
@@ -63,20 +65,20 @@ pub fn JoinServerModal(on_close: EventHandler<()>) -> Element {
                 on_close.call(());
                 nav.push(Route::InvitePage { code });
             }
-            None => error.set(Some("Geçerli bir davet bağlantısı ya da kodu gir.".into())),
+            None => error.set(Some(ts!("Geçerli bir davet bağlantısı ya da kodu gir.", "Enter a valid invite link or code.").into())),
         }
     };
 
     rsx! {
-        Modal { title: "{cap(w.dat)} katıl", on_close,
+        Modal { title: cap(&t!("{0} katıl", "join a {0}", w.dat)), on_close,
             form { class: "stack", onsubmit: submit,
-                label { "Davet bağlantısı ya da kodu"
+                label { {ts!("Davet bağlantısı ya da kodu", "Invite link or code")}
                     input { value: "{input}", autofocus: true,
                         placeholder: "{api::APP_BASE}/invite/AbCd2345",
                         oninput: move |e| input.set(e.value()) }
                 }
                 ErrorBox { message: error() }
-                button { class: "primary", r#type: "submit", "Devam" }
+                button { class: "primary", r#type: "submit", {ts!("Devam", "Continue")} }
             }
         }
     }

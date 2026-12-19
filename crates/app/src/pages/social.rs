@@ -1,5 +1,7 @@
 //! Arkadaşlar, birebir sohbet ve profil penceresi.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Permissions, Presence, PublicUser, RelationKind, Relationship, USER_SEARCH_MIN};
 use uuid::Uuid;
@@ -25,7 +27,7 @@ pub fn DmPage(id: Uuid) -> Element {
     }));
 
     let Some(c) = store.conversations.read().iter().find(|c| c.id == id).cloned() else {
-        return rsx! { div { class: "pane-message muted", "Yükleniyor..." } };
+        return rsx! { div { class: "pane-message muted", {ts!("Yükleniyor...", "Loading...")} } };
     };
     let title = c.title();
     let peer = c.peer().cloned();
@@ -36,9 +38,9 @@ pub fn DmPage(id: Uuid) -> Element {
         div { key: "{c.id}", class: "channel-content",
             header { class: "channel-header",
                 // Sadece tek panel gösteren dar ekranlarda görünür.
-                Link { class: "icon-button back-link", to: Route::Home {}, title: "Sohbetlere dön", Icon { glyph: Glyph::Back } }
+                Link { class: "icon-button back-link", to: Route::Home {}, title: ts!("Sohbetlere dön", "Back to chats"), Icon { glyph: Glyph::Back } }
                 if let Some(p) = &peer {
-                    button { class: "header-person", title: "Profili aç", onclick: move |_| profile.set(true),
+                    button { class: "header-person", title: ts!("Profili aç", "Open profile"), onclick: move |_| profile.set(true),
                         Avatar { name: title.clone(), url: p.avatar_url.clone(), size: 30, presence: p.presence }
                         div { class: "member-text",
                             h2 { "{title}" }
@@ -48,11 +50,11 @@ pub fn DmPage(id: Uuid) -> Element {
                     }
                     if let Some(cs) = &p.custom_status { span { class: "muted topic", "{cs}" } }
                 } else {
-                    button { class: "header-person", title: "Grup bilgisi", onclick: move |_| profile.set(true),
+                    button { class: "header-person", title: ts!("Grup bilgisi", "Group info"), onclick: move |_| profile.set(true),
                         Avatar { name: title.clone(), url: None::<String>, size: 30 }
                         div { class: "member-text",
                             h2 { "{title}" }
-                            small { class: "muted ellipsis", "{c.members.len() + 1} kişi" }
+                            small { class: "muted ellipsis", {t!("{0} kişi", "{0} people", c.members.len() + 1)} }
                         }
                     }
                 }
@@ -60,11 +62,11 @@ pub fn DmPage(id: Uuid) -> Element {
             }
             ChatView { id: c.id, server_id: None,
                 intro_title: "{title}",
-                intro_text: if is_group { "Grubun başlangıcı.".to_string() } else { format!("{title} ile mesajlaşmanın başlangıcı.") },
-                placeholder: if is_group { format!("{title} grubuna mesaj gönder") } else { format!("{title} kişisine mesaj gönder") },
+                intro_text: if is_group { ts!("Grubun başlangıcı.", "The beginning of the group.").to_string() } else { t!("{title} ile mesajlaşmanın başlangıcı.", "The beginning of your chat with {title}.") },
+                placeholder: if is_group { t!("{title} grubuna mesaj gönder", "Message {title}") } else { t!("{title} kişisine mesaj gönder", "Message {title}") },
                 permissions: Permissions::default_role(),
                 show_author: is_group,
-                disabled: blocked.then(|| "Bu kişiyi engelledin. Mesajlaşmak için profilinden engeli kaldır.".to_string()) }
+                disabled: blocked.then(|| ts!("Bu kişiyi engelledin. Mesajlaşmak için profilinden engeli kaldır.", "You blocked this person. Unblock them from their profile to chat.").to_string()) }
         }
         match peer {
             _ if !profile() => rsx! {},
@@ -105,21 +107,21 @@ pub fn FriendsPage() -> Element {
         .cloned()
         .collect();
     let empty = match tab() {
-        Tab::Online => "Şu an çevrimiçi arkadaşın yok.",
-        Tab::All => "Henüz arkadaşın yok. \"Arkadaş ekle\" sekmesinden birini bul.",
-        Tab::Pending => "Bekleyen istek yok.",
-        Tab::Blocked => "Engellediğin kimse yok.",
+        Tab::Online => ts!("Şu an çevrimiçi arkadaşın yok.", "None of your friends are online right now."),
+        Tab::All => ts!("Henüz arkadaşın yok. \"Arkadaş ekle\" sekmesinden birini bul.", "No friends yet. Find someone in the \"Add friend\" tab."),
+        Tab::Pending => ts!("Bekleyen istek yok.", "No pending requests."),
+        Tab::Blocked => ts!("Engellediğin kimse yok.", "You haven't blocked anyone."),
         Tab::Add => "",
     };
 
     rsx! {
         header { class: "channel-header friends-header",
-            Link { class: "icon-button back-link", to: Route::Home {}, title: "Geri", Icon { glyph: Glyph::Back } }
-            h2 { "Arkadaşlar" }
-            button { class: "new-group", onclick: move |_| new_group.set(true), Icon { glyph: Glyph::People, size: 16 } "Yeni grup" }
+            Link { class: "icon-button back-link", to: Route::Home {}, title: ts!("Geri", "Back"), Icon { glyph: Glyph::Back } }
+            h2 { {ts!("Arkadaşlar", "Friends")} }
+            button { class: "new-group", onclick: move |_| new_group.set(true), Icon { glyph: Glyph::People, size: 16 } {ts!("Yeni grup", "New group")} }
             div { class: "segmented", role: "tablist",
-                for (t, label) in [(Tab::Online, "Çevrimiçi"), (Tab::All, "Tümü"), (Tab::Pending, "Bekleyen"),
-                                   (Tab::Blocked, "Engellenen"), (Tab::Add, "Arkadaş ekle")] {
+                for (t, label) in [(Tab::Online, ts!("Çevrimiçi", "Online")), (Tab::All, ts!("Tümü", "All")), (Tab::Pending, ts!("Bekleyen", "Pending")),
+                                   (Tab::Blocked, ts!("Engellenen", "Blocked")), (Tab::Add, ts!("Arkadaş ekle", "Add friend"))] {
                     button { key: "{label}", role: "tab", aria_selected: tab() == t,
                         class: if tab() == t { "active" }, onclick: move |_| tab.set(t),
                         "{label}"
@@ -132,7 +134,7 @@ pub fn FriendsPage() -> Element {
             if tab() == Tab::Add {
                 UserSearch { on_profile: move |u| profile.set(Some(u)) }
             } else if !store.social_loaded() {
-                p { class: "muted", "Yükleniyor..." }
+                p { class: "muted", {ts!("Yükleniyor...", "Loading...")} }
             } else if list.is_empty() {
                 p { class: "muted", "{empty}" }
             } else {
@@ -162,19 +164,19 @@ fn UserSearch(on_profile: EventHandler<PublicUser>) -> Element {
     });
 
     rsx! {
-        label { "Kullanıcı adı ya da görünen ad"
-            input { r#type: "search", value: "{query}", autofocus: true, placeholder: "ör. ayse",
+        label { {ts!("Kullanıcı adı ya da görünen ad", "Username or display name")}
+            input { r#type: "search", value: "{query}", autofocus: true, placeholder: ts!("ör. ayse", "e.g. ayse"),
                 oninput: move |e| query.set(e.value()) }
         }
         match &*results.read() {
-            Some(Some(Ok(users))) if users.is_empty() => rsx! { p { class: "muted", "Kimse bulunamadı." } },
+            Some(Some(Ok(users))) if users.is_empty() => rsx! { p { class: "muted", {ts!("Kimse bulunamadı.", "Nobody found.")} } },
             Some(Some(Ok(users))) => rsx! {
                 for u in users.iter().cloned() {
                     PersonRow { key: "{u.id}", user: u, on_profile }
                 }
             },
             Some(Some(Err(e))) => rsx! { ErrorBox { message: e.message.clone() } },
-            _ => rsx! { p { class: "muted", "Aramak için en az {USER_SEARCH_MIN} harf yaz." } },
+            _ => rsx! { p { class: "muted", {t!("Aramak için en az {USER_SEARCH_MIN} harf yaz.", "Type at least {USER_SEARCH_MIN} letters to search.")} } },
         }
     }
 }
@@ -186,15 +188,15 @@ fn PersonRow(user: PublicUser, on_profile: EventHandler<PublicUser>) -> Element 
     let relation = store.relation(user.id);
     let is_friend = relation == Some(RelationKind::Friend);
     let detail = match relation {
-        Some(RelationKind::Incoming) => "Sana arkadaşlık isteği gönderdi".to_string(),
-        Some(RelationKind::Outgoing) => "İstek gönderildi".to_string(),
-        Some(RelationKind::Blocked) => "Engellendi".to_string(),
+        Some(RelationKind::Incoming) => ts!("Sana arkadaşlık isteği gönderdi", "Sent you a friend request").to_string(),
+        Some(RelationKind::Outgoing) => ts!("İstek gönderildi", "Request sent").to_string(),
+        Some(RelationKind::Blocked) => ts!("Engellendi", "Blocked").to_string(),
         Some(RelationKind::Friend) => user.custom_status.clone().unwrap_or_else(|| user.presence.label().into()),
         None => String::new(),
     };
     rsx! {
         div { class: "person-row",
-            button { class: "person-main", title: "Profili aç",
+            button { class: "person-main", title: ts!("Profili aç", "Open profile"),
                 onclick: { let user = user.clone(); move |_| on_profile.call(user.clone()) },
                 Avatar { name: user.name().to_string(), url: user.avatar_url.clone(), size: 38,
                     // Çevrimiçi bilgisi sadece arkadaşlarda gelir.
@@ -242,29 +244,29 @@ fn RelationActions(user_id: Uuid, full: bool, on_navigate: Option<EventHandler<(
     rsx! {
         div { class: "relation-actions",
             if relation != Some(RelationKind::Blocked) && (full || relation == Some(RelationKind::Friend)) {
-                button { class: if full { "primary" }, disabled: busy(), onclick: move |_| run(Action::Message), "Mesaj gönder" }
+                button { class: if full { "primary" }, disabled: busy(), onclick: move |_| run(Action::Message), {ts!("Mesaj gönder", "Send messages")} }
             }
             match relation {
                 None => rsx! {
-                    button { disabled: busy(), onclick: move |_| run(Action::Add), "Arkadaş ekle" }
+                    button { disabled: busy(), onclick: move |_| run(Action::Add), {ts!("Arkadaş ekle", "Add friend")} }
                 },
                 Some(RelationKind::Incoming) => rsx! {
-                    button { class: "primary", disabled: busy(), onclick: move |_| run(Action::Add), "Kabul et" }
-                    button { disabled: busy(), onclick: move |_| run(Action::Remove), "Reddet" }
+                    button { class: "primary", disabled: busy(), onclick: move |_| run(Action::Add), {ts!("Kabul et", "Accept")} }
+                    button { disabled: busy(), onclick: move |_| run(Action::Remove), {ts!("Reddet", "Decline")} }
                 },
                 Some(RelationKind::Outgoing) => rsx! {
-                    button { disabled: busy(), onclick: move |_| run(Action::Remove), "İsteği geri çek" }
+                    button { disabled: busy(), onclick: move |_| run(Action::Remove), {ts!("İsteği geri çek", "Cancel request")} }
                 },
                 Some(RelationKind::Friend) if full => rsx! {
-                    button { disabled: busy(), onclick: move |_| run(Action::Remove), "Arkadaşlıktan çıkar" }
+                    button { disabled: busy(), onclick: move |_| run(Action::Remove), {ts!("Arkadaşlıktan çıkar", "Remove friend")} }
                 },
                 Some(RelationKind::Blocked) => rsx! {
-                    button { disabled: busy(), onclick: move |_| run(Action::Unblock), "Engeli kaldır" }
+                    button { disabled: busy(), onclick: move |_| run(Action::Unblock), {ts!("Engeli kaldır", "Unblock")} }
                 },
                 _ => rsx! {},
             }
             if full && relation != Some(RelationKind::Blocked) {
-                button { class: "danger", disabled: busy(), onclick: move |_| run(Action::Block), "Engelle" }
+                button { class: "danger", disabled: busy(), onclick: move |_| run(Action::Block), {ts!("Engelle", "Block")} }
             }
             ErrorBox { message: error() }
         }
@@ -314,7 +316,7 @@ pub fn ProfileModal(user: PublicUser, server_id: Option<Uuid>, on_close: EventHa
     let session = use_session();
     let is_me = session.read().me().is_some_and(|m| m.id == user.id);
     rsx! {
-        Modal { title: "Profil", on_close,
+        Modal { title: ts!("Profil", "Profile"), on_close,
             div { class: "stack",
                 div { class: "profile-banner", style: "--hue: {name_hue(user.name())};" }
                 div { class: "profile-card",
@@ -326,7 +328,7 @@ pub fn ProfileModal(user: PublicUser, server_id: Option<Uuid>, on_close: EventHa
                     }
                 }
                 if !user.about.is_empty() {
-                    div { h3 { "Hakkında" } p { class: "pre-wrap", "{user.about}" } }
+                    div { h3 { {ts!("Hakkında", "About")} } p { class: "pre-wrap", "{user.about}" } }
                 }
                 if let Some(server_id) = server_id { MemberAdmin { server_id, user_id: user.id, name: user.name().to_string() } }
                 if !is_me {

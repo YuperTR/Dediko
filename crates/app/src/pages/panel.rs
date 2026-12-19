@@ -1,6 +1,8 @@
 //! Yandan açılan panel: arama, sabitlenenler, dosyalar ve kayıtlı mesajlar.
 //! Üç düzende de aynı yerde durur; açık olan kanal ya da sohbeti izler.
 
+use shared::t;
+use shared::ts;
 use chrono::{Days, Local, NaiveDate, TimeZone, Utc};
 use dioxus::prelude::*;
 use shared::{AttachmentKind, Message, SEARCH_PAGE, SearchQuery};
@@ -27,14 +29,16 @@ fn use_place() -> Option<(Uuid, Option<Uuid>)> {
 /// Sohbet başlığındaki düğmeler.
 #[component]
 pub fn HeaderTools() -> Element {
+    let place = use_place();
     let mut panel = use_store().panel;
     rsx! {
         div { class: "header-tools",
-            for (tab, glyph, title) in [(PanelTab::Pins, Glyph::Pin, "Sabitlenen mesajlar"), (PanelTab::Search, Glyph::Search, "Mesajlarda ara")] {
+            for (tab, glyph, title) in [(PanelTab::Pins, Glyph::Pin, ts!("Sabitlenen mesajlar", "Pinned messages")), (PanelTab::Search, Glyph::Search, ts!("Mesajlarda ara", "Search messages"))] {
                 button { key: "{title}", class: if panel() == Some(tab) { "icon-button active" } else { "icon-button" }, title, aria_pressed: panel() == Some(tab),
                     onclick: move |_| panel.set(if panel() == Some(tab) { None } else { Some(tab) }),
                     Icon { glyph } }
             }
+            if let Some((id, server)) = place { super::notifications::NotifyButton { target: id, server } }
         }
     }
 }
@@ -45,9 +49,9 @@ pub fn SavedButton(class: &'static str, #[props(default)] compact: bool) -> Elem
     let mut panel = use_store().panel;
     let on = panel() == Some(PanelTab::Saved);
     rsx! {
-        button { class, title: "Kayıtlı mesajlar", aria_pressed: on, onclick: move |_| panel.set(if on { None } else { Some(PanelTab::Saved) }),
+        button { class, title: ts!("Kayıtlı mesajlar", "Saved messages"), aria_pressed: on, onclick: move |_| panel.set(if on { None } else { Some(PanelTab::Saved) }),
             Icon { glyph: Glyph::Bookmark }
-            if !compact { span { "Kayıtlılar" } }
+            if !compact { span { {ts!("Kayıtlılar", "Saved")} } }
         }
     }
 }
@@ -58,14 +62,14 @@ pub fn SidePanel() -> Element {
     let mut panel = store.panel;
     let place = use_place();
     let Some(tab) = panel() else { return rsx! {} };
-    let mut tabs = vec![(PanelTab::Search, "Ara")];
+    let mut tabs = vec![(PanelTab::Search, ts!("Ara", "Search"))];
     if place.is_some() {
-        tabs.extend([(PanelTab::Pins, "Sabitlenen"), (PanelTab::Files, "Dosyalar")]);
+        tabs.extend([(PanelTab::Pins, ts!("Sabitlenen", "Pinned")), (PanelTab::Files, ts!("Dosyalar", "Files"))]);
     }
-    tabs.push((PanelTab::Saved, "Kayıtlı"));
+    tabs.push((PanelTab::Saved, ts!("Kayıtlı", "Saved")));
     let tab = if tabs.iter().any(|(t, _)| *t == tab) { tab } else { PanelTab::Search };
     rsx! {
-        aside { class: "side-drawer", role: "dialog", aria_label: "Mesaj paneli",
+        aside { class: "side-drawer", role: "dialog", aria_label: ts!("Mesaj paneli", "Message panel"),
             onkeydown: move |e| if e.key() == Key::Escape { panel.set(None) },
             header {
                 div { class: "segmented", role: "tablist",
@@ -73,12 +77,12 @@ pub fn SidePanel() -> Element {
                         button { key: "{label}", role: "tab", aria_selected: t == tab, class: if t == tab { "active" }, onclick: move |_| panel.set(Some(t)), "{label}" }
                     }
                 }
-                button { class: "icon-button", title: "Paneli kapat", onclick: move |_| panel.set(None), Icon { glyph: Glyph::Close } }
+                button { class: "icon-button", title: ts!("Paneli kapat", "Close panel"), onclick: move |_| panel.set(None), Icon { glyph: Glyph::Close } }
             }
             match (tab, place) {
                 (PanelTab::Pins, Some((id, _))) => rsx! { Pins { key: "{id}", place: id } },
                 (PanelTab::Files, Some((id, _))) => rsx! { Files { key: "{id}", place: id } },
-                (PanelTab::Saved, _) => rsx! { Results { items: store.saved.read().clone(), empty: "Kayıtlı mesajın yok. Bir mesajın \"Diğer işlemler\" menüsünden kaydedebilirsin." } },
+                (PanelTab::Saved, _) => rsx! { Results { items: store.saved.read().clone(), empty: ts!("Kayıtlı mesajın yok. Bir mesajın \"Diğer işlemler\" menüsünden kaydedebilirsin.", "You have no saved messages. Save one from its \"More actions\" menu.") } },
                 _ => rsx! { Search { place } },
             }
         }
@@ -116,7 +120,7 @@ fn ResultRow(message: Message) -> Element {
     };
     let name = message.author.name().to_string();
     rsx! {
-        button { class: "result", title: "Mesaja git",
+        button { class: "result", title: ts!("Mesaja git", "Go to message"),
             onclick: move |_| {
                 store.go_to(&message);
                 // Dar ekranda panel mesajın üstünü örter.
@@ -147,9 +151,9 @@ fn Pins(place: Uuid) -> Element {
         api::pins(place)
     });
     match &*list.read() {
-        Some(Ok(items)) => rsx! { Results { items: items.clone(), empty: "Burada sabitlenmiş mesaj yok." } },
+        Some(Ok(items)) => rsx! { Results { items: items.clone(), empty: ts!("Burada sabitlenmiş mesaj yok.", "No pinned messages here.") } },
         Some(Err(e)) => rsx! { ErrorBox { message: e.message.clone() } },
-        None => rsx! { p { class: "muted drawer-body", "Yükleniyor..." } },
+        None => rsx! { p { class: "muted drawer-body", {ts!("Yükleniyor...", "Loading...")} } },
     }
 }
 
@@ -162,21 +166,21 @@ fn Files(place: Uuid) -> Element {
     let store = use_store();
     rsx! {
         div { class: "drawer-body",
-            if pages.done() && images.is_empty() && others.is_empty() { p { class: "muted", "Buraya henüz dosya gönderilmemiş." } }
+            if pages.done() && images.is_empty() && others.is_empty() { p { class: "muted", {ts!("Buraya henüz dosya gönderilmemiş.", "No files have been sent here yet.")} } }
             if !images.is_empty() {
                 div { class: "media-grid",
                     for (a, m) in images {
-                        button { key: "{a.id}", title: "{a.name}", aria_label: "Mesaja git: {a.name}", onclick: move |_| store.go_to(&m), img { src: api::file_url(a.id), alt: "{a.name}" } }
+                        button { key: "{a.id}", title: "{a.name}", aria_label: t!("Mesaja git: {0}", "Go to message: {0}", a.name), onclick: move |_| store.go_to(&m), img { src: api::file_url(a.id), alt: "{a.name}" } }
                     }
                 }
             }
             for (a, m) in others {
                 div { key: "{a.id}", class: "file-row",
-                    button { class: "result", title: "Mesaja git", onclick: move |_| store.go_to(&m),
+                    button { class: "result", title: ts!("Mesaja git", "Go to message"), onclick: move |_| store.go_to(&m),
                         Icon { glyph: Glyph::File, size: 26 }
                         span { class: "result-text", strong { class: "ellipsis", "{a.name}" } small { class: "muted", "{file_size(a.size)} · {m.author.name()}" } }
                     }
-                    a { class: "icon-button", href: api::file_url(a.id), download: "{a.name}", title: "İndir: {a.name}", Icon { glyph: Glyph::Download, size: 18 } }
+                    a { class: "icon-button", href: api::file_url(a.id), download: "{a.name}", title: t!("İndir: {0}", "Download: {0}", a.name), Icon { glyph: Glyph::Download, size: 18 } }
                 }
             }
             MoreButton { pages }
@@ -240,9 +244,9 @@ fn use_paged(query: impl Fn() -> SearchQuery + 'static) -> Paged {
 fn MoreButton(pages: Paged) -> Element {
     match pages.state.read().clone() {
         PageState::Ready { more: true } => rsx! {
-            button { onclick: move |_| pages.load(pages.items.peek().last().map(|m| m.id)), "Daha fazla" }
+            button { onclick: move |_| pages.load(pages.items.peek().last().map(|m| m.id)), {ts!("Daha fazla", "More")} }
         },
-        PageState::Loading => rsx! { p { class: "muted", "Aranıyor..." } },
+        PageState::Loading => rsx! { p { class: "muted", {ts!("Aranıyor...", "Searching...")} } },
         PageState::Failed(e) => rsx! { ErrorBox { message: e } },
         _ => rsx! {},
     }
@@ -323,38 +327,38 @@ fn Search(place: Option<(Uuid, Option<Uuid>)>) -> Element {
 
     rsx! {
         div { class: "drawer-search",
-            input { r#type: "search", value: "{text}", placeholder: "Mesajlarda ara", aria_label: "Mesajlarda ara",
+            input { r#type: "search", value: "{text}", placeholder: ts!("Mesajlarda ara", "Search messages"), aria_label: ts!("Mesajlarda ara", "Search messages"),
                 onmounted: move |e| async move { let _ = e.set_focus(true).await; },
                 oninput: move |e| text.set(e.value()) }
             div { class: "row",
                 if place.is_some() {
-                    select { aria_label: "Nerede", onchange: move |e| scope.set(match e.value().as_str() { "server" => Scope::Server, "all" => Scope::Everywhere, _ => Scope::Here }),
-                        option { value: "here", selected: effective() == Scope::Here, if in_server { "Bu kanalda" } else { "Bu sohbette" } }
-                        if in_server { option { value: "server", selected: effective() == Scope::Server, "Bu {w.loc}" } }
-                        option { value: "all", selected: effective() == Scope::Everywhere, "Her yerde" }
+                    select { aria_label: ts!("Nerede", "Where"), onchange: move |e| scope.set(match e.value().as_str() { "server" => Scope::Server, "all" => Scope::Everywhere, _ => Scope::Here }),
+                        option { value: "here", selected: effective() == Scope::Here, if in_server { {ts!("Bu kanalda", "In this channel")} } else { {ts!("Bu sohbette", "In this chat")} } }
+                        if in_server { option { value: "server", selected: effective() == Scope::Server, {t!("Bu {0}", "In this {0}", w.loc)} } }
+                        option { value: "all", selected: effective() == Scope::Everywhere, {ts!("Her yerde", "Everywhere")} }
                     }
                 }
-                button { class: "link-button", aria_expanded: filters(), onclick: move |_| filters.toggle(), if filters() { "Süzgeçleri gizle" } else { "Süzgeçler" } }
+                button { class: "link-button", aria_expanded: filters(), onclick: move |_| filters.toggle(), if filters() { {ts!("Süzgeçleri gizle", "Hide filters")} } else { {ts!("Süzgeçler", "Filters")} } }
             }
             if filters() {
                 div { class: "search-filters",
-                    label { "Kimden"
+                    label { {ts!("Kimden", "From")}
                         select { onchange: move |e| author.set(e.value().parse().ok()),
-                            option { value: "", selected: query.author.is_none(), "Herkes" }
+                            option { value: "", selected: query.author.is_none(), {ts!("Herkes", "Everyone")} }
                             for (id, name) in people() { option { key: "{id}", value: "{id}", selected: query.author == Some(id), "{name}" } }
                         }
                     }
-                    label { "Başlangıç" input { r#type: "date", value: "{from}", onchange: move |e| from.set(e.value()) } }
-                    label { "Bitiş" input { r#type: "date", value: "{to}", onchange: move |e| to.set(e.value()) } }
-                    label { class: "toggle", input { r#type: "checkbox", checked: files(), onchange: move |e| files.set(e.checked()) } "Sadece dosyalı mesajlar" }
+                    label { {ts!("Başlangıç", "From date")} input { r#type: "date", value: "{from}", onchange: move |e| from.set(e.value()) } }
+                    label { {ts!("Bitiş", "To date")} input { r#type: "date", value: "{to}", onchange: move |e| to.set(e.value()) } }
+                    label { class: "toggle", input { r#type: "checkbox", checked: files(), onchange: move |e| files.set(e.checked()) } {ts!("Sadece dosyalı mesajlar", "Only messages with files")} }
                 }
             }
         }
         div { class: "drawer-body",
             if !asked {
-                p { class: "muted", "Aranacak kelimeyi yaz ya da süzgeç seç." }
+                p { class: "muted", {ts!("Aranacak kelimeyi yaz ya da süzgeç seç.", "Type something to search or pick a filter.")} }
             } else {
-                if items.is_empty() && pages.done() { p { class: "muted", "Sonuç bulunamadı." } }
+                if items.is_empty() && pages.done() { p { class: "muted", {ts!("Sonuç bulunamadı.", "No results.")} } }
                 for m in items { ResultRow { key: "{m.id}", message: m } }
                 MoreButton { pages }
             }

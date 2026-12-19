@@ -1,5 +1,7 @@
 //! Mesaj yazma kutusu: metin, yanıt, dosyalar, emoji ve @anma önerileri.
 
+use shared::t;
+use shared::ts;
 use dioxus::{html::FileData, prelude::*};
 use shared::{ATTACHMENT_MAX_BYTES, ATTACHMENTS_PER_MESSAGE, Attachment, Perm, PublicUser, Role, search_key};
 use uuid::Uuid;
@@ -38,12 +40,12 @@ impl Chat {
         for file in files {
             let count = uploads.peek().len();
             if count >= ATTACHMENTS_PER_MESSAGE {
-                return self.notify(format!("Bir mesaja en fazla {ATTACHMENTS_PER_MESSAGE} dosya eklenebilir."));
+                return self.notify(t!("Bir mesaja en fazla {ATTACHMENTS_PER_MESSAGE} dosya eklenebilir.", "A message can have at most {ATTACHMENTS_PER_MESSAGE} files."));
             }
             let key = uploads.peek().last().map_or(0, |u| u.key + 1);
             let (name, size) = (file.name(), file.size() as i64);
             let too_big = size > ATTACHMENT_MAX_BYTES as i64;
-            let state = if too_big { UploadState::Failed("En fazla 25 MB olabilir".into()) } else { UploadState::Uploading };
+            let state = if too_big { UploadState::Failed(ts!("En fazla 25 MB olabilir", "25 MB at most").into()) } else { UploadState::Uploading };
             uploads.write().push(Upload { key, name: name.clone(), size, state });
             if too_big {
                 continue;
@@ -126,6 +128,19 @@ pub fn Composer(placeholder: String) -> Element {
     let mut dismissed = use_signal(|| None::<usize>);
     let me: Option<Uuid> = session.read().me().map(|m| m.id);
 
+    // "Yazıyor" en fazla birkaç saniyede bir gönderilir; ayar kapalıysa hiç gönderilmez.
+    let mut last_typing = use_signal(|| 0i64);
+    let mut tell_typing = move || {
+        let on = session.peek().me().is_some_and(|m| m.settings.show_typing);
+        let now = chrono::Utc::now().timestamp_millis();
+        if on && now - *last_typing.peek() > 3000 {
+            last_typing.set(now);
+            spawn(async move {
+                let _ = api::typing(chat.id).await;
+            });
+        }
+    };
+
     let uploading = uploads.read().iter().any(|u| u.state == UploadState::Uploading);
     let over = text.read().chars().count() > shared::MESSAGE_MAX;
     let has_files = uploads.read().iter().any(|u| matches!(u.state, UploadState::Done(_)));
@@ -144,6 +159,8 @@ pub fn Composer(placeholder: String) -> Element {
         cursor.set(0);
         uploads.set(vec![]);
         replying.set(None);
+        // Gönderilen mesaj göstergeyi kaldırır; sıradaki mesajda hemen yeniden çıksın.
+        last_typing.set(0);
         chat.sent();
     });
 
@@ -202,7 +219,7 @@ pub fn Composer(placeholder: String) -> Element {
                 div { class: "composer-reply",
                     Icon { glyph: Glyph::Reply, size: 16 }
                     span { class: "ellipsis", strong { "{m.author.name()}" } " {m.summary()}" }
-                    button { class: "icon-button", r#type: "button", title: "Yanıtlamaktan vazgeç", onclick: move |_| replying.set(None), Icon { glyph: Glyph::Close, size: 16 } }
+                    button { class: "icon-button", r#type: "button", title: ts!("Yanıtlamaktan vazgeç", "Cancel reply"), onclick: move |_| replying.set(None), Icon { glyph: Glyph::Close, size: 16 } }
                 }
             }
             if !uploads.read().is_empty() {
@@ -217,29 +234,29 @@ pub fn Composer(placeholder: String) -> Element {
                                 span { class: "member-name", "{u.name}" }
                                 small { class: "muted",
                                     match &u.state {
-                                        UploadState::Uploading => "Yükleniyor...".to_string(),
+                                        UploadState::Uploading => ts!("Yükleniyor...", "Loading...").to_string(),
                                         UploadState::Done(_) => file_size(u.size),
                                         UploadState::Failed(e) => e.clone(),
                                     }
                                 }
                             }
-                            button { class: "icon-button", r#type: "button", title: "Dosyayı çıkar", onclick: move |_| chat.remove_upload(u.key), Icon { glyph: Glyph::Close, size: 16 } }
+                            button { class: "icon-button", r#type: "button", title: ts!("Dosyayı çıkar", "Remove file"), onclick: move |_| chat.remove_upload(u.key), Icon { glyph: Glyph::Close, size: 16 } }
                         }
                     }
                 }
             }
             if !suggestions.is_empty() {
-                div { class: "mention-list", role: "listbox", aria_label: "Kişi öner",
+                div { class: "mention-list", role: "listbox", aria_label: ts!("Kişi öner", "Suggestions"),
                     for (i, s) in suggestions.iter().cloned().enumerate() {
                         button { key: "{i}", r#type: "button", role: "option", aria_selected: i == picked, class: if i == picked { "active" },
                             // Odak yazma kutusunda kalsın.
                             onmousedown: move |e| e.prevent_default(),
                             onclick: { let mut choose = choose.clone(); let s = s.clone(); move |_| choose(&s) },
                             match &s {
-                                Suggestion::Everyone => rsx! { Icon { glyph: Glyph::Megaphone, size: 24 } strong { "@herkes" } small { class: "muted", "Buradaki herkese haber ver" } },
+                                Suggestion::Everyone => rsx! { Icon { glyph: Glyph::Megaphone, size: 24 } strong { "@herkes" } small { class: "muted", {ts!("Buradaki herkese haber ver", "Notify everyone here")} } },
                                 Suggestion::Role(r) => rsx! {
                                     span { class: "role-dot", style: r.color.as_ref().map(|c| format!("--role: {c};")) }
-                                    strong { "@{r.name}" } small { class: "muted", "Bu roldeki herkese haber ver" }
+                                    strong { "@{r.name}" } small { class: "muted", {ts!("Bu roldeki herkese haber ver", "Notify everyone with this role")} }
                                 },
                                 Suggestion::Person(p) => rsx! {
                                     Avatar { name: p.name().to_string(), url: p.avatar_url.clone(), size: 24 }
@@ -252,9 +269,9 @@ pub fn Composer(placeholder: String) -> Element {
             }
             div { class: "composer-tools",
                 if chat.can(Perm::AttachFiles) {
-                    label { class: "icon-button attach-button", title: "Dosya ekle",
+                    label { class: "icon-button attach-button", title: ts!("Dosya ekle", "Attach file"),
                         Icon { glyph: Glyph::Clip }
-                        input { r#type: "file", multiple: true, aria_label: "Dosya ekle",
+                        input { r#type: "file", multiple: true, aria_label: ts!("Dosya ekle", "Attach file"),
                             onchange: move |e| {
                                 chat.add_files(e.files());
                                 // Aynı dosya yeniden seçilebilsin.
@@ -263,8 +280,8 @@ pub fn Composer(placeholder: String) -> Element {
                         }
                     }
                 }
-                button { class: "icon-button", r#type: "button", title: "Anket oluştur", onclick: move |_| polling.set(true), Icon { glyph: Glyph::Poll } }
-                button { class: "icon-button", r#type: "button", title: "Emoji ekle",
+                button { class: "icon-button", r#type: "button", title: ts!("Anket oluştur", "Create poll"), onclick: move |_| polling.set(true), Icon { glyph: Glyph::Poll } }
+                button { class: "icon-button", r#type: "button", title: ts!("Emoji ekle", "Add emoji"),
                     onclick: move |e: MouseEvent| { let p = e.client_coordinates(); picker.set(Some((PickerTarget::Composer, p.x, p.y))) },
                     Icon { glyph: Glyph::Smile } }
             }
@@ -274,6 +291,7 @@ pub fn Composer(placeholder: String) -> Element {
                 oninput: move |e| async move {
                     let value = e.value();
                     text.set(value.clone());
+                    if !value.trim().is_empty() { tell_typing() }
                     selected.set(0);
                     let at = caret(&value).await;
                     cursor.set(at);
@@ -299,11 +317,11 @@ pub fn Composer(placeholder: String) -> Element {
                     }
                 },
             }
-            button { class: "primary send-button", r#type: "submit", title: "Gönder", disabled: !ready,
+            button { class: "primary send-button", r#type: "submit", title: ts!("Gönder", "Send"), disabled: !ready,
                 onmousedown: move |e| e.prevent_default(),
                 Icon { glyph: Glyph::Send }
             }
-            small { class: "muted composer-hint", "Enter ile gönder, Shift+Enter ile yeni satır" }
+            small { class: "muted composer-hint", {ts!("Enter ile gönder, Shift+Enter ile yeni satır", "Enter to send, Shift+Enter for a new line")} }
             if over { small { class: "err", "{text.read().chars().count()} / {shared::MESSAGE_MAX}" } }
         }
         if let Some((PickerTarget::Composer, x, y)) = picker() {

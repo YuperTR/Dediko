@@ -1,5 +1,6 @@
 //! Arkadaşlık istekleri, engelleme, kullanıcı arama ve DM sohbetleri.
 
+use shared::ts;
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -21,11 +22,11 @@ use crate::{
 /// İşlem yapılacak diğer kullanıcı; kendisi olamaz.
 async fn other_user(state: &AppState, me: Uuid, id: Uuid) -> AppResult<UserRow> {
     if id == me {
-        return Err(AppError::bad_request("self", "Bu işlemi kendinle yapamazsın."));
+        return Err(AppError::bad_request("self", ts!("Bu işlemi kendinle yapamazsın.", "You can't do that with yourself.")));
     }
     UserRow::find(&state.db, id)
         .await?
-        .ok_or_else(|| AppError::not_found("Kullanıcı bulunamadı."))
+        .ok_or_else(|| AppError::not_found(ts!("Kullanıcı bulunamadı.", "User not found.")))
 }
 
 async fn i_blocked(state: &AppState, me: Uuid, other: Uuid) -> AppResult<bool> {
@@ -63,10 +64,10 @@ pub async fn add_friend(
     let me = auth.user.id;
     other_user(&state, me, id).await?;
     if i_blocked(&state, me, id).await? {
-        return Err(AppError::conflict("blocked", "Bu kişiyi engelledin. Önce engeli kaldır."));
+        return Err(AppError::conflict("blocked", ts!("Bu kişiyi engelledin. Önce engeli kaldır.", "You blocked this person. Unblock them first.")));
     }
     if social::blocked_between(&state.db, me, id).await? {
-        return Err(AppError::forbidden("Bu kişiye arkadaşlık isteği gönderemezsin."));
+        return Err(AppError::forbidden(ts!("Bu kişiye arkadaşlık isteği gönderemezsin.", "You can't send this person a friend request.")));
     }
     // Tek sorgu: iki kişi aynı anda istek gönderirse ikincisi kabul sayılır.
     sqlx::query(
@@ -80,7 +81,7 @@ pub async fn add_friend(
     .await?;
     notify_relation(&state, id, me).await?;
     let rel = notify_relation(&state, me, id).await?;
-    rel.map(Json).ok_or_else(|| AppError::not_found("İstek bulunamadı."))
+    rel.map(Json).ok_or_else(|| AppError::not_found(ts!("İstek bulunamadı.", "Request not found.")))
 }
 
 /// `DELETE /api/friends/{id}`: arkadaşlıktan çıkarır, isteği reddeder ya da geri çeker.
@@ -142,7 +143,7 @@ pub async fn block(
     }
     refresh_dm(&state, me, id).await?;
     let rel = notify_relation(&state, me, id).await?;
-    rel.map(Json).ok_or_else(|| AppError::not_found("Kullanıcı bulunamadı."))
+    rel.map(Json).ok_or_else(|| AppError::not_found(ts!("Kullanıcı bulunamadı.", "User not found.")))
 }
 
 /// `DELETE /api/blocks/{id}`
@@ -216,7 +217,7 @@ pub async fn open_conversation(
         Some(id) => id,
         None => {
             if social::blocked_between(&state.db, me, req.user_id).await? {
-                return Err(AppError::forbidden("Bu kişiye mesaj gönderemezsin."));
+                return Err(AppError::forbidden(ts!("Bu kişiye mesaj gönderemezsin.", "You can't message this person.")));
             }
             let mut tx = state.db.begin().await?;
             // İki taraf aynı anda açarsa ikincisi var olanı alır (DO UPDATE, id dönsün diye).
@@ -245,7 +246,7 @@ pub async fn open_conversation(
     let conversation = social::conversations(&state.db, &state.hub, me, Some(id))
         .await?
         .pop()
-        .ok_or_else(|| AppError::not_found("Sohbet bulunamadı."))?;
+        .ok_or_else(|| AppError::not_found(ts!("Sohbet bulunamadı.", "Conversation not found.")))?;
     // Diğer sekmelerim de görsün. Karşı taraf ilk mesajla birlikte görecek.
     state.hub.send_to_user(me, &ServerEvent::ConversationUpdated(conversation.clone()));
     Ok(Json(conversation))

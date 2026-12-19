@@ -1,5 +1,7 @@
 //! Mesajı başka kanal ve sohbetlere iletme penceresi.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{ChannelKind, FORWARD_MAX, Message, Perm, RelationKind, can_write, search_key};
 use uuid::Uuid;
@@ -71,7 +73,7 @@ pub fn ForwardModal(message: Message, on_close: EventHandler<()>) -> Element {
             Ok(list) => {
                 let n = list.len();
                 list.into_iter().for_each(|m| store.apply(Event::MessageCreated(m)));
-                chat.notify(format!("Mesaj {n} yere iletildi."));
+                chat.notify(t!("Mesaj {n} yere iletildi.", "Message forwarded to {n} place(s)."));
                 on_close.call(());
             }
             Err(e) => {
@@ -82,12 +84,12 @@ pub fn ForwardModal(message: Message, on_close: EventHandler<()>) -> Element {
     };
 
     rsx! {
-        Modal { title: "Mesajı ilet", on_close,
+        Modal { title: ts!("Mesajı ilet", "Forward message"), on_close,
             div { class: "stack",
                 blockquote { class: "delete-preview", strong { "{message.author.name()}" } p { "{message.summary()}" } }
-                input { r#type: "search", value: "{query}", autofocus: true, placeholder: "Kişi, grup ya da kanal ara", aria_label: "Kişi, grup ya da kanal ara",
+                input { r#type: "search", value: "{query}", autofocus: true, placeholder: ts!("Kişi, grup ya da kanal ara", "Search people, groups or channels"), aria_label: ts!("Kişi, grup ya da kanal ara", "Search people, groups or channels"),
                     oninput: move |e| query.set(e.value()) }
-                div { class: "pick-list", role: "group", aria_label: "Nereye",
+                div { class: "pick-list", role: "group", aria_label: ts!("Nereye", "Where to"),
                     for (id, title, url) in people {
                         label { key: "{id}", class: "pick-row",
                             input { r#type: "checkbox", checked: chosen.read().contains(&id), disabled: full && !chosen.read().contains(&id), onchange: move |_| toggle(id) }
@@ -105,7 +107,7 @@ pub fn ForwardModal(message: Message, on_close: EventHandler<()>) -> Element {
                 }
                 ErrorBox { message: error() }
                 button { class: "primary", disabled: busy() || chosen.read().is_empty(), onclick: send,
-                    if chosen.read().is_empty() { "İlet" } else { "{chosen.read().len()} yere ilet" } }
+                    if chosen.read().is_empty() { {ts!("İlet", "Forward")} } else { {t!("{0} yere ilet", "Forward to {0}", chosen.read().len())} } }
             }
         }
     }

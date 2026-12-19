@@ -1,12 +1,13 @@
 //! Üç düzenden birini küçük çizimleriyle seçtirir. Ayarlarda ve kayıtta kullanılır.
 
+use shared::ts;
 use dioxus::prelude::*;
 use shared::Layout;
 
 #[component]
 pub fn LayoutPicker(value: Layout, on_select: EventHandler<Layout>) -> Element {
     rsx! {
-        div { class: "choice-grid layout-picker", role: "group", aria_label: "Arayüz düzeni",
+        div { class: "choice-grid layout-picker", role: "group", aria_label: ts!("Arayüz düzeni", "Interface layout"),
             for l in Layout::ALL.iter().copied() {
                 button { key: "{l.as_str()}", r#type: "button", class: if value == l { "choice active" } else { "choice" },
                     aria_pressed: value == l,
@@ -15,9 +16,9 @@ pub fn LayoutPicker(value: Layout, on_select: EventHandler<Layout>) -> Element {
                     strong { "{l.label()}" }
                     small { class: "muted",
                         match l {
-                            Layout::Chat => "WhatsApp tarzı",
-                            Layout::Server => "Discord tarzı",
-                            Layout::Workspace => "Slack tarzı",
+                            Layout::Chat => ts!("WhatsApp tarzı", "WhatsApp style"),
+                            Layout::Server => ts!("Discord tarzı", "Discord style"),
+                            Layout::Workspace => ts!("Slack tarzı", "Slack style"),
                         }
                     }
                 }

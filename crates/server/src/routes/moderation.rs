@@ -1,5 +1,6 @@
 //! Moderasyon: atma, yasaklama, susturma ve zaman aşımı.
 
+use shared::ts;
 use axum::{
     Json,
     extract::{Path, State},
@@ -21,19 +22,19 @@ use crate::{
 async fn check_target(state: &AppState, server_id: Uuid, actor: Uuid, target: Uuid, perm: Perm) -> AppResult<(Access, bool)> {
     let access = Access::require(&state.db, server_id, actor, perm).await?;
     if actor == target {
-        return Err(AppError::bad_request("self", "Bunu kendine yapamazsın."));
+        return Err(AppError::bad_request("self", ts!("Bunu kendine yapamazsın.", "You can't do that to yourself.")));
     }
     let standing = access::standings(&state.db, &access.server).await?.remove(&target);
     if let Some(s) = &standing {
         if !access.standing.outranks(s, &access.roles) {
-            return Err(AppError::forbidden("Bu kişinin rolü seninkiyle aynı sırada ya da daha üstte."));
+            return Err(AppError::forbidden(ts!("Bu kişinin rolü seninkiyle aynı sırada ya da daha üstte.", "This person's role is at or above yours.")));
         }
     }
     Ok((access, standing.is_some()))
 }
 
 fn not_member() -> AppError {
-    AppError::not_found("Üye bulunamadı.")
+    AppError::not_found(ts!("Üye bulunamadı.", "Member not found."))
 }
 
 /// Üyeliği siler ve herkese bildirir.
@@ -70,7 +71,7 @@ pub async fn mute(
     Json(req): Json<MuteMember>,
 ) -> AppResult<Json<Member>> {
     if req.minutes.is_some_and(|m| !(1..=TIMEOUT_MAX_MINUTES).contains(&m)) {
-        return Err(AppError::bad_request("invalid_duration", "Süre 1 dakika ile 28 gün arasında olmalı."));
+        return Err(AppError::bad_request("invalid_duration", ts!("Süre 1 dakika ile 28 gün arasında olmalı.", "Duration must be between 1 minute and 28 days.")));
     }
     let (access, is_member) = check_target(&state, server_id, auth.user.id, user_id, Perm::MuteMembers).await?;
     if !is_member {
@@ -78,7 +79,7 @@ pub async fn mute(
     }
     let target = Access::load(&state.db, server_id, user_id).await?;
     if target.can(Perm::Administrator) {
-        return Err(AppError::bad_request("administrator", "Yöneticiler susturulamaz."));
+        return Err(AppError::bad_request("administrator", ts!("Yöneticiler susturulamaz.", "Administrators can't be muted.")));
     }
     let until: Option<DateTime<Utc>> = req.minutes.map(|m| Utc::now() + Duration::minutes(m));
     sqlx::query(
@@ -140,7 +141,7 @@ pub async fn ban(
 ) -> AppResult<StatusCode> {
     let (_, is_member) = check_target(&state, server_id, auth.user.id, user_id, Perm::BanMembers).await?;
     let reason = req.reason.trim();
-    check_len(reason, BAN_REASON_MAX, "Sebep")?;
+    check_len(reason, BAN_REASON_MAX, ts!("Sebep", "Reason"))?;
     let added = sqlx::query(
         "INSERT INTO bans (server_id, user_id, reason, banned_by)
          SELECT $1, id, $3, $4 FROM users WHERE id = $2 AND deleted_at IS NULL
@@ -153,7 +154,7 @@ pub async fn ban(
     .execute(&state.db)
     .await?;
     if added.rows_affected() == 0 {
-        return Err(AppError::not_found("Kullanıcı bulunamadı."));
+        return Err(AppError::not_found(ts!("Kullanıcı bulunamadı.", "User not found.")));
     }
     if is_member {
         remove_member(&state, server_id, user_id).await?;

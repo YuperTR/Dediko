@@ -1,5 +1,7 @@
 //! Kanal ve sohbet (DM) mesajları.
 
+use shared::t;
+use shared::ts;
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -7,7 +9,7 @@ use axum::{
 };
 use shared::{
     AROUND_PAGE, ATTACHMENTS_PER_MESSAGE, Channel, ChannelKind, ConversationKind, CreatePoll, EditMessage, MESSAGE_PAGE, POLL_OPTION_MAX,
-    POLL_OPTIONS, POLL_QUESTION_MAX, MarkRead, Message, MessageQuery, Perm,
+    POLL_OPTIONS, POLL_QUESTION_MAX, MarkRead, Message, MessageQuery, Perm, ReadReceipt,
     REACTIONS_PER_MESSAGE, Reaction, SendMessage, ServerEvent, Unread, clean_message, is_reaction_emoji, markdown, role_handle,
 };
 use uuid::Uuid;
@@ -20,6 +22,7 @@ use crate::{
         messages::{self, MessageRow},
         servers,
         social,
+        users::UserRow,
     },
     error::{AppError, AppResult},
     previews, select_messages, uploads,
@@ -43,19 +46,28 @@ impl Place {
 
     /// Buradaki mesajları gören herkese gönderir.
     pub async fn broadcast(&self, state: &AppState, event: &ServerEvent) {
+        state.hub.send_to(&self.viewers(state).await, event);
+    }
+
+    pub async fn broadcast_except(&self, state: &AppState, user: Uuid, event: &ServerEvent) {
+        let ids: Vec<Uuid> = self.viewers(state).await.into_iter().filter(|id| *id != user).collect();
+        state.hub.send_to(&ids, event);
+    }
+
+    async fn viewers(&self, state: &AppState) -> Vec<Uuid> {
         match self {
-            Place::Channel(channel, access) => match access::viewers(&state.db, &access.server, channel).await {
-                Ok(ids) => state.hub.send_to(&ids, event),
-                Err(e) => tracing::error!("kanalı görenler alınamadı: {e}"),
-            },
-            Place::Conversation(_, members, _) => state.hub.send_to(members, event),
+            Place::Channel(channel, access) => access::viewers(&state.db, &access.server, channel).await.unwrap_or_else(|e| {
+                tracing::error!("kanalı görenler alınamadı: {e}");
+                vec![]
+            }),
+            Place::Conversation(_, members, _) => members.clone(),
         }
     }
 }
 
 /// Kanalı (kullanıcı görebiliyorsa) ya da sohbeti (üyesiyse) getirir.
 pub async fn place_for_user(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<Place> {
-    let not_found = || AppError::not_found("Kanal bulunamadı.");
+    let not_found = || AppError::not_found(ts!("Kanal bulunamadı.", "Channel not found."));
     if let Some(channel) = servers::channel(&state.db, id).await? {
         let access = Access::load(&state.db, channel.server_id, user_id).await.map_err(|_| not_found())?;
         if !access.in_channel(&channel).has(Perm::ViewChannels) {
@@ -76,13 +88,13 @@ pub async fn check_can_write(state: &AppState, place: &Place) -> AppResult<()> {
     match place {
         Place::Channel(channel, access) => {
             if channel.kind == ChannelKind::Voice {
-                return Err(AppError::bad_request("voice_channel", "Sesli kanallara mesaj yazılamaz."));
+                return Err(AppError::bad_request("voice_channel", ts!("Sesli kanallara mesaj yazılamaz.", "You can't write messages in voice channels.")));
             }
             check_not_silenced(access)?;
             if !shared::can_write(access.in_channel(channel), channel.kind) {
                 return Err(AppError::forbidden(match channel.kind {
-                    ChannelKind::Announcement => "Duyuru kanalına sadece yetkililer yazabilir.",
-                    _ => "Bu kanala yazma iznin yok.",
+                    ChannelKind::Announcement => ts!("Duyuru kanalına sadece yetkililer yazabilir.", "Only authorized members can write in announcement channels."),
+                    _ => ts!("Bu kanala yazma iznin yok.", "You don't have permission to write in this channel."),
                 }));
             }
             Ok(())
@@ -93,7 +105,7 @@ pub async fn check_can_write(state: &AppState, place: &Place) -> AppResult<()> {
 
 pub fn check_not_silenced(access: &Access) -> AppResult<()> {
     if access.standing.is_silenced(chrono::Utc::now()) && !access.can(Perm::Administrator) {
-        return Err(AppError::forbidden("Bu sunucuda susturuldun; mesaj yazamaz ve tepki veremezsin."));
+        return Err(AppError::forbidden(ts!("Bu sunucuda susturuldun; mesaj yazamaz ve tepki veremezsin.", "You are muted on this server; you can't write or react.")));
     }
     Ok(())
 }
@@ -110,8 +122,16 @@ pub fn check_perm(place: &Place, perm: Perm, message: &str) -> AppResult<()> {
 pub async fn check_not_blocked(state: &AppState, place: &Place) -> AppResult<()> {
     if let Place::Conversation(_, members, false) = place {
         if let [a, b] = members[..] {
+            let deleted: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id IN ($1, $2) AND deleted_at IS NOT NULL)")
+                .bind(a)
+                .bind(b)
+                .fetch_one(&state.db)
+                .await?;
+            if deleted {
+                return Err(AppError::forbidden(ts!("Bu hesap silinmiş.", "This account has been deleted.")));
+            }
             if social::blocked_between(&state.db, a, b).await? {
-                return Err(AppError::forbidden("Bu kişiye mesaj gönderemezsin."));
+                return Err(AppError::forbidden(ts!("Bu kişiye mesaj gönderemezsin.", "You can't message this person.")));
             }
         }
     }
@@ -120,14 +140,14 @@ pub async fn check_not_blocked(state: &AppState, place: &Place) -> AppResult<()>
 
 /// Mesajı ve bulunduğu yeri getirir. Göremeyen kişi için de 404.
 pub async fn message_for_user(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<(MessageRow, Place)> {
-    let not_found = || AppError::not_found("Mesaj bulunamadı.");
+    let not_found = || AppError::not_found(ts!("Mesaj bulunamadı.", "Message not found."));
     let row = messages::find_row(&state.db, id).await?.ok_or_else(not_found)?;
     let place = place_for_user(state, row.channel_id, user_id).await.map_err(|_| not_found())?;
     Ok((row, place))
 }
 
 pub async fn load_one(state: &AppState, id: Uuid) -> AppResult<Message> {
-    let row = messages::find_row(&state.db, id).await?.ok_or_else(|| AppError::not_found("Mesaj bulunamadı."))?;
+    let row = messages::find_row(&state.db, id).await?.ok_or_else(|| AppError::not_found(ts!("Mesaj bulunamadı.", "Message not found.")))?;
     messages::load(&state.db, vec![row]).await?.pop().ok_or_else(|| AppError::internal("mesaj yüklenemedi"))
 }
 
@@ -286,7 +306,7 @@ pub async fn create_message(state: &AppState, me: Uuid, place: &Place, new: NewM
         .execute(&mut *tx)
         .await?;
         if claimed.rows_affected() != new.attachments.len() as u64 {
-            return Err(AppError::bad_request("file_not_found", "Dosya bulunamadı. Yeniden yüklemeyi dene."));
+            return Err(AppError::bad_request("file_not_found", ts!("Dosya bulunamadı. Yeniden yüklemeyi dene.", "File not found. Try uploading it again.")));
         }
     }
     if let Some(poll) = &new.poll {
@@ -321,17 +341,17 @@ pub async fn create_message(state: &AppState, me: Uuid, place: &Place, new: NewM
 fn clean_poll(question: &str, poll: CreatePoll) -> AppResult<CreatePoll> {
     let bad = |m: &str| Err(AppError::bad_request("invalid_poll", m));
     if question.chars().count() > POLL_QUESTION_MAX {
-        return bad("Anket sorusu en fazla 300 karakter olabilir.");
+        return bad(ts!("Anket sorusu en fazla 300 karakter olabilir.", "A poll question can be at most 300 characters."));
     }
     let options: Vec<String> = poll.options.iter().map(|o| o.trim().to_string()).filter(|o| !o.is_empty()).collect();
     if !POLL_OPTIONS.contains(&options.len()) {
-        return bad("Ankette 2-10 seçenek olmalı.");
+        return bad(ts!("Ankette 2-10 seçenek olmalı.", "A poll needs 2-10 options."));
     }
     if options.iter().any(|o| o.chars().count() > POLL_OPTION_MAX) {
-        return bad("Seçenekler en fazla 100 karakter olabilir.");
+        return bad(ts!("Seçenekler en fazla 100 karakter olabilir.", "Options can be at most 100 characters."));
     }
     if poll.hours.is_some_and(|h| !(1..=24 * 30).contains(&h)) {
-        return bad("Anket süresi 1 saat ile 30 gün arasında olmalı.");
+        return bad(ts!("Anket süresi 1 saat ile 30 gün arasında olmalı.", "Poll duration must be between 1 hour and 30 days."));
     }
     Ok(CreatePoll { options, ..poll })
 }
@@ -347,15 +367,15 @@ pub async fn send(
     let place = place_for_user(&state, channel_id, me).await?;
     check_can_write(&state, &place).await?;
     if !req.attachments.is_empty() {
-        check_perm(&place, Perm::AttachFiles, "Bu kanala dosya gönderme iznin yok.")?;
+        check_perm(&place, Perm::AttachFiles, ts!("Bu kanala dosya gönderme iznin yok.", "You don't have permission to send files in this channel."))?;
     }
     let content = clean_message(&req.content, !req.attachments.is_empty()).map_err(|m| AppError::bad_request("invalid_message", m))?;
     if req.attachments.len() > ATTACHMENTS_PER_MESSAGE {
-        return Err(AppError::bad_request("too_many_files", format!("Bir mesaja en fazla {ATTACHMENTS_PER_MESSAGE} dosya eklenebilir.")));
+        return Err(AppError::bad_request("too_many_files", t!("Bir mesaja en fazla {ATTACHMENTS_PER_MESSAGE} dosya eklenebilir.", "A message can have at most {ATTACHMENTS_PER_MESSAGE} files.")));
     }
     let poll = req.poll.map(|p| clean_poll(&content, p)).transpose()?;
     if poll.is_some() && (content.is_empty() || !req.attachments.is_empty()) {
-        return Err(AppError::bad_request("invalid_poll", "Anketin bir sorusu olmalı ve dosya eklenemez."));
+        return Err(AppError::bad_request("invalid_poll", ts!("Anketin bir sorusu olmalı ve dosya eklenemez.", "A poll needs a question and can't have files.")));
     }
 
     // Aynı nonce ile daha önce kaydedilmişse onu döndür (tekrar deneme).
@@ -375,7 +395,7 @@ pub async fn send(
         let target = messages::find_row(&state.db, reply_to)
             .await?
             .filter(|r| r.channel_id == channel_id)
-            .ok_or_else(|| AppError::bad_request("reply_not_found", "Yanıtladığın mesaj silinmiş."))?;
+            .ok_or_else(|| AppError::bad_request("reply_not_found", ts!("Yanıtladığın mesaj silinmiş.", "The message you replied to was deleted.")))?;
         if target.author_id != me && !mentions.contains(&target.author_id) {
             mentions.push(target.author_id);
         }
@@ -413,10 +433,10 @@ pub async fn edit(
 ) -> AppResult<Json<Message>> {
     let (row, place) = message_for_user(&state, id, auth.user.id).await?;
     if row.author_id != auth.user.id {
-        return Err(AppError::forbidden("Sadece kendi mesajını düzenleyebilirsin."));
+        return Err(AppError::forbidden(ts!("Sadece kendi mesajını düzenleyebilirsin.", "You can only edit your own messages.")));
     }
     if load_one(&state, id).await?.poll.is_some() {
-        return Err(AppError::bad_request("poll", "Anketler düzenlenemez."));
+        return Err(AppError::bad_request("poll", ts!("Anketler düzenlenemez.", "Polls can't be edited.")));
     }
     check_can_write(&state, &place).await?;
     let has_files: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM attachments WHERE message_id = $1)")
@@ -457,7 +477,7 @@ pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Pat
     let (row, place) = message_for_user(&state, id, auth.user.id).await?;
     let moderator = matches!(&place, Place::Channel(c, access) if access.in_channel(c).has(Perm::ManageMessages));
     if row.author_id != auth.user.id && !moderator {
-        return Err(AppError::forbidden("Bu mesajı silemezsin."));
+        return Err(AppError::forbidden(ts!("Bu mesajı silemezsin.", "You can't delete this message.")));
     }
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE messages SET deleted_at = now(), content = '', pinned_at = NULL, mentions = '{}', mention_roles = '{}', mentions_everyone = false WHERE id = $1")
@@ -493,17 +513,17 @@ pub async fn add_reaction(
     Path((id, emoji)): Path<(Uuid, String)>,
 ) -> AppResult<Json<Vec<Reaction>>> {
     if !is_reaction_emoji(&emoji) {
-        return Err(AppError::bad_request("invalid_emoji", "Tepki olarak sadece emoji kullanılabilir."));
+        return Err(AppError::bad_request("invalid_emoji", ts!("Tepki olarak sadece emoji kullanılabilir.", "Only emoji can be used as reactions.")));
     }
     let (_, place) = message_for_user(&state, id, auth.user.id).await?;
     check_not_blocked(&state, &place).await?;
     if let Place::Channel(_, access) = &place {
         check_not_silenced(access)?;
     }
-    check_perm(&place, Perm::AddReactions, "Bu kanalda tepki verme iznin yok.")?;
+    check_perm(&place, Perm::AddReactions, ts!("Bu kanalda tepki verme iznin yok.", "You don't have permission to react in this channel."))?;
     let current = messages::reactions(&state.db, &[id]).await?.remove(&id).unwrap_or_default();
     if current.len() >= REACTIONS_PER_MESSAGE && !current.iter().any(|r| r.emoji == emoji) {
-        return Err(AppError::bad_request("too_many_reactions", "Bu mesaja daha fazla farklı tepki eklenemez."));
+        return Err(AppError::bad_request("too_many_reactions", ts!("Bu mesaja daha fazla farklı tepki eklenemez.", "This message can't have more kinds of reactions.")));
     }
     sqlx::query("INSERT INTO reactions (message_id, emoji, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
         .bind(id)
@@ -550,7 +570,7 @@ pub async fn mark_read(
     Path(channel_id): Path<Uuid>,
     Json(req): Json<MarkRead>,
 ) -> AppResult<StatusCode> {
-    place_for_user(&state, channel_id, auth.user.id).await?;
+    let place = place_for_user(&state, channel_id, auth.user.id).await?;
     // Var olmayan (ör. gelecekteki) bir id ile sonraki mesajlar okunmuş sayılmasın.
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND COALESCE(channel_id, conversation_id) = $2)")
@@ -559,9 +579,57 @@ pub async fn mark_read(
             .fetch_one(&state.db)
             .await?;
     if !exists {
-        return Err(AppError::not_found("Mesaj bulunamadı."));
+        return Err(AppError::not_found(ts!("Mesaj bulunamadı.", "Message not found.")));
     }
     messages::mark_read(&state.db, auth.user.id, channel_id, req.message_id).await?;
     state.hub.send_to_user(auth.user.id, &ServerEvent::ReadUpdated { channel_id, message_id: req.message_id });
+    send_receipt(&state, &auth.user, &place, req.message_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Okundu bilgisi sadece DM ve gruplarda; gönderen de gören de ayarı açmış olmalı.
+async fn send_receipt(state: &AppState, reader: &UserRow, place: &Place, message_id: Uuid) -> AppResult<()> {
+    let Place::Conversation(id, ..) = place else { return Ok(()) };
+    if !reader.send_read_receipts || check_not_blocked(state, place).await.is_err() {
+        return Ok(());
+    }
+    let to: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT u.id FROM conversation_members m JOIN users u ON u.id = m.user_id
+         WHERE m.conversation_id = $1 AND u.send_read_receipts AND u.id <> $2",
+    )
+    .bind(id)
+    .bind(reader.id)
+    .fetch_all(&state.db)
+    .await?;
+    state.hub.send_to(&to, &ServerEvent::ReadReceipt { channel_id: *id, user_id: reader.id, message_id });
+    Ok(())
+}
+
+/// `GET /api/channels/{id}/reads`
+pub async fn reads(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<Vec<ReadReceipt>>> {
+    let place = place_for_user(&state, id, auth.user.id).await?;
+    if !matches!(place, Place::Conversation(..)) || !auth.user.send_read_receipts || check_not_blocked(&state, &place).await.is_err() {
+        return Ok(Json(vec![]));
+    }
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT r.user_id, r.last_read_id FROM conversation_members m
+         JOIN users u ON u.id = m.user_id AND u.send_read_receipts
+         JOIN read_states r ON r.user_id = m.user_id AND r.place_id = m.conversation_id
+         WHERE m.conversation_id = $1 AND m.user_id <> $2",
+    )
+    .bind(id)
+    .bind(auth.user.id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(rows.into_iter().map(|(user_id, message_id)| ReadReceipt { user_id, message_id }).collect()))
+}
+
+/// `POST /api/channels/{id}/typing`. Ayarı kapalı olanınki hiç kimseye gitmez.
+pub async fn typing(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+    let place = place_for_user(&state, id, auth.user.id).await?;
+    if auth.user.show_typing {
+        check_can_write(&state, &place).await?;
+        place.broadcast_except(&state, auth.user.id, &ServerEvent::Typing { channel_id: id, user_id: auth.user.id }).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

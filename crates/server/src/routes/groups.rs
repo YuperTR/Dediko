@@ -1,5 +1,7 @@
 //! Grup sohbetleri. Mesajları DM ve kanallarla aynı uç noktalardan geçer.
 
+use shared::t;
+use shared::ts;
 use axum::{
     Json,
     extract::{Path, State},
@@ -27,19 +29,19 @@ async fn load(state: &AppState, id: Uuid, me: Uuid) -> AppResult<Group> {
     let members = social::conversation_member_ids(&state.db, id).await?;
     match social::conversation_info(&state.db, id).await? {
         Some((ConversationKind::GroupDm, owner)) if members.contains(&me) => Ok(Group { id, owner, members }),
-        _ => Err(AppError::not_found("Grup bulunamadı.")),
+        _ => Err(AppError::not_found(ts!("Grup bulunamadı.", "Group not found."))),
     }
 }
 
 fn clean_name(name: &str) -> AppResult<Option<String>> {
     let name = name.trim();
-    check_len(name, GROUP_NAME_MAX, "Grup adı")?;
+    check_len(name, GROUP_NAME_MAX, ts!("Grup adı", "Group name"))?;
     Ok((!name.is_empty()).then(|| name.to_owned()))
 }
 
 async fn view(state: &AppState, id: Uuid, me: Uuid) -> AppResult<Json<Conversation>> {
     let c = social::conversations(&state.db, &state.hub, me, Some(id)).await?.pop();
-    c.map(Json).ok_or_else(|| AppError::not_found("Grup bulunamadı."))
+    c.map(Json).ok_or_else(|| AppError::not_found(ts!("Grup bulunamadı.", "Group not found.")))
 }
 
 /// `POST /api/groups`
@@ -51,7 +53,7 @@ pub async fn create(State(state): State<AppState>, auth: AuthUser, Json(req): Js
     members.sort();
     members.dedup();
     if members.is_empty() || members.len() >= GROUP_MEMBERS_MAX {
-        return Err(AppError::bad_request("invalid_members", format!("Grupta seninle birlikte 2-{GROUP_MEMBERS_MAX} kişi olmalı.")));
+        return Err(AppError::bad_request("invalid_members", t!("Grupta seninle birlikte 2-{GROUP_MEMBERS_MAX} kişi olmalı.", "A group needs 2-{GROUP_MEMBERS_MAX} people, including you.")));
     }
     for id in &members {
         check_friend(&state, me, *id).await?;
@@ -75,7 +77,7 @@ pub async fn create(State(state): State<AppState>, auth: AuthUser, Json(req): Js
 
 async fn check_friend(state: &AppState, me: Uuid, other: Uuid) -> AppResult<()> {
     if !social::are_friends(&state.db, me, other).await? {
-        return Err(AppError::forbidden("Gruba sadece arkadaşlarını ekleyebilirsin."));
+        return Err(AppError::forbidden(ts!("Gruba sadece arkadaşlarını ekleyebilirsin.", "You can only add your friends to a group.")));
     }
     Ok(())
 }
@@ -99,7 +101,7 @@ pub async fn add(State(state): State<AppState>, auth: AuthUser, Path((id, user))
     if !group.members.contains(&user) {
         check_friend(&state, auth.user.id, user).await?;
         if group.members.len() >= GROUP_MEMBERS_MAX {
-            return Err(AppError::bad_request("group_full", format!("Bir grupta en fazla {GROUP_MEMBERS_MAX} kişi olabilir.")));
+            return Err(AppError::bad_request("group_full", t!("Bir grupta en fazla {GROUP_MEMBERS_MAX} kişi olabilir.", "A group can have at most {GROUP_MEMBERS_MAX} people.")));
         }
         sqlx::query("INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
             .bind(id)
@@ -117,10 +119,10 @@ pub async fn remove(State(state): State<AppState>, auth: AuthUser, Path((id, use
     let me = auth.user.id;
     let group = load(&state, id, me).await?;
     if user != me && group.owner != me {
-        return Err(AppError::forbidden("Gruptan sadece grubu yöneten kişi birini çıkarabilir."));
+        return Err(AppError::forbidden(ts!("Gruptan sadece grubu yöneten kişi birini çıkarabilir.", "Only the group owner can remove someone.")));
     }
     if !group.members.contains(&user) {
-        return Err(AppError::not_found("Üye bulunamadı."));
+        return Err(AppError::not_found(ts!("Üye bulunamadı.", "Member not found.")));
     }
     let rest: Vec<Uuid> = group.members.into_iter().filter(|m| *m != user).collect();
     let mut tx = state.db.begin().await?;

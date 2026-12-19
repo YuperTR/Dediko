@@ -1,5 +1,7 @@
 //! Üye yönetimi: roller, susturma, atma, yasaklama. Profil penceresinde ve ayarlarda.
 
+use shared::t;
+use shared::ts;
 use chrono::Utc;
 use dioxus::prelude::*;
 use shared::{Perm, search_key};
@@ -15,7 +17,9 @@ use crate::{
 };
 
 /// Susturma seçenekleri (dakika); boş: süresiz.
-const DURATIONS: &[(&str, &str)] = &[("5", "5 dakika"), ("60", "1 saat"), ("1440", "1 gün"), ("10080", "1 hafta"), ("", "Süresiz")];
+fn durations() -> [(&'static str, &'static str); 5] {
+    [("5", ts!("5 dakika", "5 minutes")), ("60", ts!("1 saat", "1 hour")), ("1440", ts!("1 gün", "1 day")), ("10080", ts!("1 hafta", "1 week")), ("", ts!("Süresiz", "No time limit"))]
+}
 
 /// Bir üyenin rolleri ve ona yapabileceğim işlemler. Yetkim yoksa sadece roller görünür.
 #[component]
@@ -72,23 +76,23 @@ pub fn MemberAdmin(server_id: Uuid, user_id: Uuid, name: String) -> Element {
     rsx! {
         if !held.is_empty() || !free.is_empty() {
             section { class: "member-roles",
-                h3 { "Roller" }
+                h3 { {ts!("Roller", "Roles")} }
                 div { class: "role-chips",
                     for (r, removable) in held {
                         span { key: "{r.id}", class: "role-chip",
                             RoleDot { color: r.color.clone() }
                             "{r.name}"
                             if removable {
-                                button { class: "icon-button", title: "{r.name} rolünü al", disabled: busy(),
+                                button { class: "icon-button", title: t!("{0} rolünü al", "Remove the {0} role", r.name), disabled: busy(),
                                     onclick: move |_| update(Box::pin(api::set_member_role(server_id, user_id, r.id, false))),
                                     Icon { glyph: Glyph::Close, size: 12 } }
                             }
                         }
                     }
                     if !free.is_empty() {
-                        select { key: "{target.roles.len()}", class: "role-add", aria_label: "Rol ver", disabled: busy(),
+                        select { key: "{target.roles.len()}", class: "role-add", aria_label: ts!("Rol ver", "Give a role"), disabled: busy(),
                             onchange: move |e| if let Ok(id) = e.value().parse() { update(Box::pin(api::set_member_role(server_id, user_id, id, true))) },
-                            option { value: "", selected: true, "+ Rol ver" }
+                            option { value: "", selected: true, {ts!("+ Rol ver", "+ Give a role")} }
                             for r in free { option { key: "{r.id}", value: "{r.id}", "{r.name}" } }
                         }
                     }
@@ -99,42 +103,42 @@ pub fn MemberAdmin(server_id: Uuid, user_id: Uuid, name: String) -> Element {
             p { class: "hint row",
                 Icon { glyph: Glyph::Muted, size: 16 }
                 match target.timeout_until {
-                    Some(t) if !target.muted => format!("Zaman aşımında: {} tarihine kadar yazamaz.", local_time(t, "%d.%m.%Y %H:%M")),
-                    _ => "Susturuldu: yazamaz.".to_string(),
+                    Some(t) if !target.muted => t!("Zaman aşımında: {} tarihine kadar yazamaz.", "Timed out: can't write until {}.", local_time(t, "%d.%m.%Y %H:%M")),
+                    _ => ts!("Susturuldu: yazamaz.", "Muted: can't write.").to_string(),
                 }
             }
         }
         if outranks && (rights.can(Perm::MuteMembers) || rights.can(Perm::KickMembers) || rights.can(Perm::BanMembers)) {
             section { class: "moderation",
-                h3 { "Moderasyon" }
+                h3 { {ts!("Moderasyon", "Moderation")} }
                 div { class: "row",
                     if rights.can(Perm::MuteMembers) {
                         if silenced {
-                            button { disabled: busy(), onclick: move |_| update(Box::pin(api::unmute(server_id, user_id))), "Susturmayı kaldır" }
+                            button { disabled: busy(), onclick: move |_| update(Box::pin(api::unmute(server_id, user_id))), {ts!("Susturmayı kaldır", "Unmute")} }
                         } else {
-                            select { aria_label: "Susturma süresi", onchange: move |e| minutes.set(e.value()),
-                                for (v, l) in DURATIONS.iter().copied() { option { key: "{l}", value: v, selected: minutes() == v, "{l}" } }
+                            select { aria_label: ts!("Susturma süresi", "Mute duration"), onchange: move |e| minutes.set(e.value()),
+                                for (v, l) in durations() { option { key: "{l}", value: v, selected: minutes() == v, "{l}" } }
                             }
-                            button { disabled: busy(), onclick: move |_| { let m = minutes().parse().ok(); update(Box::pin(api::mute(server_id, user_id, m))) }, "Sustur" }
+                            button { disabled: busy(), onclick: move |_| { let m = minutes().parse().ok(); update(Box::pin(api::mute(server_id, user_id, m))) }, {ts!("Sustur", "Mute")} }
                         }
                     }
                     if rights.can(Perm::KickMembers) {
                         button { class: "danger", disabled: busy(),
                             onclick: move |_| if confirm_kick() { remove(Box::pin(api::kick(server_id, user_id))) } else { confirm_kick.set(true) },
-                            if confirm_kick() { "Emin misin? At" } else { "At" } }
+                            if confirm_kick() { {ts!("Emin misin? At", "Are you sure? Kick")} } else { {ts!("At", "Kick")} } }
                     }
                     if rights.can(Perm::BanMembers) && ban_reason().is_none() {
-                        button { class: "danger", disabled: busy(), onclick: move |_| ban_reason.set(Some(String::new())), "Yasakla" }
+                        button { class: "danger", disabled: busy(), onclick: move |_| ban_reason.set(Some(String::new())), {ts!("Yasakla", "Ban")} }
                     }
                 }
                 if let Some(reason) = ban_reason() {
                     form { class: "stack", onsubmit: move |e: FormEvent| { e.prevent_default(); remove(Box::pin(api::ban(server_id, user_id, ban_reason().unwrap_or_default()))) },
-                        label { "{name} bu {w.dat} bir daha katılamaz. Sebep (isteğe bağlı)"
+                        label { {t!("{name} bu {0} bir daha katılamaz. Sebep (isteğe bağlı)", "{name} won't be able to rejoin this {0}. Reason (optional)", w.dat)}
                             input { value: "{reason}", maxlength: 300, autofocus: true, oninput: move |e| ban_reason.set(Some(e.value())) }
                         }
                         div { class: "row",
-                            button { class: "danger", r#type: "submit", disabled: busy(), "Yasakla" }
-                            button { r#type: "button", onclick: move |_| ban_reason.set(None), "Vazgeç" }
+                            button { class: "danger", r#type: "submit", disabled: busy(), {ts!("Yasakla", "Ban")} }
+                            button { r#type: "button", onclick: move |_| ban_reason.set(None), {ts!("Vazgeç", "Cancel")} }
                         }
                     }
                 }
@@ -159,17 +163,17 @@ pub fn MemberSettings(server_id: Uuid) -> Element {
 
     rsx! {
         section { class: "card",
-            h3 { "Üyeler ({members.len()})" }
-            input { value: "{query}", placeholder: "Üye ara", aria_label: "Üye ara", oninput: move |e| query.set(e.value()) }
+            h3 { {t!("Üyeler ({0})", "Members ({0})", members.len())} }
+            input { value: "{query}", placeholder: ts!("Üye ara", "Search members"), aria_label: ts!("Üye ara", "Search members"), oninput: move |e| query.set(e.value()) }
             div { class: "role-list",
                 for m in list {
-                    button { key: "{m.user.id}", class: "member", title: "Üyeyi yönet", onclick: move |_| profile.set(Some(m.user.id)),
+                    button { key: "{m.user.id}", class: "member", title: ts!("Üyeyi yönet", "Manage member"), onclick: move |_| profile.set(Some(m.user.id)),
                         Avatar { name: m.name().to_string(), url: m.user.avatar_url.clone(), size: 36 }
                         div { class: "member-text",
                             span { class: "member-name",
                                 RoleName { style: store.role_style(Some(server_id), m.user.id), name: m.name().to_string() }
-                                if m.standing.is_owner { span { class: "owner-badge", title: "Sahibi", Icon { glyph: Glyph::Crown, size: 14 } } }
-                                if m.standing.is_silenced(Utc::now()) { span { class: "muted-badge", title: "Susturuldu", Icon { glyph: Glyph::Muted, size: 14 } } }
+                                if m.standing.is_owner { span { class: "owner-badge", title: ts!("Sahibi", "Owner"), Icon { glyph: Glyph::Crown, size: 14 } } }
+                                if m.standing.is_silenced(Utc::now()) { span { class: "muted-badge", title: ts!("Susturuldu", "Muted"), Icon { glyph: Glyph::Muted, size: 14 } } }
                             }
                             small { class: "muted", "@{m.user.username}" }
                         }
@@ -195,12 +199,12 @@ pub fn BanSettings(server_id: Uuid) -> Element {
     let mut error = use_signal(|| None::<String>);
     rsx! {
         section { class: "card",
-            h3 { "Yasaklılar" }
+            h3 { {ts!("Yasaklılar", "Bans")} }
             ErrorBox { message: error() }
             match &*bans.read() {
-                None => rsx! { p { class: "muted", "Yükleniyor..." } },
+                None => rsx! { p { class: "muted", {ts!("Yükleniyor...", "Loading...")} } },
                 Some(Err(e)) => rsx! { ErrorBox { message: Some(e.message.clone()) } },
-                Some(Ok(list)) if list.is_empty() => rsx! { p { class: "muted", "Yasaklı kimse yok." } },
+                Some(Ok(list)) if list.is_empty() => rsx! { p { class: "muted", {ts!("Yasaklı kimse yok.", "Nobody is banned.")} } },
                 Some(Ok(list)) => rsx! {
                     for b in list.iter().cloned() {
                         div { key: "{b.user.id}", class: "ban-row",
@@ -209,16 +213,16 @@ pub fn BanSettings(server_id: Uuid) -> Element {
                                 span { class: "member-name", "{b.user.name()} " small { class: "muted", "@{b.user.username}" } }
                                 small { class: "muted",
                                     {local_time(b.created_at, "%d.%m.%Y")}
-                                    if let Some(by) = &b.banned_by { " · Yasaklayan: {by}" }
+                                    if let Some(by) = &b.banned_by { {t!(" · Yasaklayan: {by}", " · Banned by: {by}")} }
                                 }
-                                if !b.reason.is_empty() { small { "Sebep: {b.reason}" } }
+                                if !b.reason.is_empty() { small { {t!("Sebep: {0}", "Reason: {0}", b.reason)} } }
                             }
                             button { onclick: move |_| { spawn(async move {
                                 match api::unban(server_id, b.user.id).await {
                                     Ok(()) => { error.set(None); bans.restart() }
                                     Err(e) => error.set(Some(e.message)),
                                 }
-                            }); }, "Yasağı kaldır" }
+                            }); }, {ts!("Yasağı kaldır", "Unban")} }
                         }
                     }
                 },

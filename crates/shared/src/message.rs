@@ -1,5 +1,6 @@
 //! Mesajlar.
 
+use crate::ts;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -145,6 +146,13 @@ pub struct LinkPreview {
     pub image_url: Option<String>,
 }
 
+/// `GET /api/channels/{id}/reads`: sohbettekilerin son okuduğu mesajlar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadReceipt {
+    pub user_id: Uuid,
+    pub message_id: Uuid,
+}
+
 /// `POST /api/messages/{id}/forward`: kanal ya da sohbet id'leri.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ForwardMessage {
@@ -234,9 +242,9 @@ impl Attachment {
     /// Metni olmayan mesajların listelerdeki adı.
     pub fn label(&self) -> String {
         match self.kind() {
-            AttachmentKind::Image => "📷 Fotoğraf".into(),
-            AttachmentKind::Video => "🎬 Video".into(),
-            AttachmentKind::Audio => "🎵 Ses".into(),
+            AttachmentKind::Image => ts!("📷 Fotoğraf", "📷 Photo").into(),
+            AttachmentKind::Video => ts!("🎬 Video", "🎬 Video").into(),
+            AttachmentKind::Audio => ts!("🎵 Ses", "🎵 Audio").into(),
             AttachmentKind::File => format!("📎 {}", self.name),
         }
     }
@@ -317,10 +325,10 @@ pub fn clean_message(content: &str, has_files: bool) -> Result<String, &'static 
         if has_files {
             return Ok(String::new());
         }
-        return Err("Boş mesaj gönderilemez.");
+        return Err(ts!("Boş mesaj gönderilemez.", "You can't send an empty message."));
     }
     if content.chars().count() > MESSAGE_MAX {
-        return Err("Mesaj en fazla 4000 karakter olabilir.");
+        return Err(ts!("Mesaj en fazla 4000 karakter olabilir.", "Messages can be at most 4000 characters."));
     }
     Ok(content)
 }

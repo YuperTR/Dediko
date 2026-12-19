@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::{core::spawn_forever, prelude::*};
 use shared::{
-    AROUND_PAGE, Attachment, Channel, Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, Perm, Permissions, PublicUser, RelationKind,
-    Relationship, SendMessage, ServerDetail, ServerEvent, ServerSummary, Standing, Unread,
+    AROUND_PAGE, Attachment, Channel, Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, NotifyLevel, Perm, Permissions, PublicUser, RelationKind,
+    Relationship, SendMessage, ServerDetail, ServerEvent, ServerSummary, Standing, Status, Unread, t,
 };
 use uuid::Uuid;
 
@@ -121,6 +121,12 @@ pub struct Store {
     pub connection: Signal<Connection>,
     /// Kaydettiğim mesajlar; en son kaydedilen önce.
     pub saved: Signal<Vec<Message>>,
+    /// Sunucu, kanal ya da sohbet id → ayrı bildirim tercihi.
+    notify: Signal<HashMap<Uuid, NotifyLevel>>,
+    /// Kanal ya da sohbet id → yazmakta olanlar ve göstergenin kalkacağı zaman.
+    typing: Signal<HashMap<Uuid, Vec<(Uuid, i64)>>>,
+    /// Sohbet id → kişi → son okuduğu mesaj (okundu bilgisi).
+    reads: Signal<HashMap<Uuid, HashMap<Uuid, Uuid>>>,
     /// Arama, sabitlenenler vb. paneli açıksa sekmesi.
     pub panel: Signal<Option<PanelTab>>,
     /// Gidilecek mesaj: (kanal ya da sohbet, mesaj). Açık olan sohbet alıp kaydırır.
@@ -156,6 +162,9 @@ impl Store {
             visible: Signal::new(true),
             connection: Signal::new(Connection::Connecting),
             saved: Signal::new(Vec::new()),
+            notify: Signal::new(HashMap::new()),
+            typing: Signal::new(HashMap::new()),
+            reads: Signal::new(HashMap::new()),
             panel: Signal::new(None),
             jump: Signal::new(None),
             collapsed: Signal::new(HashSet::new()),
@@ -175,6 +184,9 @@ impl Store {
         self.conversations.set(Vec::new());
         self.social_loaded.set(false);
         self.saved.set(Vec::new());
+        self.notify.set(HashMap::new());
+        self.typing.set(HashMap::new());
+        self.reads.set(HashMap::new());
         self.panel.set(None);
         self.jump.set(None);
         self.last_server.set(None);
@@ -232,7 +244,11 @@ impl Store {
 
     /// Bir kanal ya da sohbetteki (okunmamış, anma) sayısı.
     pub fn unread_in(self, channel_id: Uuid) -> (i64, i64) {
-        self.unread.read().get(&channel_id).map_or((0, 0), |u| (u.count, u.mentions))
+        self.unread.read().get(&channel_id).map_or((0, 0), |u| {
+            // Sohbetler satırında sayı görünmeye devam eder, toplama girmez.
+            let hide = u.server_id.is_some() && self.is_muted(u);
+            (if hide { 0 } else { u.count }, u.mentions)
+        })
     }
 
     /// Bir sunucudaki toplam (okunmamış, anma) sayısı.
@@ -246,7 +262,7 @@ impl Store {
     }
 
     fn sum_unread(self, f: impl Fn(&Unread) -> bool) -> (i64, i64) {
-        self.unread.read().values().filter(|u| f(u)).fold((0, 0), |(c, m), u| (c + u.count, m + u.mentions))
+        self.unread.read().values().filter(|u| f(u)).fold((0, 0), |(c, m), u| (c + if self.is_muted(u) { 0 } else { u.count }, m + u.mentions))
     }
 
     /// Beni ilgilendiren okunmamışlar: DM'ler ve anıldığım mesajlar.
@@ -298,7 +314,7 @@ impl Store {
                 self.social_loaded.set(true);
             }
         };
-        futures::join!(self.reload_servers(), social, self.reload_unread(), self.reload_saved());
+        futures::join!(self.reload_servers(), social, self.reload_unread(), self.reload_saved(), self.reload_notify());
     }
 
     async fn reload_saved(mut self) {
@@ -308,6 +324,116 @@ impl Store {
                 self.saved.set(list);
             }
         }
+    }
+
+    async fn reload_notify(mut self) {
+        let me = self.my_id();
+        if let Ok(list) = api::notifications().await {
+            if self.my_id() == me {
+                self.notify.set(list.into_iter().map(|n| (n.target_id, n.level)).collect());
+            }
+        }
+    }
+
+    /// Buraya özel bildirim tercihi.
+    pub fn notify_override(self, target: Uuid) -> Option<NotifyLevel> {
+        self.notify.read().get(&target).copied()
+    }
+
+    /// Geçerli tercih: kanal, yoksa sunucu, yoksa genel ayar.
+    pub fn notify_level(self, channel_id: Uuid, server_id: Option<Uuid>) -> NotifyLevel {
+        self.notify_override(channel_id)
+            .or_else(|| self.notify_override(server_id?))
+            .unwrap_or_else(|| self.session.read().me().map_or(NotifyLevel::All, |m| m.settings.notify_level))
+    }
+
+    /// Sessize alınan yer okunmamış sayısıyla dikkat çekmez; anmalar yine görünür.
+    fn is_muted(self, u: &Unread) -> bool {
+        let map = self.notify.read();
+        let own = map.get(&u.channel_id).or_else(|| map.get(&u.server_id?));
+        own == Some(&NotifyLevel::None)
+    }
+
+    /// Yeni mesaj için tarayıcı bildirimi. İzin verilmemişse hiçbir şey olmaz.
+    fn notify_message(self, message: &Message, me: Uuid) {
+        let dnd = self.session.peek().me().is_none_or(|m| m.status == Status::Dnd);
+        let direct = self.conversations.peek().iter().any(|c| c.id == message.channel_id && c.peer().is_some());
+        let wanted = match self.notify_level(message.channel_id, message.server_id) {
+            NotifyLevel::All => true,
+            NotifyLevel::Mentions => direct || message.mentions(me),
+            NotifyLevel::None => false,
+        };
+        if dnd || !wanted {
+            return;
+        }
+        let name = message.author.name();
+        let title = match message.server_id {
+            Some(id) => {
+                // Kanal adı henüz bilinmiyorsa bir sonraki bildirimde yazar.
+                self.ensure_server(id);
+                let details = self.details.peek();
+                let channel = details.get(&id).and_then(|d| d.channels.iter().find(|c| c.id == message.channel_id)).map(|c| c.name.clone());
+                let server = self.servers.peek().iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_default();
+                match channel {
+                    Some(c) => format!("{name} (#{c}, {server})"),
+                    None => format!("{name} ({server})"),
+                }
+            }
+            None if direct => name.to_string(),
+            None => {
+                let group = self.conversations.peek().iter().find(|c| c.id == message.channel_id).map(|c| c.title()).unwrap_or_default();
+                format!("{name} ({group})")
+            }
+        };
+        show_notification(&title, &message.summary(), message.id, &(message.server_id, message.channel_id, message.id));
+    }
+
+    /// Şu an burada yazanlar.
+    pub fn typing_in(self, channel_id: Uuid) -> Vec<Uuid> {
+        self.typing.read().get(&channel_id).map(|l| l.iter().map(|(id, _)| *id).collect()).unwrap_or_default()
+    }
+
+    fn set_typing(mut self, channel_id: Uuid, user_id: Uuid) {
+        const SHOW_MS: i64 = 6000;
+        let until = chrono::Utc::now().timestamp_millis() + SHOW_MS;
+        let mut map = self.typing.write();
+        let list = map.entry(channel_id).or_default();
+        list.retain(|(id, _)| *id != user_id);
+        list.push((user_id, until));
+        drop(map);
+        spawn_forever(async move {
+            #[cfg(target_arch = "wasm32")]
+            gloo_timers::future::TimeoutFuture::new(SHOW_MS as u32 + 50).await;
+            // Bu arada yenisi geldiyse onun zamanlayıcısı kaldırır.
+            let old = self.typing.peek().get(&channel_id).is_some_and(|l| l.contains(&(user_id, until)));
+            if old {
+                self.stop_typing(channel_id, user_id);
+            }
+        });
+    }
+
+    fn stop_typing(mut self, channel_id: Uuid, user_id: Uuid) {
+        let shown = self.typing.peek().get(&channel_id).is_some_and(|l| l.iter().any(|(id, _)| *id == user_id));
+        if shown {
+            if let Some(l) = self.typing.write().get_mut(&channel_id) {
+                l.retain(|(id, _)| *id != user_id);
+            }
+        }
+    }
+
+    /// Bu mesajı okuduğunu bildiğim kişiler (sadece DM ve gruplarda).
+    pub fn readers(self, channel_id: Uuid, message_id: Uuid) -> Vec<Uuid> {
+        self.reads.read().get(&channel_id).map(|m| m.iter().filter(|(_, last)| **last >= message_id).map(|(u, _)| *u).collect()).unwrap_or_default()
+    }
+
+    pub async fn load_reads(mut self, channel_id: Uuid) {
+        if let Ok(list) = api::reads(channel_id).await {
+            self.reads.write().insert(channel_id, list.into_iter().map(|r| (r.user_id, r.message_id)).collect());
+        }
+    }
+
+    pub fn forget_reads(mut self) {
+        self.reads.set(HashMap::new());
     }
 
     pub fn is_saved(self, message_id: Uuid) -> bool {
@@ -414,6 +540,15 @@ impl Store {
                 self.mark_read(message.channel_id, message.id);
             } else {
                 self.count_unread(&message, me);
+            }
+            if message.author.id != me && *self.viewing.peek() != Some(message.channel_id) {
+                self.notify_message(&message, me);
+            }
+            self.stop_typing(message.channel_id, message.author.id);
+            // Yazan kişi önceki her şeyi okumuş demektir.
+            let known = self.reads.peek().get(&message.channel_id).is_some_and(|r| r.contains_key(&message.author.id));
+            if known {
+                self.reads.write().entry(message.channel_id).or_default().insert(message.author.id, message.id);
             }
         }
         let is_dm = self.conversations.peek().iter().any(|c| c.id == message.channel_id);
@@ -600,12 +735,16 @@ impl Store {
     }
 
     /// Mesajı (gerekirse başka bir kanalda) açar.
-    pub fn go_to(mut self, message: &Message) {
-        self.jump.set(Some((message.channel_id, message.id)));
+    pub fn go_to(self, message: &Message) {
+        self.open_message(message.server_id, message.channel_id, message.id);
+    }
+
+    pub fn open_message(mut self, server_id: Option<Uuid>, channel_id: Uuid, message_id: Uuid) {
+        self.jump.set(Some((channel_id, message_id)));
         let nav = navigator();
-        match message.server_id {
-            Some(id) => nav.push(Route::ChannelPage { id, channel: message.channel_id }),
-            None => nav.push(Route::DmPage { id: message.channel_id }),
+        match server_id {
+            Some(id) => nav.push(Route::ChannelPage { id, channel: channel_id }),
+            None => nav.push(Route::DmPage { id: channel_id }),
         };
     }
 
@@ -654,7 +793,7 @@ impl Store {
                 Err(e) => {
                     if let Some(p) = list.iter_mut().find(|p| p.nonce == nonce) {
                         // Ağ hatasının ayrıntısı kullanıcıya bir şey söylemez.
-                        p.error = Some(if e.code == "network" { "Gönderilemedi.".into() } else { e.message });
+                        p.error = Some(if e.code == "network" { t!("Gönderilemedi.", "Couldn't send.") } else { e.message });
                     }
                 }
             }
@@ -724,6 +863,19 @@ impl Store {
                 } else if saved && !known {
                     spawn_forever(self.reload_saved());
                 }
+            }
+            ServerEvent::Typing { channel_id, user_id } => self.set_typing(channel_id, user_id),
+            ServerEvent::ReadReceipt { channel_id, user_id, message_id } => {
+                let mut reads = self.reads.write();
+                let last = reads.entry(channel_id).or_default().entry(user_id).or_insert(message_id);
+                *last = (*last).max(message_id);
+            }
+            ServerEvent::NotifyUpdated { target_id, level } => {
+                let mut map = self.notify.write();
+                match level {
+                    Some(level) => map.insert(target_id, level),
+                    None => map.remove(&target_id),
+                };
             }
             ServerEvent::ReadUpdated { channel_id, message_id } => {
                 if self.unread.peek().get(&channel_id).is_some_and(|u| u.last_id <= message_id) {
@@ -887,6 +1039,18 @@ impl Store {
 
 fn sort_conversations(list: &mut [Conversation]) {
     list.sort_by_key(|c| std::cmp::Reverse(c.last_message.as_ref().map(|m| m.id)));
+}
+
+/// Bildirimler bu tarayıcıda açıldıysa (`pages/notifications.rs`) gösterir.
+/// Aynı mesajın bildirimi, birden çok sekme açık olsa da bir kez görünür (`tag`).
+fn show_notification(title: &str, body: &str, tag: Uuid, open: &(Option<Uuid>, Uuid, Uuid)) {
+    let data = serde_json::json!([title, body, tag, open]);
+    document::eval(&format!(
+        "const [title, body, tag, open] = {data};
+         if (!('Notification' in window) || localStorage.getItem('dediko-notify') !== 'on' || Notification.permission !== 'granted') return;
+         const n = new Notification(title, {{ body, tag }});
+         n.onclick = () => {{ window.focus(); dispatchEvent(new CustomEvent('dediko-open', {{ detail: open }})); n.close(); }};"
+    ));
 }
 
 pub fn use_store() -> Store {

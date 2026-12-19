@@ -3,6 +3,7 @@ use axum::{
     extract::State,
     http::StatusCode,
 };
+use shared::ts;
 use axum_extra::{TypedHeader, extract::CookieJar, headers::UserAgent};
 use shared::{LoginRequest, Me, RegisterRequest, validate_email, validate_password, validate_username};
 
@@ -38,10 +39,10 @@ pub async fn register(
     .await
     .map_err(|err| match err.as_database_error().and_then(|e| e.constraint()) {
         Some("users_username_key") => {
-            AppError::conflict("username_taken", "Bu kullanıcı adı zaten alınmış.")
+            AppError::conflict("username_taken", ts!("Bu kullanıcı adı zaten alınmış.", "This username is already taken."))
         }
         Some("users_email_key") => {
-            AppError::conflict("email_taken", "Bu e-posta adresiyle kayıtlı bir hesap var.")
+            AppError::conflict("email_taken", ts!("Bu e-posta adresiyle kayıtlı bir hesap var.", "An account with this email already exists."))
         }
         _ => AppError::from(err),
     })?;
@@ -63,7 +64,7 @@ pub async fn login(
     let invalid = || AppError::new(
         StatusCode::UNAUTHORIZED,
         "invalid_credentials",
-        "Kullanıcı adı, e-posta ya da şifre hatalı.",
+        ts!("Kullanıcı adı, e-posta ya da şifre hatalı.", "Wrong username, email or password."),
     );
 
     let user = UserRow::find_by_login(&state.db, req.login.trim())

@@ -1,5 +1,7 @@
 //! Sunucu ayarları: ad, ikon, roller, üyeler, yasaklılar, davetler, silme ya da ayrılma.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Perm, ServerDetail, UpdateServer};
 use uuid::Uuid;
@@ -31,40 +33,40 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
     }));
 
     if let Some(err) = store.errors.read().get(&id) {
-        return rsx! { main { class: "page", p { class: "err", "{err}" } Link { to: Route::Home {}, "Ana sayfa" } } };
+        return rsx! { main { class: "page", p { class: "err", "{err}" } Link { to: Route::Home {}, {ts!("Ana sayfa", "Home")} } } };
     }
     let Some(server) = store.details.read().get(&id).cloned() else {
-        return rsx! { main { class: "page muted", "Yükleniyor..." } };
+        return rsx! { main { class: "page muted", {ts!("Yükleniyor...", "Loading...")} } };
     };
     let rights = store.rights(id);
 
     // Herkes sadece yetkisi olan bölümleri görür; sonuncusu sil ya da ayrıl.
     let mut sections = vec![];
     if rights.can(Perm::ManageServer) {
-        sections.push((Section::General, SettingsTab::new("Genel", "Ad ve ikon", Glyph::Gear)));
+        sections.push((Section::General, SettingsTab::new(ts!("Genel", "General"), ts!("Ad ve ikon", "Name and icon"), Glyph::Gear)));
     }
     if rights.can(Perm::ManageRoles) {
-        sections.push((Section::Roles, SettingsTab::new("Roller", "Renkler ve izinler", Glyph::Shield)));
+        sections.push((Section::Roles, SettingsTab::new(ts!("Roller", "Roles"), ts!("Renkler ve izinler", "Colors and permissions"), Glyph::Shield)));
     }
     if rights.manages_members() {
-        sections.push((Section::Members, SettingsTab::new("Üyeler", "Rol verme, susturma, atma", Glyph::People)));
+        sections.push((Section::Members, SettingsTab::new(ts!("Üyeler", "Members"), ts!("Rol verme, susturma, atma", "Roles, mutes, kicks"), Glyph::People)));
     }
     if rights.can(Perm::BanMembers) {
-        sections.push((Section::Bans, SettingsTab::new("Yasaklılar", "Geri dönemeyen kişiler", Glyph::Ban)));
+        sections.push((Section::Bans, SettingsTab::new(ts!("Yasaklılar", "Bans"), ts!("Geri dönemeyen kişiler", "People who can't return"), Glyph::Ban)));
     }
     if rights.can(Perm::ManageServer) {
-        sections.push((Section::Invites, SettingsTab::new("Davetler", "Geçerli davet bağlantıları", Glyph::Invite)));
+        sections.push((Section::Invites, SettingsTab::new(ts!("Davetler", "Invites"), ts!("Geçerli davet bağlantıları", "Active invite links"), Glyph::Invite)));
     }
     sections.push(if rights.is_owner {
-        (Section::Delete, SettingsTab::new(format!("{} sil", cap(w.acc)), "Geri alınamaz", Glyph::Trash))
+        (Section::Delete, SettingsTab::new(t!("{} sil", "Delete {}", cap(w.acc)), ts!("Geri alınamaz", "Can't be undone"), Glyph::Trash))
     } else {
-        (Section::Leave, SettingsTab::new(format!("{} ayrıl", cap(w.abl)), "Üyeliğini sonlandır", Glyph::Door))
+        (Section::Leave, SettingsTab::new(t!("{} ayrıl", "Leave {}", cap(w.abl)), ts!("Üyeliğini sonlandır", "End your membership"), Glyph::Door))
     });
     // Bölüm, numarasıyla değil kendisiyle tutulur: açıkken yetkim değişirse başka bölüme kaymasın.
     let active = section().and_then(|s| sections.iter().position(|(x, _)| *x == s)).unwrap_or(0);
     let ids: Vec<Section> = sections.iter().map(|(s, _)| *s).collect();
     rsx! {
-        SettingsFrame { title: "{cap(w.base)} ayarları",
+        SettingsFrame { title: t!("{0} ayarları", "{0} settings", cap(w.base)),
             tabs: sections.into_iter().map(|(_, t)| t).collect::<Vec<_>>(),
             hero: rsx! {
                 ServerIcon { name: server.name.clone(), url: server.icon_url.clone(), size: 56 }
@@ -151,25 +153,25 @@ fn GeneralSettings(server: ServerDetail) -> Element {
 
     rsx! {
         form { class: "card", onsubmit: save,
-            h3 { "Genel" }
+            h3 { {ts!("Genel", "General")} }
             div { class: "avatar-row",
                 ServerIcon { name: server.name.clone(), url: server.icon_url.clone(), size: 80 }
                 label { class: "button",
-                    "İkon yükle"
+                    {ts!("İkon yükle", "Upload icon")}
                     input { r#type: "file", accept: shared::AVATAR_TYPES.join(","), class: "hidden", onchange: upload }
                 }
                 if server.icon_url.is_some() {
-                    button { r#type: "button", onclick: remove_icon, "Kaldır" }
+                    button { r#type: "button", onclick: remove_icon, {ts!("Kaldır", "Remove")} }
                 }
             }
-            label { "{cap(w.base)} adı"
+            label { {t!("{0} adı", "{0} name", cap(w.base))}
                 input { value: "{name}", maxlength: 100, oninput: move |e| { name.set(e.value()); saved.set(false) } }
             }
-            p { class: "muted", "{server.member_count} üye · Oluşturma: {local_time(server.created_at, \"%d.%m.%Y\")}" }
+            p { class: "muted", {t!("{0} üye · Oluşturma: {1}", "{0} members · Created: {1}", server.member_count, local_time(server.created_at, "%d.%m.%Y"))} }
             ErrorBox { message: error() }
             div { class: "row",
-                button { class: "primary", r#type: "submit", "Kaydet" }
-                if saved() { span { class: "ok", "Kaydedildi" } }
+                button { class: "primary", r#type: "submit", {ts!("Kaydet", "Save")} }
+                if saved() { span { class: "ok", {ts!("Kaydedildi", "Saved")} } }
             }
         }
     }
@@ -181,16 +183,16 @@ fn InviteList(server_id: Uuid) -> Element {
     let mut invites = use_resource(use_reactive!(|server_id| async move { api::invites(server_id).await }));
     rsx! {
         section { class: "card",
-            h3 { "Geçerli davetler" }
+            h3 { {ts!("Geçerli davetler", "Active invites")} }
             match &*invites.read() {
-                None => rsx! { p { class: "muted", "Yükleniyor..." } },
+                None => rsx! { p { class: "muted", {ts!("Yükleniyor...", "Loading...")} } },
                 Some(Err(e)) => rsx! { ErrorBox { message: Some(e.message.clone()) } },
                 Some(Ok(list)) if list.is_empty() => rsx! {
-                    p { class: "muted", "Geçerli davet yok. {cap(w.base)} menüsündeki \"Davet et\" ile oluşturabilirsin." }
+                    p { class: "muted", {t!("Geçerli davet yok. {0} menüsündeki \"Davet et\" ile oluşturabilirsin.", "No active invites. Create one with \"Invite people\" in the {0} menu.", cap(w.base))} }
                 },
                 Some(Ok(list)) => rsx! {
                     table { class: "table",
-                        thead { tr { th { "Kod" } th { "Kullanım" } th { "Bitiş" } th {} } }
+                        thead { tr { th { {ts!("Kod", "Code")} } th { {ts!("Kullanım", "Uses")} } th { {ts!("Bitiş", "To date")} } th {} } }
                         tbody {
                             for inv in list.iter().cloned() {
                                 tr { key: "{inv.code}",
@@ -199,16 +201,16 @@ fn InviteList(server_id: Uuid) -> Element {
                                         if let Some(max) = inv.max_uses { " / {max}" } }
                                     td { match inv.expires_at {
                                         Some(t) => local_time(t, "%d.%m.%Y %H:%M"),
-                                        None => "Süresiz".into(),
+                                        None => ts!("Süresiz", "No time limit").into(),
                                     } }
                                     td { class: "row",
-                                        button { onclick: { let c = inv.code.clone(); move |_| copy_to_clipboard(&api::invite_link(&c)) }, "Kopyala" }
+                                        button { onclick: { let c = inv.code.clone(); move |_| copy_to_clipboard(&api::invite_link(&c)) }, {ts!("Kopyala", "Copy")} }
                                         button { class: "danger",
                                             onclick: { let c = inv.code.clone(); move |_| {
                                                 let c = c.clone();
                                                 spawn(async move { if api::delete_invite(&c).await.is_ok() { invites.restart() } });
                                             } },
-                                            "Sil"
+                                            {ts!("Sil", "Delete")}
                                         }
                                     }
                                 }
@@ -233,9 +235,9 @@ fn DeleteServer(server: ServerDetail) -> Element {
 
     rsx! {
         section { class: "card danger-zone",
-            h3 { "{cap(w.acc)} sil" }
-            p { class: "muted", "Tüm kanallar, mesajlar ve davetler kalıcı olarak silinir. Bu işlem geri alınamaz." }
-            label { "Onaylamak için {w.gen_} adını yaz: " strong { "{server.name}" }
+            h3 { {cap(&t!("{0} sil", "delete {0}", w.acc))} }
+            p { class: "muted", {ts!("Tüm kanallar, mesajlar ve davetler kalıcı olarak silinir. Bu işlem geri alınamaz.", "All channels, messages and invites are permanently deleted. This can't be undone.")} }
+            label { {t!("Onaylamak için {0} adını yaz: ", "Type the {0} name to confirm: ", w.gen_)} strong { "{server.name}" }
                 input { value: "{confirm}", oninput: move |e| confirm.set(e.value()) }
             }
             ErrorBox { message: error() }
@@ -252,7 +254,7 @@ fn DeleteServer(server: ServerDetail) -> Element {
                             }
                         });
                     },
-                    "{cap(w.acc)} kalıcı olarak sil"
+                    {cap(&t!("{0} kalıcı olarak sil", "permanently delete {0}", w.acc))}
                 }
             }
         }
@@ -270,8 +272,8 @@ fn LeaveServer(server: ServerDetail) -> Element {
 
     rsx! {
         section { class: "card danger-zone",
-            h3 { "{cap(w.abl)} ayrıl" }
-            p { class: "muted", "Tekrar katılmak için yeni bir davet bağlantısı gerekir." }
+            h3 { {cap(&t!("{0} ayrıl", "leave {0}", w.abl))} }
+            p { class: "muted", {ts!("Tekrar katılmak için yeni bir davet bağlantısı gerekir.", "You'll need a new invite link to join again.")} }
             ErrorBox { message: error() }
             div { class: "row",
                 button { class: "danger",
@@ -287,7 +289,7 @@ fn LeaveServer(server: ServerDetail) -> Element {
                             }
                         });
                     },
-                    if confirm() { "Emin misin? {server.name} {w.own_abl} ayrıl" } else { "{cap(w.abl)} ayrıl" }
+                    if confirm() { {t!("Emin misin? {0} {1} ayrıl", "Are you sure? Leave the {0} {1}", server.name, w.own_abl)} } else { {cap(&t!("{0} ayrıl", "leave {0}", w.abl))} }
                 }
             }
         }

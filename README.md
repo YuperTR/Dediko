@@ -48,11 +48,12 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Sohbet düzeni: tek sohbet listesi, mesaj balonları, topluluklar ve telefon genişliğine uyan görünüm
 - Çalışma alanı düzeni: kanallar ve DM'ler tek kenar çubuğunda, kanal ayrıntıları paneli
 - Düzeni kayıtta seçme, ayarlardan istediğin an değiştirme
+- Tarayıcı bildirimleri, sessize alma, "yazıyor" ve okundu bilgisi
+- Türkçe ve İngilizce arayüz, klavye kısayolları, hızlı geçiş (Ctrl+K)
 - Açık ve koyu tema, yazı boyutu ve sıkışık görünüm
 
 **Sırada**
 
-- Mesaj arama, bildirimler ve İngilizce arayüz
 - Sesli ve görüntülü arama
 - Masaüstü ve mobil uygulamalar
 

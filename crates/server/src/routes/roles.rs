@@ -1,5 +1,7 @@
 //! Roller: oluşturma, düzenleme, sıralama ve üyelere verme.
 
+use shared::t;
+use shared::ts;
 use axum::{
     Json,
     extract::{Path, State},
@@ -59,19 +61,19 @@ fn validate_name(name: &str, roles: &[Role], except: Option<Uuid>) -> AppResult<
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let handle = role_handle(&name);
     if handle.is_empty() {
-        return Err(AppError::bad_request("invalid_name", "Rol adı en az bir harf ya da rakam içermeli."));
+        return Err(AppError::bad_request("invalid_name", ts!("Rol adı en az bir harf ya da rakam içermeli.", "Role name must contain a letter or digit.")));
     }
-    check_len(&name, ROLE_NAME_MAX, "Rol adı")?;
+    check_len(&name, ROLE_NAME_MAX, ts!("Rol adı", "Role name"))?;
     // "@ad" hangi rolü andığını bilebilsin diye adlar tekrarlanamaz.
     if handle == "herkes" || roles.iter().any(|r| Some(r.id) != except && r.handle() == handle) {
-        return Err(AppError::conflict("role_exists", "Bu adda bir rol zaten var."));
+        return Err(AppError::conflict("role_exists", ts!("Bu adda bir rol zaten var.", "A role with this name already exists.")));
     }
     Ok(name)
 }
 
 fn validate_color(color: Option<String>) -> AppResult<Option<String>> {
     match color {
-        Some(c) if !is_color(&c) => Err(AppError::bad_request("invalid_color", "Renk geçersiz.")),
+        Some(c) if !is_color(&c) => Err(AppError::bad_request("invalid_color", ts!("Renk geçersiz.", "Invalid color."))),
         c => Ok(c.map(|c| c.to_ascii_lowercase())),
     }
 }
@@ -79,28 +81,28 @@ fn validate_color(color: Option<String>) -> AppResult<Option<String>> {
 /// Kimse kendisinde olmayan bir izni bir role ekleyemez ya da rolden çıkaramaz.
 fn check_grant(access: &Access, old: Permissions, new: Permissions) -> AppResult<()> {
     if !Permissions::all().contains(new) {
-        return Err(AppError::bad_request("invalid_permissions", "Bilinmeyen izin."));
+        return Err(AppError::bad_request("invalid_permissions", ts!("Bilinmeyen izin.", "Unknown permission.")));
     }
     if !access.permissions().contains(old ^ new) {
-        return Err(AppError::forbidden("Kendinde olmayan bir izni değiştiremezsin."));
+        return Err(AppError::forbidden(ts!("Kendinde olmayan bir izni değiştiremezsin.", "You can't change a permission you don't have.")));
     }
     Ok(())
 }
 
 fn check_above(access: &Access, role: &Role) -> AppResult<()> {
     if !access.is_above(role) {
-        return Err(AppError::forbidden("Kendi rolünle aynı sırada ya da üstünde olan bir rolü yönetemezsin."));
+        return Err(AppError::forbidden(ts!("Kendi rolünle aynı sırada ya da üstünde olan bir rolü yönetemezsin.", "You can't manage a role at or above your own.")));
     }
     Ok(())
 }
 
 async fn access_for_role(state: &AppState, role_id: Uuid, user_id: Uuid) -> AppResult<(Access, Role)> {
-    let not_found = || AppError::not_found("Rol bulunamadı.");
+    let not_found = || AppError::not_found(ts!("Rol bulunamadı.", "Role not found."));
     let server_id: Option<Uuid> =
         sqlx::query_scalar("SELECT server_id FROM roles WHERE id = $1").bind(role_id).fetch_optional(&state.db).await?;
     let access = Access::load(&state.db, server_id.ok_or_else(not_found)?, user_id).await.map_err(|_| not_found())?;
     if !access.can(Perm::ManageRoles) {
-        return Err(AppError::forbidden("Bu işlem için yetkin yok."));
+        return Err(AppError::forbidden(ts!("Bu işlem için yetkin yok.", "You don't have permission to do that.")));
     }
     let role = access.role(role_id)?.clone();
     Ok((access, role))
@@ -115,7 +117,7 @@ pub async fn create(
 ) -> AppResult<(StatusCode, Json<Role>)> {
     let access = Access::require(&state.db, server_id, auth.user.id, Perm::ManageRoles).await?;
     if access.roles.len() >= ROLES_PER_SERVER {
-        return Err(AppError::bad_request("too_many_roles", format!("Bir sunucuda en fazla {ROLES_PER_SERVER} rol olabilir.")));
+        return Err(AppError::bad_request("too_many_roles", t!("Bir sunucuda en fazla {ROLES_PER_SERVER} rol olabilir.", "A server can have at most {ROLES_PER_SERVER} roles.")));
     }
     let name = validate_name(&req.name, &access.roles, None)?;
     let color = validate_color(req.color)?;
@@ -150,7 +152,7 @@ pub async fn update(
     let (access, role) = access_for_role(&state, id, auth.user.id).await?;
     check_above(&access, &role)?;
     if role.is_default() && (req.name.is_some() || req.color.is_some()) {
-        return Err(AppError::bad_request("default_role", "@herkes rolünün adı ve rengi değiştirilemez."));
+        return Err(AppError::bad_request("default_role", ts!("@herkes rolünün adı ve rengi değiştirilemez.", "The @herkes role can't be renamed or recolored.")));
     }
     let name = req.name.as_deref().map(|n| validate_name(n, &access.roles, Some(id))).transpose()?;
     let color = req.color.map(validate_color).transpose()?;
@@ -177,7 +179,7 @@ pub async fn update(
 pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     let (access, role) = access_for_role(&state, id, auth.user.id).await?;
     if role.is_default() {
-        return Err(AppError::bad_request("default_role", "@herkes rolü silinemez."));
+        return Err(AppError::bad_request("default_role", ts!("@herkes rolü silinemez.", "The @herkes role can't be deleted.")));
     }
     check_above(&access, &role)?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(id).execute(&state.db).await?;
@@ -196,11 +198,11 @@ pub async fn reorder(
     let current: Vec<&Role> = access.roles.iter().filter(|r| !r.is_default()).collect();
     let complete = req.role_ids.len() == current.len() && current.iter().all(|r| req.role_ids.contains(&r.id));
     if !complete {
-        return Err(AppError::conflict("roles_changed", "Roller bu arada değişti. Yeniden dene."));
+        return Err(AppError::conflict("roles_changed", ts!("Roller bu arada değişti. Yeniden dene.", "Roles changed in the meantime. Try again.")));
     }
     // Yönetemediği rollerin yeri aynı kalmalı.
     if current.iter().zip(&req.role_ids).any(|(r, id)| r.id != *id && !access.is_above(r)) {
-        return Err(AppError::forbidden("Kendi rolünün üstündeki sırayı değiştiremezsin."));
+        return Err(AppError::forbidden(ts!("Kendi rolünün üstündeki sırayı değiştiremezsin.", "You can't reorder roles above your own.")));
     }
     sqlx::query(
         "UPDATE roles SET position = cardinality($2::uuid[]) + 1 - array_position($2, id)
@@ -218,11 +220,11 @@ async fn check_assign(state: &AppState, actor: Uuid, server_id: Uuid, user_id: U
     let access = Access::require(&state.db, server_id, actor, Perm::ManageRoles).await?;
     let role = access.role(role_id)?;
     if role.is_default() {
-        return Err(AppError::bad_request("default_role", "@herkes rolü zaten herkeste var."));
+        return Err(AppError::bad_request("default_role", ts!("@herkes rolü zaten herkeste var.", "Everyone already has the @herkes role.")));
     }
     check_above(&access, role)?;
     check_grant(&access, Permissions::NONE, role.permissions)?;
-    ServerRow::for_member(&state.db, server_id, user_id).await.map_err(|_| AppError::not_found("Üye bulunamadı."))?;
+    ServerRow::for_member(&state.db, server_id, user_id).await.map_err(|_| AppError::not_found(ts!("Üye bulunamadı.", "Member not found.")))?;
     Ok(access)
 }
 

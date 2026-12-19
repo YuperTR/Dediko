@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use shared::ts;
 use chrono::{DateTime, Utc};
 use shared::{Category, Channel, ChannelKind, Invite, Member, Override, Permissions, ServerSummary};
 use sqlx::{PgExecutor, PgPool};
@@ -43,14 +44,14 @@ impl ServerRow {
         .bind(user_id)
         .fetch_optional(db)
         .await?
-        .ok_or_else(|| AppError::not_found("Sunucu bulunamadı."))
+        .ok_or_else(|| AppError::not_found(ts!("Sunucu bulunamadı.", "Server not found.")))
     }
 
     /// Sunucuyu sadece sahibi için getirir. İzinle yapılabilen işler için `Access::require`.
     pub async fn for_owner(db: &PgPool, server_id: Uuid, user_id: Uuid) -> AppResult<Self> {
         let server = Self::for_member(db, server_id, user_id).await?;
         if server.owner_id != user_id {
-            return Err(AppError::forbidden("Bu işlem için sunucu sahibi olmalısın."));
+            return Err(AppError::forbidden(ts!("Bu işlem için sunucu sahibi olmalısın.", "Only the server owner can do that.")));
         }
         Ok(server)
     }
@@ -161,10 +162,10 @@ impl InviteRow {
     /// Davet hâlâ kullanılabilir mi? Değilse kullanıcıya gösterilecek sebep.
     pub fn check_usable(&self) -> Result<(), &'static str> {
         if self.expires_at.is_some_and(|t| t <= Utc::now()) {
-            return Err("Bu davetin süresi dolmuş.");
+            return Err(ts!("Bu davetin süresi dolmuş.", "This invite has expired."));
         }
         if self.max_uses.is_some_and(|max| self.uses >= max) {
-            return Err("Bu davet kullanım sınırına ulaşmış.");
+            return Err(ts!("Bu davet kullanım sınırına ulaşmış.", "This invite has reached its usage limit."));
         }
         Ok(())
     }
@@ -211,7 +212,7 @@ pub async fn members(db: &PgPool, hub: &Hub, server: &ServerRow) -> AppResult<Ve
 }
 
 pub async fn member(db: &PgPool, hub: &Hub, server: &ServerRow, user_id: Uuid) -> AppResult<Member> {
-    load_members(db, hub, server, Some(user_id)).await?.pop().ok_or_else(|| AppError::not_found("Üye bulunamadı."))
+    load_members(db, hub, server, Some(user_id)).await?.pop().ok_or_else(|| AppError::not_found(ts!("Üye bulunamadı.", "Member not found.")))
 }
 
 #[derive(Clone, Copy)]

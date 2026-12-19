@@ -3,6 +3,8 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use shared::t;
+use shared::ts;
 use shared::ApiError;
 
 /// Handler'ların döndürdüğü hata. JSON olarak `ApiError` biçiminde gönderilir.
@@ -25,7 +27,7 @@ impl AppError {
     }
 
     pub fn unauthorized() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "Oturum açmanız gerekiyor.")
+        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", ts!("Oturum açmanız gerekiyor.", "You need to log in."))
     }
 
     pub fn forbidden(message: impl Into<String>) -> Self {
@@ -43,7 +45,7 @@ impl AppError {
     /// Beklenmeyen hata: ayrıntı loglanır, kullanıcıya genel bir mesaj gider.
     pub fn internal(err: impl std::fmt::Display) -> Self {
         tracing::error!("iç hata: {err}");
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Sunucuda bir hata oluştu.")
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ts!("Sunucuda bir hata oluştu.", "Something went wrong on the server."))
     }
 }
 
@@ -69,7 +71,7 @@ impl From<std::io::Error> for AppError {
 /// Metin uzunluğu (karakter sayısı) kontrolü.
 pub fn check_len(value: &str, max: usize, field: &str) -> AppResult<()> {
     if value.chars().count() > max {
-        return Err(AppError::bad_request("too_long", format!("{field} en fazla {max} karakter olabilir.")));
+        return Err(AppError::bad_request("too_long", t!("{field} en fazla {max} karakter olabilir.", "{field} can be at most {max} characters.")));
     }
     Ok(())
 }

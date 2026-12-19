@@ -1,6 +1,8 @@
 //! Mesajın içindeki parçalar (alıntı, metin, dosyalar, tepkiler, işlemler).
 //! Düzenler bunları kendi yerleşimlerine koyar.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Attachment, AttachmentKind, LinkPreview, Message, Perm, Reply};
 use uuid::Uuid;
@@ -23,10 +25,10 @@ pub fn ReplyQuote(reply: Reply) -> Element {
     let place = use_context::<Chat>().id;
     let id = reply.id;
     rsx! {
-        button { class: "reply-quote", title: "Yanıtlanan mesaja git", disabled: reply.author.is_none(), onclick: move |_| jump.set(Some((place, id))),
+        button { class: "reply-quote", title: ts!("Yanıtlanan mesaja git", "Go to the replied message"), disabled: reply.author.is_none(), onclick: move |_| jump.set(Some((place, id))),
             match &reply.author {
                 Some(a) => rsx! { strong { "{a.name()}" } span { class: "ellipsis", "{reply.summary}" } },
-                None => rsx! { em { "Silinmiş mesaj" } },
+                None => rsx! { em { {ts!("Silinmiş mesaj", "Deleted message")} } },
             }
         }
     }
@@ -47,7 +49,7 @@ pub fn MessageContent(message: Message) -> Element {
         if !message.content.is_empty() {
             div { class: "message-content",
                 Markdown { content: message.content.clone(), people: message.mentions.clone(), roles: message.mention_roles.clone(), everyone: message.mentions_everyone, me }
-                if message.edited_at.is_some() { small { class: "edited muted", " (düzenlendi)" } }
+                if message.edited_at.is_some() { small { class: "edited muted", {ts!(" (düzenlendi)", " (edited)")} } }
             }
         }
         if !message.attachments.is_empty() {
@@ -67,9 +69,9 @@ fn MessageTags(forwarded: bool, pinned: bool, saved: bool) -> Element {
     }
     rsx! {
         div { class: "message-tags muted",
-            if forwarded { span { Icon { glyph: Glyph::Share, size: 13 } "İletildi" } }
-            if pinned { span { Icon { glyph: Glyph::Pin, size: 13 } "Sabitlendi" } }
-            if saved { span { Icon { glyph: Glyph::Bookmark, size: 13 } "Kayıtlı" } }
+            if forwarded { span { Icon { glyph: Glyph::Share, size: 13 } {ts!("İletildi", "Forwarded")} } }
+            if pinned { span { Icon { glyph: Glyph::Pin, size: 13 } {ts!("Sabitlendi", "Pinned")} } }
+            if saved { span { Icon { glyph: Glyph::Bookmark, size: 13 } {ts!("Kayıtlı", "Saved")} } }
         }
     }
 }
@@ -99,10 +101,10 @@ pub fn MessageMenu(message: Message, x: f64, y: f64) -> Element {
     let content = message.content.clone();
     // `spawn_forever`: menü kapanınca istek iptal olmasın.
     rsx! {
-        PointMenu { label: "Mesaj işlemleri", x, y, on_close: move |_| menu.set(None),
+        PointMenu { label: ts!("Mesaj işlemleri", "Message actions"), x, y, on_close: move |_| menu.set(None),
             if message.poll.is_none() {
                 button { onclick: { let m = message.clone(); move |_| { forwarding.set(Some(m.clone())); menu.set(None) } },
-                    Icon { glyph: Glyph::Share, size: 18 } "İlet" }
+                    Icon { glyph: Glyph::Share, size: 18 } {ts!("İlet", "Forward")} }
             }
             button {
                 onclick: move |_| {
@@ -114,7 +116,7 @@ pub fn MessageMenu(message: Message, x: f64, y: f64) -> Element {
                         }
                     });
                 },
-                Icon { glyph: Glyph::Bookmark, size: 18 } if saved { "Kayıtlardan çıkar" } else { "Kaydet" } }
+                Icon { glyph: Glyph::Bookmark, size: 18 } if saved { {ts!("Kayıtlardan çıkar", "Remove from saved")} } else { {ts!("Kaydet", "Save")} } }
             if chat.can_pin() {
                 button {
                     onclick: move |_| {
@@ -126,10 +128,10 @@ pub fn MessageMenu(message: Message, x: f64, y: f64) -> Element {
                             }
                         });
                     },
-                    Icon { glyph: Glyph::Pin, size: 18 } if pinned { "Sabitlemeyi kaldır" } else { "Sabitle" } }
+                    Icon { glyph: Glyph::Pin, size: 18 } if pinned { {ts!("Sabitlemeyi kaldır", "Unpin")} } else { {ts!("Sabitle", "Pin")} } }
             }
             if !content.is_empty() {
-                button { onclick: move |_| { copy_to_clipboard(&content); menu.set(None) }, Icon { glyph: Glyph::Copy, size: 18 } "Metni kopyala" }
+                button { onclick: move |_| { copy_to_clipboard(&content); menu.set(None) }, Icon { glyph: Glyph::Copy, size: 18 } {ts!("Metni kopyala", "Copy text")} }
             }
         }
     }
@@ -142,7 +144,7 @@ fn AttachmentView(attachment: Attachment) -> Element {
     let name = attachment.name.clone();
     match attachment.kind() {
         AttachmentKind::Image => rsx! {
-            button { class: "attachment-image", title: "{name}", aria_label: "Resmi büyüt: {name}",
+            button { class: "attachment-image", title: "{name}", aria_label: t!("Resmi büyüt: {name}", "Enlarge image: {name}"),
                 onclick: { let a = attachment.clone(); move |_| lightbox.set(Some(a.clone())) },
                 img { src: "{url}", alt: "{name}", width: attachment.width.map(|w| w.to_string()), height: attachment.height.map(|h| h.to_string()) }
             }
@@ -152,7 +154,7 @@ fn AttachmentView(attachment: Attachment) -> Element {
             div { class: "attachment-audio", small { class: "muted ellipsis", "{name}" } audio { src: "{url}", controls: true, preload: "metadata" } }
         },
         AttachmentKind::File => rsx! {
-            a { class: "attachment-file", href: "{url}", download: "{name}", title: "İndir: {name}",
+            a { class: "attachment-file", href: "{url}", download: "{name}", title: t!("İndir: {name}", "Download: {name}"),
                 Icon { glyph: Glyph::File, size: 26 }
                 span { class: "member-text",
                     span { class: "member-name", "{name}" }
@@ -167,7 +169,7 @@ fn AttachmentView(attachment: Attachment) -> Element {
 pub fn file_size(bytes: i64) -> String {
     let b = bytes as f64;
     match bytes {
-        ..1024 => format!("{bytes} bayt"),
+        ..1024 => t!("{bytes} bayt", "{bytes} bytes"),
         1024..1_048_576 => format!("{:.0} KB", b / 1024.0),
         _ => format!("{:.1} MB", b / 1_048_576.0).replace('.', ","),
     }
@@ -186,9 +188,9 @@ pub fn Reactions(message: Message) -> Element {
     let people = chat.people(store);
     let name = |id: &Uuid| {
         if *id == me {
-            return "Sen".to_string();
+            return ts!("Sen", "You").to_string();
         }
-        people.iter().find(|p| p.id == *id).map_or("Eski üye".into(), |p| p.name().to_string())
+        people.iter().find(|p| p.id == *id).map_or(ts!("Eski üye", "Former member").into(), |p| p.name().to_string())
     };
     let id = message.id;
     let channel = message.channel_id;
@@ -226,31 +228,31 @@ pub fn MessageActions(message: Message, mine: bool) -> Element {
     let reacted = |e: &str| message.reactions.iter().any(|r| r.emoji == e && me.is_some_and(|me| r.users.contains(&me)));
 
     rsx! {
-        div { class: "message-actions", role: "group", aria_label: "Mesaj işlemleri",
+        div { class: "message-actions", role: "group", aria_label: ts!("Mesaj işlemleri", "Message actions"),
             if chat.can(Perm::AddReactions) {
                 for e in QUICK_EMOJI.iter().take(3) {
                     {
                         let on = !reacted(e);
-                        rsx! { button { key: "{e}", class: "icon-button quick-emoji", title: "{e} tepkisi", onclick: move |_| chat.react(store, channel, id, e.to_string(), on), "{e}" } }
+                        rsx! { button { key: "{e}", class: "icon-button quick-emoji", title: t!("{e} tepkisi", "React with {e}"), onclick: move |_| chat.react(store, channel, id, e.to_string(), on), "{e}" } }
                     }
                 }
-                button { class: "icon-button", title: "Tepki ekle",
+                button { class: "icon-button", title: ts!("Tepki ekle", "Add reaction"),
                     onclick: move |e: MouseEvent| { let p = e.client_coordinates(); picker.set(Some((PickerTarget::Message(id), p.x, p.y))) },
                     Icon { glyph: Glyph::Smile, size: 18 } }
             }
             if can_write {
-                button { class: "icon-button", title: "Yanıtla",
+                button { class: "icon-button", title: ts!("Yanıtla", "Reply"),
                     onclick: { let m = message.clone(); move |_| { replying.set(Some(m.clone())); focus_composer() } },
                     Icon { glyph: Glyph::Reply, size: 18 } }
             }
             if mine && can_write && message.poll.is_none() {
-                button { class: "icon-button", title: "Düzenle", onclick: move |_| editing.set(Some(id)), Icon { glyph: Glyph::Pencil, size: 18 } }
+                button { class: "icon-button", title: ts!("Düzenle", "Edit"), onclick: move |_| editing.set(Some(id)), Icon { glyph: Glyph::Pencil, size: 18 } }
             }
-            button { class: "icon-button", title: "Diğer işlemler",
+            button { class: "icon-button", title: ts!("Diğer işlemler", "More actions"),
                 onclick: { let (m, mut menu) = (message.clone(), chat.menu); move |e: MouseEvent| { let p = e.client_coordinates(); menu.set(Some((m.clone(), p.x, p.y))) } },
                 Icon { glyph: Glyph::More, size: 18 } }
             if can_delete {
-                button { class: "icon-button delete", title: "Sil",
+                button { class: "icon-button delete", title: ts!("Sil", "Delete"),
                     onclick: { let m = message.clone(); move |_| deleting.set(Some(m.clone())) },
                     Icon { glyph: Glyph::Trash, size: 18 } }
             }
@@ -307,7 +309,7 @@ fn EditBox(message: Message) -> Element {
 
     rsx! {
         form { class: "edit-box", onsubmit: move |e: FormEvent| { e.prevent_default(); save.call(()) },
-            textarea { value: "{text}", rows: "{rows}", aria_label: "Mesajı düzenle",
+            textarea { value: "{text}", rows: "{rows}", aria_label: ts!("Mesajı düzenle", "Edit message"),
                 onmounted: move |_| { document::eval("const t = document.querySelector('.edit-box textarea'); t?.focus(); t?.setSelectionRange(t.value.length, t.value.length)"); },
                 oninput: move |e| text.set(e.value()),
                 onkeydown: move |e: KeyboardEvent| match e.key() {
@@ -317,10 +319,10 @@ fn EditBox(message: Message) -> Element {
                 },
             }
             small { class: "muted",
-                "Vazgeçmek için Esc, "
-                button { class: "link-button", r#type: "button", onclick: move |_| close(), "iptal" }
-                " · Kaydetmek için Enter, "
-                button { class: "link-button", r#type: "submit", disabled: busy(), "kaydet" }
+                {ts!("Vazgeçmek için Esc, ", "Esc to ")}
+                button { class: "link-button", r#type: "button", onclick: move |_| close(), {ts!("iptal", "cancel")} }
+                {ts!(" · Kaydetmek için Enter, ", " · Enter to ")}
+                button { class: "link-button", r#type: "submit", disabled: busy(), {ts!("kaydet", "save")} }
             }
             if let Some(e) = error() { small { class: "err", "{e}" } }
         }

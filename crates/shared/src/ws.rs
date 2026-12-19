@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Category, Channel, Conversation, Me, Member, Message, Poll, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary};
+use crate::{Category, Channel, Conversation, Me, Member, Message, NotifyLevel, Poll, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
@@ -24,6 +24,13 @@ pub enum ServerEvent {
     BookmarkUpdated { message_id: Uuid, saved: bool },
     /// Bu kullanıcı, kanalı bu mesaja kadar okudu (diğer sekmeleri için).
     ReadUpdated { channel_id: Uuid, message_id: Uuid },
+
+    /// Biri yazıyor. Birkaç saniye içinde yenisi gelmezse yazmayı bırakmıştır.
+    Typing { channel_id: Uuid, user_id: Uuid },
+    /// Sohbetteki biri bu mesaja kadar okudu (iki taraf da okundu bilgisini açtıysa).
+    ReadReceipt { channel_id: Uuid, user_id: Uuid, message_id: Uuid },
+    /// Bildirim tercihim değişti (diğer sekmelerim için). `None`: ayrı tercih yok.
+    NotifyUpdated { target_id: Uuid, level: Option<NotifyLevel> },
 
     /// Kullanıcının başkalarına görünen durumu değişti (bağlandı, ayrıldı, durum seçti).
     PresenceUpdated { user_id: Uuid, presence: Presence, custom_status: Option<String> },

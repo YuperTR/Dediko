@@ -1,5 +1,7 @@
 //! Hiçbir sunucu seçili değilken görünen ana ekran.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 
 use crate::{
@@ -24,7 +26,7 @@ pub fn Home() -> Element {
                 Avatar { name: me.name().to_string(), url: me.avatar_url.clone(), size: 72,
                     presence: presence_of(me.status) }
                 div {
-                    h2 { "Merhaba, {me.name()}" }
+                    h2 { {t!("Merhaba, {0}", "Hello, {0}", me.name())} }
                     p { class: "muted", "@{me.username} · {me.settings.layout.label()}" }
                     if let Some(cs) = &me.custom_status { p { "{cs}" } }
                 }
@@ -32,13 +34,13 @@ pub fn Home() -> Element {
             section { class: "card",
                 h3 { "{cap(w.plural)}" }
                 if servers.read().is_empty() {
-                    p { class: "muted", "Henüz bir {w.loc} değilsin. Yeni bir {w.base} oluştur ya da bir davet bağlantısıyla katıl." }
+                    p { class: "muted", {t!("Henüz bir {0} değilsin. Yeni bir {1} oluştur ya da bir davet bağlantısıyla katıl.", "You're not in a {0} yet. Create a {1} or join with an invite link.", w.loc, w.base)} }
                 } else {
-                    p { class: "muted", "{servers.read().len()} {w.loc}sın. Listeden birini seç." }
+                    p { class: "muted", {t!("{0} {1}sın. Listeden birini seç.", "You're in {0} {1}(s). Pick one from the list.", servers.read().len(), w.loc)} }
                 }
                 div { class: "row",
-                    button { class: "primary", onclick: move |_| show_create.set(true), "{cap(w.base)} oluştur" }
-                    button { onclick: move |_| show_join.set(true), "Davetle katıl" }
+                    button { class: "primary", onclick: move |_| show_create.set(true), {cap(&t!("{0} oluştur", "create a {0}", w.base))} }
+                    button { onclick: move |_| show_join.set(true), {ts!("Davetle katıl", "Join with an invite")} }
                 }
             }
         }

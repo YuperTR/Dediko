@@ -2,8 +2,9 @@
 //! Bu crate hem tarayıcıda (WASM) hem sunucuda derlenir, o yüzden
 //! sadece platformdan bağımsız bağımlılıklar kullanır.
 
-pub mod auth;
+mod auth;
 mod double_option;
+pub mod i18n;
 pub mod markdown;
 pub mod message;
 pub mod roles;
@@ -66,9 +67,9 @@ impl Default for Layout {
 impl Layout {
     pub fn label(self) -> &'static str {
         match self {
-            Layout::Chat => "Sohbet düzeni",
-            Layout::Server => "Sunucu düzeni",
-            Layout::Workspace => "Çalışma alanı düzeni",
+            Layout::Chat => ts!("Sohbet düzeni", "Chat layout"),
+            Layout::Server => ts!("Sunucu düzeni", "Server layout"),
+            Layout::Workspace => ts!("Çalışma alanı düzeni", "Workspace layout"),
         }
     }
 }

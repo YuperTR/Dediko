@@ -1,5 +1,5 @@
 //! "Sunucu" kavramının düzenlere göre adı. Türkçe ekler sözcüğe göre değiştiği
-//! için (sunucudan / topluluktan) her hali ayrı yazılır.
+//! için (sunucudan / topluluktan) her hali ayrı yazılır. İngilizcede hepsi aynı.
 
 use super::{Ui, use_ui};
 
@@ -66,8 +66,20 @@ const WORKSPACE: Words = Words {
     own_abl: "çalışma alanından",
 };
 
+const fn english(one: &'static str, plural: &'static str) -> Words {
+    Words { base: one, plural, acc: one, dat: one, loc: one, abl: one, gen_: one, own: one, own_dat: one, own_abl: one }
+}
+
 pub fn use_words() -> Words {
-    match use_ui() {
+    let ui = use_ui();
+    if shared::i18n::is_english() {
+        return match ui {
+            Ui::Server => english("server", "servers"),
+            Ui::Chat => english("community", "communities"),
+            Ui::Workspace => english("workspace", "workspaces"),
+        };
+    }
+    match ui {
         Ui::Server => SERVER,
         Ui::Chat => COMMUNITY,
         Ui::Workspace => WORKSPACE,

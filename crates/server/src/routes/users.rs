@@ -2,18 +2,20 @@ use axum::{
     Json,
     body::Bytes,
     extract::{Path, State},
-    http::HeaderMap,
+    http::{HeaderMap, StatusCode},
 };
+use shared::t;
+use shared::ts;
 use shared::{
-    ABOUT_MAX, CUSTOM_STATUS_MAX, ServerEvent, DISPLAY_NAME_MAX, Me, PublicUser,
+    ABOUT_MAX, CUSTOM_STATUS_MAX, DISPLAY_NAME_MAX, DeleteAccount, Me, PublicUser, ServerEvent,
     UpdateProfile, UpdateSettings, UpdateStatus,
 };
 use uuid::Uuid;
 
 use crate::{
     AppState,
-    auth::AuthUser,
-    db::users::UserRow,
+    auth::{AuthUser, password},
+    db::{social, users::UserRow},
     error::{AppError, AppResult, check_len},
     routes::ws::broadcast_presence,
     uploads,
@@ -44,7 +46,7 @@ pub async fn get_user(
 ) -> AppResult<Json<PublicUser>> {
     let user = UserRow::find(&state.db, id)
         .await?
-        .ok_or_else(|| AppError::not_found("Kullanıcı bulunamadı."))?;
+        .ok_or_else(|| AppError::not_found(ts!("Kullanıcı bulunamadı.", "User not found.")))?;
     Ok(Json(user.to_public(&state.hub)))
 }
 
@@ -60,11 +62,11 @@ pub async fn update_profile(
         (!s.is_empty()).then_some(s)
     });
     if let Some(Some(name)) = &display_name {
-        check_len(name, DISPLAY_NAME_MAX, "Görünen ad")?;
+        check_len(name, DISPLAY_NAME_MAX, ts!("Görünen ad", "Display name"))?;
     }
     let about = req.about.map(|s| s.trim().to_owned());
     if let Some(about) = &about {
-        check_len(about, ABOUT_MAX, "Hakkında yazısı")?;
+        check_len(about, ABOUT_MAX, ts!("Hakkında yazısı", "About text"))?;
     }
 
     let user: UserRow = sqlx::query_as(
@@ -94,7 +96,7 @@ pub async fn update_status(
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
     if let Some(custom) = &custom {
-        check_len(custom, CUSTOM_STATUS_MAX, "Özel durum")?;
+        check_len(custom, CUSTOM_STATUS_MAX, ts!("Özel durum", "Custom status"))?;
     }
 
     let user: UserRow =
@@ -117,12 +119,12 @@ pub async fn update_settings(
 ) -> AppResult<Json<Me>> {
     if let Some(scale) = req.font_scale {
         if !(0.75..=1.5).contains(&scale) {
-            return Err(AppError::bad_request("invalid_font_scale", "Yazı boyutu %75 ile %150 arasında olmalı."));
+            return Err(AppError::bad_request("invalid_font_scale", ts!("Yazı boyutu %75 ile %150 arasında olmalı.", "Font size must be between 75% and 150%.")));
         }
     }
     if let Some(locale) = &req.locale {
         if !["tr", "en"].contains(&locale.as_str()) {
-            return Err(AppError::bad_request("invalid_locale", "Desteklenen diller: tr, en."));
+            return Err(AppError::bad_request("invalid_locale", ts!("Desteklenen diller: tr, en.", "Supported languages: tr, en.")));
         }
     }
 
@@ -134,7 +136,8 @@ pub async fn update_settings(
             density            = COALESCE($5, density),
             locale             = COALESCE($6, locale),
             show_typing        = COALESCE($7, show_typing),
-            send_read_receipts = COALESCE($8, send_read_receipts)
+            send_read_receipts = COALESCE($8, send_read_receipts),
+            notify_level       = COALESCE($9, notify_level)
          WHERE id = $1 RETURNING *",
     )
     .bind(auth.user.id)
@@ -145,6 +148,7 @@ pub async fn update_settings(
     .bind(req.locale)
     .bind(req.show_typing)
     .bind(req.send_read_receipts)
+    .bind(req.notify_level.map(|v| v.as_str()))
     .fetch_one(&state.db)
     .await?;
     notify(&state, &user, false).await;
@@ -178,4 +182,72 @@ pub async fn delete_avatar(State(state): State<AppState>, auth: AuthUser) -> App
     uploads::remove(&state, auth.user.avatar_url.as_deref()).await;
     notify(&state, &user, true).await;
     Ok(Json(user.to_me()))
+}
+
+/// `POST /api/users/me/delete`: hesabı kalıcı olarak siler. Yazdığı mesajlar
+/// "Silinmiş kullanıcı" adıyla kalır; kişisel bilgilerin hepsi silinir.
+pub async fn delete_account(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<DeleteAccount>,
+) -> AppResult<StatusCode> {
+    let me = auth.user.id;
+    if !password::verify(req.password, auth.user.password_hash.clone()).await? {
+        return Err(AppError::bad_request("wrong_password", ts!("Şifre hatalı.", "Wrong password.")));
+    }
+    let owned: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM servers WHERE owner_id = $1 ORDER BY name").bind(me).fetch_all(&state.db).await?;
+    if !owned.is_empty() {
+        let names = owned.join(", ");
+        return Err(AppError::conflict("owns_servers", t!("Önce sahibi olduğun sunucuları silmelisin: {names}", "Delete the servers you own first: {names}")));
+    }
+    let servers: Vec<Uuid> =
+        sqlx::query_scalar("SELECT server_id FROM server_members WHERE user_id = $1").bind(me).fetch_all(&state.db).await?;
+    let friends: Vec<Uuid> = sqlx::query_scalar("SELECT CASE WHEN user_a = $1 THEN user_b ELSE user_a END FROM friendships WHERE $1 IN (user_a, user_b)")
+        .bind(me)
+        .fetch_all(&state.db)
+        .await?;
+    // Gruplardan normal yoldan ayrılır: yönetim devredilir, kalanlar haber alır.
+    for group in social::group_ids(&state.db, me).await? {
+        super::groups::remove(State(state.clone()), AuthUser { user: auth.user.clone(), session_id: auth.session_id }, Path((group, me))).await?;
+    }
+
+    let mut tx = state.db.begin().await?;
+    let user: UserRow = sqlx::query_as(
+        "UPDATE users SET username = 'silinen_' || substr(replace(id::text, '-', ''), 1, 12), email = id::text || '@silindi',
+            password_hash = '', display_name = 'Silinmiş kullanıcı', avatar_url = NULL, about = '', custom_status = NULL,
+            status = 'invisible', deleted_at = now()
+         WHERE id = $1 RETURNING *",
+    )
+    .bind(me)
+    .fetch_one(&mut *tx)
+    .await?;
+    for sql in [
+        "DELETE FROM sessions WHERE user_id = $1",
+        "DELETE FROM server_members WHERE user_id = $1",
+        "DELETE FROM friendships WHERE $1 IN (user_a, user_b)",
+        "DELETE FROM blocks WHERE $1 IN (blocker_id, blocked_id)",
+        "DELETE FROM bookmarks WHERE user_id = $1",
+        "DELETE FROM read_states WHERE user_id = $1",
+        "DELETE FROM notification_overrides WHERE user_id = $1",
+        "DELETE FROM reactions WHERE user_id = $1",
+        "DELETE FROM poll_votes WHERE user_id = $1",
+        "DELETE FROM attachments WHERE uploader_id = $1 AND message_id IS NULL",
+        "DELETE FROM invites WHERE created_by = $1",
+    ] {
+        sqlx::query(sql).bind(me).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    uploads::remove(&state, auth.user.avatar_url.as_deref()).await;
+
+    state.hub.close_user(me);
+    for server_id in servers {
+        state.hub.send_to_server(&state.db, server_id, &ServerEvent::MemberLeft { server_id, user_id: me }).await;
+        // Eski mesajlardaki adı da değişsin.
+        state.hub.send_to_server(&state.db, server_id, &ServerEvent::UserUpdated(user.to_public(&state.hub))).await;
+    }
+    state.hub.send_to(&friends, &ServerEvent::RelationRemoved { user_id: me });
+    state.hub.send_to_related(&state.db, me, &ServerEvent::UserUpdated(user.to_public(&state.hub))).await;
+    tracing::info!("bir hesap silindi");
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -1,5 +1,6 @@
 //! Davet bağlantıları.
 
+use shared::ts;
 use axum::{
     Json,
     extract::{Path, State},
@@ -49,10 +50,10 @@ pub async fn create(
 ) -> AppResult<(StatusCode, Json<Invite>)> {
     Access::require(&state.db, server_id, auth.user.id, Perm::CreateInvite).await?;
     if req.max_uses.is_some_and(|n| !(1..=1000).contains(&n)) {
-        return Err(AppError::bad_request("invalid_max_uses", "Kullanım sınırı 1-1000 arasında olmalı."));
+        return Err(AppError::bad_request("invalid_max_uses", ts!("Kullanım sınırı 1-1000 arasında olmalı.", "Usage limit must be between 1 and 1000.")));
     }
     if req.expires_in_hours.is_some_and(|h| !(1..=24 * 30).contains(&h)) {
-        return Err(AppError::bad_request("invalid_expiry", "Süre 1 saat ile 30 gün arasında olmalı."));
+        return Err(AppError::bad_request("invalid_expiry", ts!("Süre 1 saat ile 30 gün arasında olmalı.", "Duration must be between 1 hour and 30 days.")));
     }
     let expires_at = req.expires_in_hours.map(|h| Utc::now() + Duration::hours(h));
 
@@ -90,7 +91,7 @@ async fn find(state: &AppState, code: &str) -> AppResult<InviteRow> {
         .bind(code)
         .fetch_optional(&state.db)
         .await?
-        .ok_or_else(|| AppError::not_found("Davet bulunamadı ya da silinmiş."))
+        .ok_or_else(|| AppError::not_found(ts!("Davet bulunamadı ya da silinmiş.", "Invite not found or deleted.")))
 }
 
 /// `DELETE /api/invites/{code}`: daveti oluşturan ya da sunucuyu yönetebilenler silebilir.
@@ -98,7 +99,7 @@ pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(code): P
     let invite = find(&state, &code).await?;
     let access = Access::load(&state.db, invite.server_id, auth.user.id).await?;
     if invite.created_by != auth.user.id && !access.can(Perm::ManageServer) {
-        return Err(AppError::forbidden("Bu daveti silemezsin."));
+        return Err(AppError::forbidden(ts!("Bu daveti silemezsin.", "You can't delete this invite.")));
     }
     sqlx::query("DELETE FROM invites WHERE code = $1").bind(&code).execute(&state.db).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -136,7 +137,7 @@ pub async fn accept(State(state): State<AppState>, auth: AuthUser, Path(code): P
         .bind(&code)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| AppError::not_found("Davet bulunamadı ya da silinmiş."))?;
+        .ok_or_else(|| AppError::not_found(ts!("Davet bulunamadı ya da silinmiş.", "Invite not found or deleted.")))?;
 
     let banned: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM bans WHERE server_id = $1 AND user_id = $2)")
         .bind(invite.server_id)
@@ -144,7 +145,7 @@ pub async fn accept(State(state): State<AppState>, auth: AuthUser, Path(code): P
         .fetch_one(&mut *tx)
         .await?;
     if banned {
-        return Err(AppError::forbidden("Bu sunucudan yasaklandın; katılamazsın."));
+        return Err(AppError::forbidden(ts!("Bu sunucudan yasaklandın; katılamazsın.", "You are banned from this server and can't join.")));
     }
 
     let joined = sqlx::query(

@@ -1,11 +1,12 @@
 //! Sunucuyla konuşan istemci. Tüm düzenler bunu kullanır.
 
+use shared::t;
 use reqwest::{Method, RequestBuilder};
 use serde::{Serialize, de::DeserializeOwned};
 use shared::{
-    ApiError, Attachment, Ban, BanMember, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateGroup, CreateInvite, CreateRole, CreateServer, EditMessage, ForwardMessage,
-    Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, MuteMember, OpenConversation, Poll, PublicUser, Reaction, RegisterRequest, Relationship,
-    Role, RoleOrder, SearchQuery, SendMessage, ServerDetail, ServerSummary, Unread,
+    ApiError, Attachment, Ban, BanMember, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateGroup, CreateInvite, CreateRole, CreateServer, DeleteAccount, EditMessage, ForwardMessage,
+    Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, MuteMember, NotifyLevel, NotifyOverride, OpenConversation, Poll, PublicUser, Reaction, ReadReceipt, RegisterRequest, Relationship,
+    Role, RoleOrder, SearchQuery, SendMessage, ServerDetail, SetNotify, ServerSummary, Unread,
     UpdateCategory, UpdateChannel, UpdateGroup, UpdateProfile, UpdateRole, UpdateServer, UpdateSettings, UpdateStatus, UploadQuery, UserSearchQuery, Vote,
 };
 use uuid::Uuid;
@@ -31,6 +32,8 @@ pub fn asset_url(path: &str) -> String {
 
 fn request(method: Method, path: &str) -> RequestBuilder {
     let builder = reqwest::Client::new().request(method, format!("{API_BASE}/api{path}"));
+    // Hata mesajları tarayıcının değil arayüzün dilinde gelsin.
+    let builder = builder.header("Accept-Language", shared::ts!("tr", "en"));
     // Arayüz ile sunucu farklı portlarda; oturum çerezinin gönderilmesi için gerekli.
     #[cfg(target_arch = "wasm32")]
     let builder = builder.fetch_credentials_include();
@@ -40,7 +43,7 @@ fn request(method: Method, path: &str) -> RequestBuilder {
 fn network_error(err: reqwest::Error) -> ApiError {
     ApiError {
         code: "network".into(),
-        message: format!("Sunucuya ulaşılamadı ({err})."),
+        message: t!("Sunucuya ulaşılamadı ({err}).", "Couldn't reach the server ({err})."),
     }
 }
 
@@ -52,7 +55,7 @@ async fn send_raw(builder: RequestBuilder) -> ApiResult<reqwest::Response> {
     let status = res.status();
     Err(res.json::<ApiError>().await.unwrap_or_else(|_| ApiError {
         code: "http".into(),
-        message: format!("Beklenmeyen sunucu yanıtı: {status}"),
+        message: t!("Beklenmeyen sunucu yanıtı: {status}", "Unexpected server response: {status}"),
     }))
 }
 
@@ -315,6 +318,29 @@ pub async fn vote(id: Uuid, options: Vec<i32>) -> ApiResult<Poll> {
 
 pub async fn forward(id: Uuid, to: Vec<Uuid>) -> ApiResult<Vec<Message>> {
     send_json(Method::POST, &format!("/messages/{id}/forward"), &ForwardMessage { to }).await
+}
+
+// ---- Bildirim, yazıyor, okundu, hesap ----
+
+pub async fn notifications() -> ApiResult<Vec<NotifyOverride>> {
+    send(request(Method::GET, "/notifications")).await
+}
+
+/// `level: None`: ayrı tercihi kaldırır.
+pub async fn set_notify(target: Uuid, level: Option<NotifyLevel>) -> ApiResult<()> {
+    send_empty(request(Method::PUT, &format!("/notifications/{target}")).json(&SetNotify { level })).await
+}
+
+pub async fn typing(channel_id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::POST, &format!("/channels/{channel_id}/typing"))).await
+}
+
+pub async fn reads(channel_id: Uuid) -> ApiResult<Vec<ReadReceipt>> {
+    send(request(Method::GET, &format!("/channels/{channel_id}/reads"))).await
+}
+
+pub async fn delete_account(password: String) -> ApiResult<()> {
+    send_empty(request(Method::POST, "/users/me/delete").json(&DeleteAccount { password })).await
 }
 
 // ---- Gruplar ----

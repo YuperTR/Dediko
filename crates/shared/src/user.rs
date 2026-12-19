@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Layout, text_enum};
+use crate::{Layout, text_enum, ts};
 
 pub const DISPLAY_NAME_MAX: usize = 32;
 pub const ABOUT_MAX: usize = 190;
@@ -24,10 +24,10 @@ text_enum! {
 impl Status {
     pub fn label(self) -> &'static str {
         match self {
-            Status::Online => "Çevrimiçi",
-            Status::Idle => "Boşta",
-            Status::Dnd => "Rahatsız etmeyin",
-            Status::Invisible => "Görünmez",
+            Status::Online => ts!("Çevrimiçi", "Online"),
+            Status::Idle => ts!("Boşta", "Idle"),
+            Status::Dnd => ts!("Rahatsız etmeyin", "Do not disturb"),
+            Status::Invisible => ts!("Görünmez", "Invisible"),
         }
     }
 }
@@ -45,10 +45,10 @@ pub enum Presence {
 impl Presence {
     pub fn label(self) -> &'static str {
         match self {
-            Presence::Online => "Çevrimiçi",
-            Presence::Idle => "Boşta",
-            Presence::Dnd => "Rahatsız etmeyin",
-            Presence::Offline => "Çevrimdışı",
+            Presence::Online => ts!("Çevrimiçi", "Online"),
+            Presence::Idle => ts!("Boşta", "Idle"),
+            Presence::Dnd => ts!("Rahatsız etmeyin", "Do not disturb"),
+            Presence::Offline => ts!("Çevrimdışı", "Offline"),
         }
     }
 
@@ -74,6 +74,46 @@ text_enum! {
         Compact => "compact",
         Cozy => "cozy",
     }
+}
+
+text_enum! {
+    /// Hangi mesajlar için bildirim gelsin?
+    NotifyLevel {
+        All => "all",
+        /// Anıldığım mesajlar ve birebir mesajlar.
+        Mentions => "mentions",
+        /// Sessiz.
+        None => "none",
+    }
+}
+
+impl NotifyLevel {
+    pub fn label(self) -> &'static str {
+        match self {
+            NotifyLevel::All => ts!("Bütün mesajlar", "All messages"),
+            NotifyLevel::Mentions => ts!("Sadece anıldığımda", "Only when mentioned"),
+            NotifyLevel::None => ts!("Sessiz", "Muted"),
+        }
+    }
+}
+
+/// Bir sunucu, kanal ya da sohbet için ayrı bildirim tercihi.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NotifyOverride {
+    pub target_id: Uuid,
+    pub level: NotifyLevel,
+}
+
+/// `PUT /api/notifications/{id}`. `None`: ayrı tercihi kaldır.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetNotify {
+    pub level: Option<NotifyLevel>,
+}
+
+/// `POST /api/users/me/delete`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteAccount {
+    pub password: String,
 }
 
 /// Giriş yapmış kullanıcının kendisi hakkındaki tüm bilgiler (ayarlar dahil).
@@ -108,6 +148,8 @@ pub struct Settings {
     pub show_typing: bool,
     /// Okundu bilgisi. Kapalıysa başkalarınınkini de göremez. Varsayılan kapalı.
     pub send_read_receipts: bool,
+    /// Ayrı tercih verilmemiş yerlerde geçerli bildirim tercihi.
+    pub notify_level: NotifyLevel,
 }
 
 /// Başka bir kullanıcının herkese açık profili.
@@ -163,4 +205,6 @@ pub struct UpdateSettings {
     pub show_typing: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_read_receipts: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_level: Option<NotifyLevel>,
 }

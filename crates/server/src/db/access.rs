@@ -1,6 +1,7 @@
 //! Bir üyenin bir sunucudaki yetkileri. Hesabın kendisi `shared::roles` içinde;
 //! burada gereken veriler yüklenir ve kontrol edilir.
 
+use shared::ts;
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
@@ -107,7 +108,7 @@ impl Access {
     pub async fn load(db: &PgPool, server_id: Uuid, user_id: Uuid) -> AppResult<Self> {
         let server = ServerRow::for_member(db, server_id, user_id).await?;
         let roles = roles(db, server_id).await?;
-        let standing = standings(db, &server).await?.remove(&user_id).ok_or_else(|| AppError::not_found("Sunucu bulunamadı."))?;
+        let standing = standings(db, &server).await?.remove(&user_id).ok_or_else(|| AppError::not_found(ts!("Sunucu bulunamadı.", "Server not found.")))?;
         Ok(Self { server, roles, standing })
     }
 
@@ -115,7 +116,7 @@ impl Access {
     pub async fn require(db: &PgPool, server_id: Uuid, user_id: Uuid, perm: Perm) -> AppResult<Self> {
         let access = Self::load(db, server_id, user_id).await?;
         if !access.can(perm) {
-            return Err(AppError::forbidden("Bu işlem için yetkin yok."));
+            return Err(AppError::forbidden(ts!("Bu işlem için yetkin yok.", "You don't have permission to do that.")));
         }
         Ok(access)
     }
@@ -138,7 +139,7 @@ impl Access {
     }
 
     pub fn role(&self, id: Uuid) -> AppResult<&Role> {
-        self.roles.iter().find(|r| r.id == id).ok_or_else(|| AppError::not_found("Rol bulunamadı."))
+        self.roles.iter().find(|r| r.id == id).ok_or_else(|| AppError::not_found(ts!("Rol bulunamadı.", "Role not found.")))
     }
 
     /// Kanal listesinden görebildiklerini bırakır.
@@ -190,7 +191,7 @@ pub fn clean_overrides(access: &Access, mine: Permissions, old: &[Override], new
         access.role(o.role_id)?;
         let (allow, deny) = (o.allow & allowed, o.deny & allowed);
         if out.iter().any(|x| x.role_id == o.role_id) || (allow & deny) != Permissions::NONE {
-            return Err(AppError::bad_request("invalid_permissions", "Kanal izinleri geçersiz."));
+            return Err(AppError::bad_request("invalid_permissions", ts!("Kanal izinleri geçersiz.", "Invalid channel permissions.")));
         }
         if (allow | deny) != Permissions::NONE {
             out.push(Override { role_id: o.role_id, allow, deny });
@@ -202,7 +203,7 @@ pub fn clean_overrides(access: &Access, mine: Permissions, old: &[Override], new
     for role in &access.roles {
         let ((a1, d1), (a2, d2)) = (get(old, role.id), get(&out, role.id));
         if !mine.contains((a1 ^ a2) | (d1 ^ d2)) {
-            return Err(AppError::forbidden("Kendinde olmayan bir kanal iznini değiştiremezsin."));
+            return Err(AppError::forbidden(ts!("Kendinde olmayan bir kanal iznini değiştiremezsin.", "You can't change a channel permission you don't have.")));
         }
     }
     Ok(out)

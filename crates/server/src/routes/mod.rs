@@ -7,6 +7,7 @@ mod invites;
 mod message_extras;
 mod messages;
 mod moderation;
+mod notifications;
 mod roles;
 mod servers;
 mod social;
@@ -40,6 +41,9 @@ pub fn router(state: AppState) -> Router {
         .route("/users/me/status", put(users::update_status))
         .route("/users/me/settings", patch(users::update_settings))
         .route("/users/me/avatar", put(users::upload_avatar).delete(users::delete_avatar).layer(image_limit()))
+        .route("/users/me/delete", post(users::delete_account))
+        .route("/notifications", get(notifications::list))
+        .route("/notifications/{id}", put(notifications::set))
         .route("/users/search", get(social::search_users))
         .route("/users/{id}", get(users::get_user))
         // Arkadaşlık, engelleme, DM
@@ -74,6 +78,8 @@ pub fn router(state: AppState) -> Router {
         // Mesajlar: id bir kanal ya da sohbet (DM) olabilir
         .route("/channels/{id}/messages", get(messages::list).post(messages::send))
         .route("/channels/{id}/read", put(messages::mark_read))
+        .route("/channels/{id}/reads", get(messages::reads))
+        .route("/channels/{id}/typing", post(messages::typing))
         .route("/unread", get(messages::unread))
         .route("/messages/{id}", patch(messages::edit).delete(messages::delete))
         .route("/messages/{id}/reactions/{emoji}", put(messages::add_reaction).delete(messages::remove_reaction))

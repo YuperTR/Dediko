@@ -1,5 +1,7 @@
 //! Sunucular ve üyelik.
 
+use shared::t;
+use shared::ts;
 use axum::{
     Json,
     body::Bytes,
@@ -30,7 +32,7 @@ fn validate_server_name(name: &str) -> AppResult<String> {
     if !(SERVER_NAME_MIN..=SERVER_NAME_MAX).contains(&len) {
         return Err(AppError::bad_request(
             "invalid_name",
-            format!("Sunucu adı {SERVER_NAME_MIN}-{SERVER_NAME_MAX} karakter olmalı."),
+            t!("Sunucu adı {SERVER_NAME_MIN}-{SERVER_NAME_MAX} karakter olmalı.", "Server name must be {SERVER_NAME_MIN}-{SERVER_NAME_MAX} characters."),
         ));
     }
     Ok(name)
@@ -179,7 +181,7 @@ pub async fn leave(State(state): State<AppState>, auth: AuthUser, Path(id): Path
     if server.owner_id == auth.user.id {
         return Err(AppError::bad_request(
             "owner_cannot_leave",
-            "Sunucu sahibi sunucudan ayrılamaz. Sunucuyu silebilirsin.",
+            ts!("Sunucu sahibi sunucudan ayrılamaz. Sunucuyu silebilirsin.", "The owner can't leave the server. You can delete it instead."),
         ));
     }
     sqlx::query("DELETE FROM server_members WHERE server_id = $1 AND user_id = $2")

@@ -4,6 +4,8 @@
 
 mod list;
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Channel, Member, Message, Perm, ServerDetail};
 
@@ -11,7 +13,7 @@ use super::{MemberGroups, SettingsTab, cap, use_words};
 use crate::{
     Route,
     components::{Avatar, Glyph, Icon, ServerIcon, local_time, name_hue},
-    pages::{ChannelChat, Dialog, HeaderTools, MessageActions, MessageContent, Reactions, ReplyQuote, channel_glyph},
+    pages::{ChannelChat, Dialog, HeaderTools, MessageActions, MessageContent, ReadMark, Reactions, ReplyQuote, channel_glyph},
     session::use_session,
     store::{Connection, Rights, use_store},
 };
@@ -24,7 +26,7 @@ pub fn Shell() -> Element {
     rsx! {
         div { class: "shell",
             if *store.connection.read() == Connection::Reconnecting {
-                div { class: "connection-banner", role: "status", "Bağlantı koptu, yeniden bağlanılıyor..." }
+                div { class: "connection-banner", role: "status", {ts!("Bağlantı koptu, yeniden bağlanılıyor...", "Connection lost, reconnecting...")} }
             }
             Outlet::<Route> {}
         }
@@ -47,7 +49,7 @@ pub fn HomeLayout() -> Element {
                 section { class: "channel-view",
                     div { class: "pane-message muted",
                         Icon { glyph: Glyph::People, size: 48 }
-                        "Yazışmak için bir kişi seç."
+                        {ts!("Yazışmak için bir kişi seç.", "Pick someone to chat with.")}
                     }
                 }
             } else {
@@ -83,15 +85,15 @@ pub fn ServerView(
                     Some(c) => rsx! {
                         div { key: "{c.id}", class: "channel-content",
                             header { class: "channel-header",
-                                Link { class: "icon-button back-link", to: Route::ServerPage { id }, title: "Kanallara dön",
+                                Link { class: "icon-button back-link", to: Route::ServerPage { id }, title: ts!("Kanallara dön", "Back to channels"),
                                     Icon { glyph: Glyph::Back }
                                 }
-                                button { class: "header-person", title: "{cap(w.base)} bilgisi", aria_expanded: info(),
+                                button { class: "header-person", title: t!("{0} bilgisi", "{0} info", cap(w.base)), aria_expanded: info(),
                                     onclick: move |_| info.toggle(),
                                     div { class: "channel-avatar", Icon { glyph: channel_glyph(c.kind) } }
                                     div { class: "member-text",
                                         h2 { "{c.name}" }
-                                        small { class: "muted ellipsis", "{server.name} · {member_count} üye" }
+                                        small { class: "muted ellipsis", {t!("{0} · {member_count} üye", "{0} · {member_count} members", server.name)} }
                                     }
                                 }
                                 HeaderTools {}
@@ -103,34 +105,34 @@ pub fn ServerView(
                         div { class: "pane-message muted",
                             ServerIcon { name: server.name.clone(), url: server.icon_url.clone(), size: 72 }
                             h2 { "{server.name}" }
-                            "Mesajları görmek için bir kanal seç."
+                            {ts!("Mesajları görmek için bir kanal seç.", "Pick a channel to see messages.")}
                         }
                     },
                 }
             }
             if info() && active.is_some() {
-                aside { class: "info-pane", aria_label: "{cap(w.base)} bilgisi",
+                aside { class: "info-pane", aria_label: t!("{0} bilgisi", "{0} info", cap(w.base)),
                     header { class: "channel-header",
-                        button { class: "icon-button", title: "Kapat", onclick: move |_| info.set(false), Icon { glyph: Glyph::Close } }
-                        h2 { "{cap(w.base)} bilgisi" }
+                        button { class: "icon-button", title: ts!("Kapat", "Close"), onclick: move |_| info.set(false), Icon { glyph: Glyph::Close } }
+                        h2 { {t!("{0} bilgisi", "{0} info", cap(w.base))} }
                     }
                     div { class: "info-body",
                         div { class: "info-hero",
                             ServerIcon { name: server.name.clone(), url: server.icon_url.clone(), size: 96 }
                             h2 { "{server.name}" }
-                            p { class: "muted", "{member_count} üye" }
+                            p { class: "muted", {t!("{member_count} üye", "{member_count} members")} }
                         }
                         if let Some((name, topic)) = active.as_ref().and_then(|c| Some((&c.name, c.topic.as_ref()?))) {
-                            section { h3 { class: "muted", "#{name} konusu" } p { class: "pre-wrap", "{topic}" } }
+                            section { h3 { class: "muted", {t!("#{name} konusu", "#{name} topic")} } p { class: "pre-wrap", "{topic}" } }
                         }
                         if rights.can(Perm::CreateInvite) {
                             button { class: "info-action", onclick: move |_| dialog.set(Some(Dialog::Invite)),
-                                Icon { glyph: Glyph::Invite } "Davet bağlantısı paylaş"
+                                Icon { glyph: Glyph::Invite } {ts!("Davet bağlantısı paylaş", "Share an invite link")}
                             }
                         }
                         Link { class: "button info-action", to: Route::ServerSettingsPage { id },
                             Icon { glyph: if rights.has_settings() { Glyph::Gear } else { Glyph::Door } }
-                            if rights.has_settings() { "{cap(w.base)} ayarları" } else { "{cap(w.abl)} ayrıl" }
+                            if rights.has_settings() { {t!("{0} ayarları", "{0} settings", cap(w.base))} } else { {cap(&t!("{0} ayrıl", "leave {0}", w.abl))} }
                         }
                         MemberGroups { server_id: id, members }
                     }
@@ -168,7 +170,7 @@ pub fn MessageRow(message: Message, grouped: bool, mine: bool, show_author: bool
                 MessageContent { message: message.clone() }
                 span { class: "bubble-meta",
                     time { title: "{full_time}", {local_time(message.created_at, "%H:%M")} }
-                    if mine { span { title: "Gönderildi", Icon { glyph: Glyph::Check, size: 14 } } }
+                    if mine { ReadMark { channel: message.channel_id, message: message.id } }
                 }
                 Reactions { message: message.clone() }
             }
@@ -197,7 +199,7 @@ pub fn SettingsFrame(
             onkeydown: move |e| if e.key() == Key::Escape { on_close.call(()) },
             aside { class: "side-pane",
                 header { class: "side-header",
-                    button { class: "icon-button settings-close", title: "Geri (Esc)", onclick: move |_| on_close.call(()),
+                    button { class: "icon-button settings-close", title: ts!("Geri (Esc)", "Back (Esc)"), onclick: move |_| on_close.call(()),
                         Icon { glyph: Glyph::Back }
                     }
                     h1 { "{title}" }
@@ -218,7 +220,7 @@ pub fn SettingsFrame(
             }
             main { class: "channel-view",
                 header { class: "channel-header",
-                    button { class: "icon-button back-link", title: "Bölümlere dön", onclick: move |_| open.set(false),
+                    button { class: "icon-button back-link", title: ts!("Bölümlere dön", "Back to sections"), onclick: move |_| open.set(false),
                         Icon { glyph: Glyph::Back }
                     }
                     h2 { {tabs.get(active).map(|t| t.label.clone())} }

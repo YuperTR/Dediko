@@ -1,5 +1,7 @@
 //! Davet bağlantısı sayfası: /invite/{kod}
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 
 use crate::{
@@ -19,11 +21,11 @@ pub fn InvitePage(code: String) -> Element {
     let mut busy = use_signal(|| false);
 
     let content = match &*preview.read() {
-        None => rsx! { p { class: "muted", "Davet kontrol ediliyor..." } },
+        None => rsx! { p { class: "muted", {ts!("Davet kontrol ediliyor...", "Checking invite...")} } },
         Some(Err(e)) => rsx! {
-            h1 { "Davet geçersiz" }
+            h1 { {ts!("Davet geçersiz", "Invalid invite")} }
             p { class: "muted", "{e.message}" }
-            Link { class: "button", to: Route::Home {}, "Ana sayfaya dön" }
+            Link { class: "button", to: Route::Home {}, {ts!("Ana sayfaya dön", "Back to home")} }
         },
         Some(Ok(p)) => {
             let p = p.clone();
@@ -31,12 +33,12 @@ pub fn InvitePage(code: String) -> Element {
             let code = p.code.clone();
             rsx! {
                 ServerIcon { name: p.server.name.clone(), url: p.server.icon_url.clone(), size: 80 }
-                p { class: "muted", "Seni şu {w.dat} davet ettiler:" }
+                p { class: "muted", {t!("Seni şu {0} davet ettiler:", "You've been invited to this {0}:", w.dat)} }
                 h1 { "{p.server.name}" }
-                p { class: "muted", "{p.member_count} üye" }
+                p { class: "muted", {t!("{0} üye", "{0} members", p.member_count)} }
                 ErrorBox { message: error() }
                 if p.already_member {
-                    Link { class: "button primary", to: Route::ServerPage { id: server_id }, "Zaten üyesin, {w.dat} git" }
+                    Link { class: "button primary", to: Route::ServerPage { id: server_id }, {t!("Zaten üyesin, {0} git", "Already a member, go to {0}", w.dat)} }
                 } else {
                     button { class: "primary", disabled: busy(),
                         onclick: move |_| {
@@ -53,7 +55,7 @@ pub fn InvitePage(code: String) -> Element {
                                 busy.set(false);
                             });
                         },
-                        if busy() { "Katılınıyor..." } else { "{cap(w.dat)} katıl" }
+                        if busy() { {ts!("Katılınıyor...", "Joining...")} } else { {cap(&t!("{0} katıl", "join a {0}", w.dat))} }
                     }
                 }
             }

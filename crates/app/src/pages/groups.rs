@@ -1,5 +1,7 @@
 //! Grup sohbeti: kurma penceresi ve grup bilgisi.
 
+use shared::t;
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Conversation, GROUP_MEMBERS_MAX, GROUP_NAME_MAX, PublicUser, RelationKind, search_key};
 use uuid::Uuid;
@@ -27,10 +29,10 @@ fn FriendPicker(chosen: Signal<Vec<Uuid>>, except: Vec<Uuid>, max: usize) -> Ele
     let none = friends.is_empty();
     rsx! {
         if none {
-            p { class: "muted", "Eklenebilecek arkadaşın yok. Gruba sadece arkadaşların eklenebilir." }
+            p { class: "muted", {ts!("Eklenebilecek arkadaşın yok. Gruba sadece arkadaşların eklenebilir.", "No friends to add. Only your friends can be added to a group.")} }
         } else {
-            input { r#type: "search", value: "{query}", placeholder: "Arkadaş ara", aria_label: "Arkadaş ara", oninput: move |e| query.set(e.value()) }
-            div { class: "pick-list", role: "group", aria_label: "Arkadaşlar",
+            input { r#type: "search", value: "{query}", placeholder: ts!("Arkadaş ara", "Search friends"), aria_label: ts!("Arkadaş ara", "Search friends"), oninput: move |e| query.set(e.value()) }
+            div { class: "pick-list", role: "group", aria_label: ts!("Arkadaşlar", "Friends"),
                 for u in friends.into_iter().filter(|u| search_key(u.name()).contains(&q) || search_key(&u.username).contains(&q)) {
                     {
                         let on = chosen.read().contains(&u.id);
@@ -80,15 +82,15 @@ pub fn GroupModal(on_close: EventHandler<()>) -> Element {
         }
     };
     rsx! {
-        Modal { title: "Yeni grup", on_close,
+        Modal { title: ts!("Yeni grup", "New group"), on_close,
             form { class: "stack", onsubmit: submit,
-                label { "Grup adı (isteğe bağlı)"
-                    input { value: "{name}", autofocus: true, maxlength: "{GROUP_NAME_MAX}", placeholder: "ör. Proje ekibi", oninput: move |e| name.set(e.value()) }
+                label { {ts!("Grup adı (isteğe bağlı)", "Group name (optional)")}
+                    input { value: "{name}", autofocus: true, maxlength: "{GROUP_NAME_MAX}", placeholder: ts!("ör. Proje ekibi", "e.g. Project team"), oninput: move |e| name.set(e.value()) }
                 }
                 FriendPicker { chosen, except: vec![], max: GROUP_MEMBERS_MAX - 1 }
                 ErrorBox { message: error() }
                 button { class: "primary", r#type: "submit", disabled: busy() || chosen.read().is_empty(),
-                    if chosen.read().is_empty() { "Grubu kur" } else { "{chosen.read().len()} kişiyle grubu kur" } }
+                    if chosen.read().is_empty() { {ts!("Grubu kur", "Create group")} } else { {t!("{0} kişiyle grubu kur", "Create group with {0}", chosen.read().len())} } }
             }
         }
     }
@@ -114,7 +116,7 @@ pub fn GroupInfo(group: Conversation, on_close: EventHandler<()>) -> Element {
     let old_name = group.name.clone().unwrap_or_default();
 
     rsx! {
-        Modal { title: "Grup bilgisi", on_close,
+        Modal { title: ts!("Grup bilgisi", "Group info"), on_close,
             div { class: "stack",
                 form { class: "row",
                     onsubmit: move |e: FormEvent| async move {
@@ -122,26 +124,26 @@ pub fn GroupInfo(group: Conversation, on_close: EventHandler<()>) -> Element {
                         busy.set(true);
                         report(api::rename_group(id, name()).await.map(|c| store.apply(Event::ConversationUpdated(c))));
                     },
-                    input { value: "{name}", maxlength: "{GROUP_NAME_MAX}", aria_label: "Grup adı", placeholder: "Grup adı", oninput: move |e| name.set(e.value()) }
-                    button { r#type: "submit", disabled: busy() || name.read().trim() == old_name, "Kaydet" }
+                    input { value: "{name}", maxlength: "{GROUP_NAME_MAX}", aria_label: ts!("Grup adı", "Group name"), placeholder: ts!("Grup adı", "Group name"), oninput: move |e| name.set(e.value()) }
+                    button { r#type: "submit", disabled: busy() || name.read().trim() == old_name, {ts!("Kaydet", "Save")} }
                 }
-                h3 { "Üyeler ({group.members.len() + 1})" }
+                h3 { {t!("Üyeler ({0})", "Members ({0})", group.members.len() + 1)} }
                 div { class: "pick-list",
                     div { class: "pick-row",
                         Avatar { name: me.name().to_string(), url: me.avatar_url.clone(), size: 32 }
-                        span { class: "ellipsis", "{me.name()} " small { class: "muted", "sen" } }
-                        if owner == my_id { span { class: "owner-badge", title: "Grubu yönetiyor", Icon { glyph: Glyph::Crown, size: 14 } } }
+                        span { class: "ellipsis", "{me.name()} " small { class: "muted", {ts!("sen", "you")} } }
+                        if owner == my_id { span { class: "owner-badge", title: ts!("Grubu yönetiyor", "Group owner"), Icon { glyph: Glyph::Crown, size: 14 } } }
                     }
                     for u in group.members.iter().cloned() {
                         div { key: "{u.id}", class: "pick-row",
                             Avatar { name: u.name().to_string(), url: u.avatar_url.clone(), size: 32, presence: u.presence }
                             span { class: "ellipsis", "{u.name()} " small { class: "muted", "@{u.username}" } }
-                            if owner == u.id { span { class: "owner-badge", title: "Grubu yönetiyor", Icon { glyph: Glyph::Crown, size: 14 } } }
+                            if owner == u.id { span { class: "owner-badge", title: ts!("Grubu yönetiyor", "Group owner"), Icon { glyph: Glyph::Crown, size: 14 } } }
                             if owner == my_id {
                                 button { class: "pick-action", disabled: busy(), onclick: move |_| async move {
                                         busy.set(true);
                                         report(api::remove_from_group(id, u.id).await);
-                                    }, "Çıkar" }
+                                    }, {ts!("Çıkar", "Remove")} }
                             }
                         }
                     }
@@ -160,11 +162,11 @@ pub fn GroupInfo(group: Conversation, on_close: EventHandler<()>) -> Element {
                             adding.set(result.is_err());
                             chosen.set(vec![]);
                             report(result);
-                        }, "Seçilenleri ekle" }
+                        }, {ts!("Seçilenleri ekle", "Add selected")} }
                 }
                 ErrorBox { message: error() }
                 div { class: "row",
-                    if !adding() { button { onclick: move |_| adding.set(true), Icon { glyph: Glyph::Invite, size: 18 } "Kişi ekle" } }
+                    if !adding() { button { onclick: move |_| adding.set(true), Icon { glyph: Glyph::Invite, size: 18 } {ts!("Kişi ekle", "Add people")} } }
                     if leaving() {
                         button { class: "danger", disabled: busy(), onclick: move |_| async move {
                                 busy.set(true);
@@ -172,10 +174,10 @@ pub fn GroupInfo(group: Conversation, on_close: EventHandler<()>) -> Element {
                                     Ok(()) => { on_close.call(()); store.apply(Event::ConversationRemoved { conversation_id: id }) }
                                     Err(e) => report(Err(e)),
                                 }
-                            }, "Evet, ayrıl" }
-                        button { onclick: move |_| leaving.set(false), "Vazgeç" }
+                            }, {ts!("Evet, ayrıl", "Yes, leave")} }
+                        button { onclick: move |_| leaving.set(false), {ts!("Vazgeç", "Cancel")} }
                     } else {
-                        button { class: "danger", onclick: move |_| leaving.set(true), Icon { glyph: Glyph::Door, size: 18 } "Gruptan ayrıl" }
+                        button { class: "danger", onclick: move |_| leaving.set(true), Icon { glyph: Glyph::Door, size: 18 } {ts!("Gruptan ayrıl", "Leave group")} }
                     }
                 }
             }

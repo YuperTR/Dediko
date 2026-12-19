@@ -3,6 +3,7 @@ mod icon;
 mod layout_picker;
 mod markdown;
 
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Presence, Status};
 
@@ -107,7 +108,7 @@ pub fn Modal(title: String, on_close: EventHandler<()>, children: Element) -> El
                 onclick: move |e| e.stop_propagation(),
                 header {
                     h2 { "{title}" }
-                    button { class: "icon-button", aria_label: "Kapat", onclick: move |_| on_close.call(()), Icon { glyph: Glyph::Close } }
+                    button { class: "icon-button", aria_label: ts!("Kapat", "Close"), onclick: move |_| on_close.call(()), Icon { glyph: Glyph::Close } }
                 }
                 {children}
             }
@@ -132,7 +133,7 @@ pub fn Menu(label: String, on_close: EventHandler<()>, children: Element) -> Ele
 /// Dosyanın içeriğini okur. `FileData::read_bytes`, okunamayan dosyada (sürüklenen
 /// klasör, bu arada silinmiş dosya) hiç yanıt vermediği için tarayıcıya doğrudan sorulur.
 pub async fn read_file(file: &dioxus::html::FileData) -> Result<Vec<u8>, String> {
-    let failed = || "Dosya okunamadı. Klasörler eklenemez.".to_string();
+    let failed = || ts!("Dosya okunamadı. Klasörler eklenemez.", "Couldn't read the file. Folders can't be added.").to_string();
     #[cfg(target_arch = "wasm32")]
     if let Some(f) = file.inner().downcast_ref::<web_sys::File>() {
         let buffer = wasm_bindgen_futures::JsFuture::from(f.array_buffer()).await.map_err(|_| failed())?;
@@ -145,10 +146,10 @@ pub async fn read_file(file: &dioxus::html::FileData) -> Result<Vec<u8>, String>
 pub async fn read_image(file: dioxus::html::FileData) -> Result<(Vec<u8>, String), String> {
     let content_type = file.content_type().unwrap_or_default();
     if !shared::AVATAR_TYPES.contains(&content_type.as_str()) {
-        return Err("Sadece PNG, JPEG, WebP ya da GIF yüklenebilir.".into());
+        return Err(ts!("Sadece PNG, JPEG, WebP ya da GIF yüklenebilir.", "Only PNG, JPEG, WebP or GIF can be uploaded.").into());
     }
     if file.size() > shared::AVATAR_MAX_BYTES as u64 {
-        return Err("Resim en fazla 5 MB olabilir.".into());
+        return Err(ts!("Resim en fazla 5 MB olabilir.", "Images can be at most 5 MB.").into());
     }
     let bytes = read_file(&file).await?;
     Ok((bytes, content_type))
@@ -186,7 +187,7 @@ pub fn short_date(t: chrono::DateTime<chrono::Utc>) -> String {
     if day == today {
         local_time(t, "%H:%M")
     } else if Some(day) == today.pred_opt() {
-        "Dün".into()
+        ts!("Dün", "Yesterday").into()
     } else {
         local_time(t, "%d.%m.%Y")
     }

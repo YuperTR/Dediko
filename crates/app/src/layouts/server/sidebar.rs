@@ -1,5 +1,6 @@
 //! Sol kenar çubuğu: sunucudayken kanallar, dışarıdayken DM'ler; altta kullanıcı paneli.
 
+use shared::ts;
 use dioxus::prelude::*;
 use shared::{Category, Channel, Conversation, Perm, ServerDetail};
 use uuid::Uuid;
@@ -8,7 +9,7 @@ use super::super::ServerMenu;
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon, Menu, presence_of},
-    pages::{Dialog, GroupModal, SavedButton, StatusPicker, channel_glyph},
+    pages::{MutedIcon, Dialog, GroupModal, SavedButton, StatusPicker, channel_glyph},
     session::use_session,
     store::{Rights, use_store},
 };
@@ -33,25 +34,25 @@ pub fn HomeLayout() -> Element {
             aside { class: "channel-sidebar",
                 nav { class: "home-links",
                     Link { class: nav_class(matches!(route, Route::Home {})), to: Route::Home {},
-                        Icon { glyph: Glyph::Home } span { "Ana sayfa" }
+                        Icon { glyph: Glyph::Home } span { {ts!("Ana sayfa", "Home")} }
                     }
                     Link { class: nav_class(matches!(route, Route::FriendsPage {})), to: Route::FriendsPage {},
-                        Icon { glyph: Glyph::People } span { "Arkadaşlar" }
-                        if incoming > 0 { span { class: "badge", title: "Bekleyen istek", "{incoming}" } }
+                        Icon { glyph: Glyph::People } span { {ts!("Arkadaşlar", "Friends")} }
+                        if incoming > 0 { span { class: "badge", title: ts!("Bekleyen istek", "Pending requests"), "{incoming}" } }
                     }
                     SavedButton { class: "home-link" }
                 }
                 div { class: "category-header dm-heading",
-                    span { "Direkt mesajlar" }
-                    Link { class: "icon-button", to: Route::FriendsPage {}, title: "Yeni sohbet", Icon { glyph: Glyph::Plus, size: 16 } }
-                    button { class: "icon-button", title: "Yeni grup", onclick: move |_| new_group.set(true), Icon { glyph: Glyph::People, size: 16 } }
+                    span { {ts!("Direkt mesajlar", "Direct messages")} }
+                    Link { class: "icon-button", to: Route::FriendsPage {}, title: ts!("Yeni sohbet", "New chat"), Icon { glyph: Glyph::Plus, size: 16 } }
+                    button { class: "icon-button", title: ts!("Yeni grup", "New group"), onclick: move |_| new_group.set(true), Icon { glyph: Glyph::People, size: 16 } }
                 }
-                nav { class: "channel-list dm-list", aria_label: "Direkt mesajlar",
+                nav { class: "channel-list dm-list", aria_label: ts!("Direkt mesajlar", "Direct messages"),
                     for c in store.conversations.read().iter().cloned() {
                         ConversationItem { key: "{c.id}", active: active == Some(c.id), conversation: c, my_id }
                     }
                     if store.social_loaded() && store.conversations.read().is_empty() {
-                        p { class: "muted empty-note", "Henüz sohbetin yok. Arkadaşlar sayfasından birine yazabilirsin." }
+                        p { class: "muted empty-note", {ts!("Henüz sohbetin yok. Arkadaşlar sayfasından birine yazabilirsin.", "No chats yet. You can message someone from the Friends page.")} }
                     }
                 }
                 UserPanel {}
@@ -76,7 +77,8 @@ fn ConversationItem(conversation: Conversation, active: bool, my_id: Option<Uuid
                 span { class: "member-name", "{title}" }
                 if let Some(p) = preview { small { class: "muted ellipsis", "{p}" } }
             }
-            CountBadge { count: unread, label: "okunmamış mesaj" }
+            MutedIcon { target: conversation.id }
+            CountBadge { count: unread, label: ts!("okunmamış mesaj", "unread messages") }
         }
     }
 }
@@ -94,7 +96,7 @@ pub fn ChannelSidebar(server: ServerDetail, active: Option<Uuid>, rights: Rights
                     Icon { glyph: Glyph::Chevron, size: 16 }
                 }
                 if rights.can(Perm::CreateInvite) {
-                    button { class: "icon-button", title: "Arkadaşlarını davet et", onclick: move |_| dialog.set(Some(Dialog::Invite)),
+                    button { class: "icon-button", title: ts!("Arkadaşlarını davet et", "Invite your friends"), onclick: move |_| dialog.set(Some(Dialog::Invite)),
                         Icon { glyph: Glyph::Invite }
                     }
                 }
@@ -102,7 +104,7 @@ pub fn ChannelSidebar(server: ServerDetail, active: Option<Uuid>, rights: Rights
                     ServerMenu { server_id: server.id, rights, dialog, on_close: move |_| menu.set(false) }
                 }
             }
-            nav { class: "channel-list", aria_label: "Kanallar",
+            nav { class: "channel-list", aria_label: ts!("Kanallar", "Channels"),
                 for c in server.channels_in(None).cloned() {
                     ChannelItem { key: "{c.id}", channel: c, active, rights, dialog }
                 }
@@ -143,10 +145,10 @@ fn CategoryGroup(
                 }
                 if rights.can(Perm::ManageChannels) {
                     span { class: "hover-actions",
-                        button { class: "icon-button", title: "Kategoriyi düzenle",
+                        button { class: "icon-button", title: ts!("Kategoriyi düzenle", "Edit category"),
                             onclick: move |_| dialog.set(Some(Dialog::EditCategory(category.clone()))),
                             Icon { glyph: Glyph::Pencil, size: 14 } }
-                        button { class: "icon-button", title: "Kanal oluştur",
+                        button { class: "icon-button", title: ts!("Kanal oluştur", "Create channel"),
                             onclick: move |_| dialog.set(Some(Dialog::CreateChannel(Some(id)))),
                             Icon { glyph: Glyph::Plus, size: 14 } }
                     }
@@ -168,11 +170,12 @@ fn ChannelItem(channel: Channel, active: Option<Uuid>, rights: Rights, dialog: S
             Link { to: Route::ChannelPage { id: channel.server_id, channel: channel.id },
                 Icon { glyph: channel_glyph(channel.kind), size: 18 }
                 span { class: "channel-name", "{channel.name}" }
-                if channel.is_private { span { title: "Özel kanal", Icon { glyph: Glyph::Lock, size: 13 } } }
-                CountBadge { count: mentions, label: "mesajda anıldın" }
+                if channel.is_private { span { title: ts!("Özel kanal", "Private channel"), Icon { glyph: Glyph::Lock, size: 13 } } }
+                MutedIcon { target: channel.id }
+                CountBadge { count: mentions, label: ts!("mesajda anıldın", "mentions") }
             }
             if rights.can(Perm::ManageChannels) {
-                button { class: "icon-button hover-actions", title: "Kanalı düzenle",
+                button { class: "icon-button hover-actions", title: ts!("Kanalı düzenle", "Edit channel"),
                     onclick: move |_| dialog.set(Some(Dialog::EditChannel(channel.clone()))),
                     Icon { glyph: Glyph::Pencil, size: 14 } }
             }
@@ -191,11 +194,11 @@ fn UserPanel() -> Element {
     rsx! {
         div { class: "user-panel",
             if open() {
-                Menu { label: "Durum", on_close: move |_| open.set(false),
+                Menu { label: ts!("Durum", "Status"), on_close: move |_| open.set(false),
                     StatusPicker { on_done: move |_| open.set(false) }
                 }
             }
-            button { class: "user-panel-main", title: "Durumunu değiştir", aria_expanded: open(),
+            button { class: "user-panel-main", title: ts!("Durumunu değiştir", "Change your status"), aria_expanded: open(),
                 onclick: move |_| open.toggle(),
                 Avatar { name: me.name().to_string(), url: me.avatar_url.clone(), size: 34, presence: presence_of(me.status) }
                 div { class: "member-text",
@@ -203,7 +206,7 @@ fn UserPanel() -> Element {
                     small { class: "muted ellipsis", "{status}" }
                 }
             }
-            Link { class: "icon-button", to: Route::Settings {}, title: "Ayarlar", Icon { glyph: Glyph::Gear } }
+            Link { class: "icon-button", to: Route::Settings {}, title: ts!("Ayarlar", "Settings"), Icon { glyph: Glyph::Gear } }
         }
     }
 }

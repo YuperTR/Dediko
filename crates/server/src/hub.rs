@@ -68,6 +68,11 @@ impl Hub {
         }
     }
 
+    /// Kullanıcının bütün bağlantılarını kapatır (hesap silinince).
+    pub fn close_user(&self, user_id: Uuid) {
+        self.connections.lock().unwrap().remove(&user_id);
+    }
+
     pub fn is_online(&self, user_id: Uuid) -> bool {
         self.connections.lock().unwrap().contains_key(&user_id)
     }

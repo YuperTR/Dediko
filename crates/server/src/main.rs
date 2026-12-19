@@ -3,6 +3,7 @@ mod config;
 mod db;
 mod error;
 mod hub;
+mod lang;
 mod previews;
 mod routes;
 mod uploads;
@@ -34,6 +35,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
+    lang::init();
     let config = config::Config::from_env()?;
 
     let db = PgPoolOptions::new()
@@ -55,6 +57,7 @@ async fn main() -> anyhow::Result<()> {
 
     let addr = config.addr.clone();
     let app = routes::router(AppState { db, config: Arc::new(config), hub: Arc::default(), web: previews::client()? })
+        .layer(axum::middleware::from_fn(lang::from_request))
         .layer(cors)
         .layer(TraceLayer::new_for_http());
 

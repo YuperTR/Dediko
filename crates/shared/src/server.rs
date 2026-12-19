@@ -1,5 +1,6 @@
 //! Sunucular, kategoriler, kanallar, üyeler ve davetler.
 
+use crate::ts;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -25,9 +26,9 @@ text_enum! {
 impl ChannelKind {
     pub fn label(self) -> &'static str {
         match self {
-            ChannelKind::Text => "Metin kanalı",
-            ChannelKind::Announcement => "Duyuru kanalı",
-            ChannelKind::Voice => "Sesli kanal",
+            ChannelKind::Text => ts!("Metin kanalı", "Text channel"),
+            ChannelKind::Announcement => ts!("Duyuru kanalı", "Announcement channel"),
+            ChannelKind::Voice => ts!("Sesli kanal", "Voice channel"),
         }
     }
 }

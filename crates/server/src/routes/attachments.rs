@@ -1,5 +1,6 @@
 //! Mesajlara eklenen dosyalar: önce yüklenir, sonra mesajla birlikte gönderilir.
 
+use shared::ts;
 use axum::{
     Json,
     body::Bytes,
@@ -47,10 +48,10 @@ pub async fn upload(
     body: Bytes,
 ) -> AppResult<(StatusCode, Json<Attachment>)> {
     if body.is_empty() {
-        return Err(AppError::bad_request("empty_file", "Dosya boş."));
+        return Err(AppError::bad_request("empty_file", ts!("Dosya boş.", "The file is empty.")));
     }
     if body.len() > ATTACHMENT_MAX_BYTES {
-        return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "Dosya en fazla 25 MB olabilir."));
+        return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", ts!("Dosya en fazla 25 MB olabilir.", "Files can be at most 25 MB.")));
     }
     let declared = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let declared = declared.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
@@ -89,7 +90,7 @@ pub async fn download(
     Path(id): Path<Uuid>,
     req: Request,
 ) -> AppResult<Response> {
-    let not_found = || AppError::not_found("Dosya bulunamadı.");
+    let not_found = || AppError::not_found(ts!("Dosya bulunamadı.", "File not found."));
     let row: AttachmentRow = sqlx::query_as("SELECT * FROM attachments WHERE id = $1")
         .bind(id)
         .fetch_optional(&state.db)
@@ -126,7 +127,7 @@ pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Pat
         .execute(&state.db)
         .await?;
     if done.rows_affected() == 0 {
-        return Err(AppError::not_found("Dosya bulunamadı."));
+        return Err(AppError::not_found(ts!("Dosya bulunamadı.", "File not found.")));
     }
     uploads::remove_file(&state.config, id).await;
     Ok(StatusCode::NO_CONTENT)
