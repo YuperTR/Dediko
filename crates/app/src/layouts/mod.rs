@@ -143,6 +143,24 @@ pub fn SettingsFrame(
     }
 }
 
+fn channel_class(active: bool, unread: i64) -> &'static str {
+    match (active, unread > 0) {
+        (true, _) => "channel-item active",
+        (false, true) => "channel-item unread",
+        (false, false) => "channel-item",
+    }
+}
+
+/// "message" ve koşulu doğru olan ek sınıflar.
+fn message_class(extra: &[(bool, &str)]) -> String {
+    let mut class = String::from("message");
+    for (_, name) in extra.iter().filter(|(on, _)| *on) {
+        class.push(' ');
+        class.push_str(name);
+    }
+    class
+}
+
 /// `ServerPane`'in aktif kanalı kenar çubuğuna id olarak verilir.
 fn channel_id(channel: &Option<Channel>) -> Option<Uuid> {
     channel.as_ref().map(|c| c.id)

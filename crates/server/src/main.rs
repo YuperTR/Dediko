@@ -40,6 +40,8 @@ async fn main() -> anyhow::Result<()> {
     sqlx::migrate!("./migrations").run(&db).await?;
     tracing::info!("veritabanı hazır, migration'lar uygulandı");
 
+    uploads::sweep(&db, &config).await?;
+
     // Arayüz (localhost:8080) ile sunucu (localhost:3000) farklı portlarda
     // çalıştığı için CORS gerekli. Cookie'ler için credentials açık.
     let cors = CorsLayer::new()

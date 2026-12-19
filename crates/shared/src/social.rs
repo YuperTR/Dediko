@@ -62,7 +62,7 @@ impl Conversation {
     pub fn preview(&self, me: Option<Uuid>) -> Option<String> {
         let m = self.last_message.as_ref()?;
         let who = if Some(m.author.id) == me { "Sen: " } else { "" };
-        Some(format!("{who}{}", m.content.lines().next().unwrap_or_default()))
+        Some(format!("{who}{}", m.summary()))
     }
 
     /// Birebir sohbette karşıdaki kişi.

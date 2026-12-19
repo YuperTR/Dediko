@@ -278,7 +278,143 @@ code { font-family: ui-monospace, monospace; background: var(--surface-2); paddi
 }
 .day-separator::before, .day-separator::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 
-.composer { padding: .6rem 1rem 1.1rem; }
+/* Markdown */
+.message-content code, .message-content pre { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.message-content pre {
+  position: relative; margin: .3rem 0; padding: .6rem .8rem; border-radius: 8px; overflow-x: auto;
+  white-space: pre; font-size: .88em; line-height: 1.45; text-align: left;
+}
+.message-content pre code { background: none; padding: 0; font-family: ui-monospace, monospace; }
+.message-content pre:not([data-lang=""]) { padding-right: 4rem; }
+.message-content pre:not([data-lang=""])::after { content: attr(data-lang); position: absolute; top: .3rem; right: .6rem; font-size: .8em; opacity: .55; }
+.message-content blockquote { margin: .2rem 0; padding-left: .7rem; border-left: 3px solid color-mix(in srgb, var(--fg) 30%, transparent); }
+.message-content a { overflow-wrap: anywhere; }
+.mention { border-radius: 4px; padding: 0 .2em; font-weight: 500; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.mention.me { background: color-mix(in srgb, var(--warn) 30%, transparent); color: inherit; }
+.spoiler { border-radius: 4px; background: color-mix(in srgb, var(--fg) 14%, transparent); }
+.spoiler:not(.open) { background: color-mix(in srgb, var(--fg) 55%, var(--bg)); cursor: pointer; }
+.spoiler:not(.open) > span { visibility: hidden; }
+.edited { display: inline; font-size: .72em; user-select: none; }
+
+/* Yanıt alıntısı */
+.reply-quote {
+  max-width: 100%; min-width: 0; padding: .1rem .3rem; gap: .4rem; background: none; border: none; border-radius: 5px;
+  color: var(--muted); font-size: .84em; text-align: left;
+}
+.reply-quote strong { flex-shrink: 0; font-weight: 600; }
+.reply-quote:disabled { opacity: 1; }
+.reply-quote:not(:disabled):hover { color: var(--fg); }
+
+/* Mesajın üstünde çıkan işlemler */
+.message { position: relative; }
+.message-actions {
+  position: absolute; top: -.9rem; right: 1rem; z-index: 2; display: flex; padding: .15rem; opacity: 0; pointer-events: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px rgb(0 0 0 / .15);
+}
+.message:is(:hover, :focus-within) > .message-actions { opacity: 1; pointer-events: auto; }
+.message:has(.edit-box) > .message-actions { display: none; }
+.message-actions .icon-button { padding: .3em .4em; }
+.quick-emoji { font-size: 1.02em; }
+.message-actions .delete:hover { color: var(--err); }
+.message.mentioned { background: color-mix(in srgb, var(--warn) 9%, transparent); box-shadow: inset 3px 0 var(--warn); }
+.message.flash { animation: flash 1.6s; }
+@keyframes flash { 0%, 40% { background: color-mix(in srgb, var(--accent) 25%, transparent); } }
+
+.reactions { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .25rem; }
+.reaction { padding: .1em .55em; gap: .35em; border-radius: 1em; font-size: .86em; background: var(--surface-2); }
+.reaction.mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
+
+.attachments { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin-top: .25rem; }
+.attachment-image { padding: 0; border: none; background: none; overflow: hidden; border-radius: 10px; max-width: 100%; }
+.attachment-image img, .attachment-video { display: block; width: auto; height: auto; max-width: min(100%, 420px); max-height: 320px; border-radius: 10px; }
+.attachment-audio { max-width: 100%; }
+.attachment-audio audio { display: block; max-width: 100%; width: 320px; }
+.attachment-file {
+  display: flex; align-items: center; gap: .7rem; width: 320px; max-width: 100%; padding: .6rem .8rem;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; color: inherit; text-decoration: none;
+}
+.attachment-file:hover { border-color: var(--accent); }
+.attachment-file .member-text { flex: 1; }
+.attachment-file > .icon:first-child { color: var(--accent); }
+
+.edit-box { margin: .2rem 0; }
+.edit-box textarea { resize: none; display: block; }
+.edit-box small { margin-top: .25rem; }
+
+.new-separator { color: var(--err); }
+.new-separator::before, .new-separator::after { background: var(--err); }
+
+/* Emoji seçici */
+.emoji-picker {
+  position: fixed; z-index: 60; width: 332px; max-width: calc(100vw - 16px); height: 350px; overflow-y: auto; padding: .6rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / .3); outline: none;
+}
+.emoji-picker h3 { font-size: .74em; margin: .4rem .2rem .2rem; }
+.emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); }
+.emoji-grid button { justify-content: center; padding: .25rem 0; background: none; border: none; font-size: 1.35rem; line-height: 1.3; }
+.emoji-grid button:hover { background: var(--surface-2); }
+
+.lightbox {
+  position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .8rem;
+  padding: 1.5rem; background: rgb(0 0 0 / .85); color: #fff; outline: none;
+}
+.lightbox img { max-width: 100%; max-height: calc(100% - 3rem); min-height: 0; object-fit: contain; border-radius: 6px; }
+.lightbox footer { display: flex; align-items: center; gap: 1rem; max-width: 100%; }
+.lightbox a { color: inherit; white-space: nowrap; }
+.lightbox .icon-button { color: #fff; }
+.delete-preview { margin: 0; padding: .6rem .8rem; background: var(--surface-2); border-radius: 8px; overflow-wrap: anywhere; }
+
+/* Yazma kutusu: üstte yanıt, dosyalar ve öneriler; altta araçlar, metin, gönder.
+   Satırın yerleşimi düzenden düzene değişir. */
+.chat { position: relative; }
+.composer { position: relative; padding: .6rem 1rem 1.1rem; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; column-gap: .4rem; }
+.composer > :is(.composer-reply, .upload-list, .err) { grid-column: 1 / -1; }
+.composer-tools { display: flex; padding-bottom: .35rem; }
+.composer-tools .icon-button { padding: .45em; cursor: pointer; }
+.attach-button input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.attach-button:focus-within { outline: 2px solid var(--accent); }
+.composer-reply {
+  display: flex; align-items: center; gap: .5rem; min-width: 0; padding: .35rem .6rem; margin-bottom: .4rem;
+  border-left: 3px solid var(--accent); border-radius: 6px; background: var(--surface-2); font-size: .88em;
+}
+.composer-reply > span { flex: 1; color: var(--muted); }
+.composer-reply strong { color: var(--fg); }
+.upload-list { display: flex; flex-wrap: wrap; gap: .5rem; padding-bottom: .5rem; }
+.upload {
+  display: flex; align-items: center; gap: .5rem; width: 220px; padding: .4rem .5rem;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+}
+.upload img { width: 38px; height: 38px; object-fit: cover; border-radius: 6px; }
+.upload .member-text { flex: 1; }
+.upload.failed { border-color: var(--err); }
+.upload.failed small { color: var(--err); }
+.mention-list {
+  position: absolute; bottom: calc(100% + 2px); left: 1rem; z-index: 10; width: 340px; max-width: calc(100% - 2rem); padding: .35rem;
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .25);
+}
+.mention-list button { justify-content: flex-start; gap: .55rem; padding: .35rem .5rem; background: none; border: none; color: inherit; }
+.mention-list button:is(:hover, .active) { background: var(--surface-2); }
+.mention-list small { overflow: hidden; text-overflow: ellipsis; }
+
+.drop-zone {
+  position: absolute; inset: .6rem; z-index: 20; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+.drop-zone > div { display: flex; flex-direction: column; align-items: center; gap: .3rem; pointer-events: none; }
+.drop-zone .icon { color: var(--accent); }
+.jump-latest {
+  align-self: center; flex-shrink: 0; margin: -2.6rem 0 .5rem; z-index: 3; padding: .35em .9em; border-radius: 2em; font-size: .86em;
+  background: var(--accent); color: var(--accent-fg); border: none; box-shadow: 0 3px 10px rgb(0 0 0 / .25);
+}
+.chat-notice {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin: .3rem 1rem 0; padding: .4rem .8rem;
+  border-radius: 8px; font-size: .88em; background: color-mix(in srgb, var(--warn) 22%, var(--surface));
+}
+
+/* Okunmamış satırlar */
+:is(.channel-item, .dm-item).unread :is(a, .channel-name, .member-name), .dm-item.unread { color: var(--fg); font-weight: 700; }
+.badge.mention-badge { display: inline-flex; align-items: center; justify-content: center; }
+.mention-badge::before { content: "@"; }
 .composer textarea {
   resize: none; background: var(--surface-2); border-radius: 10px;
   padding: .8em 1em; max-height: 40vh; line-height: 1.4;
@@ -299,7 +435,7 @@ code { font-family: ui-monospace, monospace; background: var(--surface-2); paddi
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge {
   display: inline-grid; place-items: center; min-width: 1.5em; height: 1.5em; padding: 0 .4em;
-  border-radius: 1em; background: var(--err); color: #fff; font-size: .72em; font-weight: 700;
+  border-radius: 1em; background: var(--err); color: #fff; font-size: .72em; font-weight: 700; flex-shrink: 0;
 }
 .home-links { display: flex; flex-direction: column; gap: .15rem; padding: .6rem .5rem; }
 .home-link, .dm-item {
@@ -353,4 +489,4 @@ code { font-family: ui-monospace, monospace; background: var(--surface-2); paddi
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Odak buraya koddan verilir; çerçeve içindeki düğmelerde görünür. */
-:is(.modal, .menu, .settings-frame, .composer textarea):focus-visible { outline: none; }
+:is(.modal, .menu, .settings-frame, .emoji-picker, .composer textarea):focus-visible { outline: none; }

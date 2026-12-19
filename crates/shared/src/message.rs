@@ -4,9 +4,15 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::markdown;
+
 pub const MESSAGE_MAX: usize = 4000;
 /// Bir seferde yüklenen en fazla mesaj sayısı.
 pub const MESSAGE_PAGE: i64 = 50;
+pub const ATTACHMENT_MAX_BYTES: usize = 25 * 1024 * 1024;
+pub const ATTACHMENTS_PER_MESSAGE: usize = 10;
+/// Bir mesajdaki en fazla farklı tepki emojisi.
+pub const REACTIONS_PER_MESSAGE: usize = 20;
 
 /// Mesajın yazarı. Mesajın içine gömülü; ayrı bir istek gerekmesin diye.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,19 +35,138 @@ pub struct Message {
     pub id: Uuid,
     /// Kanalın ya da sohbetin (DM) id'si.
     pub channel_id: Uuid,
+    /// Mesaj bir sunucu kanalındaysa o sunucu; DM'de `None`.
+    pub server_id: Option<Uuid>,
     pub author: MessageAuthor,
+    /// Markdown metni. Sadece dosya gönderildiyse boş olabilir.
     pub content: String,
+    pub reply: Option<Reply>,
+    /// Anılan kişiler; yanıtlanan mesajın yazarı da dahil.
+    pub mentions: Vec<MessageAuthor>,
+    pub mentions_everyone: bool,
+    pub attachments: Vec<Attachment>,
+    pub reactions: Vec<Reaction>,
     pub edited_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
+impl Message {
+    /// Bu kişi anıldı mı? Kendi mesajındaki @herkes kendisini anmaz.
+    pub fn mentions(&self, user: Uuid) -> bool {
+        self.author.id != user && (self.mentions_everyone || self.mentions.iter().any(|u| u.id == user))
+    }
+
+    /// Listelerde görünen tek satırlık özet.
+    pub fn summary(&self) -> String {
+        let text = markdown::plain_with(&self.content, 120, |n| {
+            self.mentions.iter().find(|u| u.username.eq_ignore_ascii_case(n)).map(MessageAuthor::name)
+        });
+        match self.attachments.first() {
+            Some(a) if text.is_empty() => a.label(),
+            _ => text,
+        }
+    }
+}
+
+/// Yanıtlanan mesajın kısa hali.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reply {
+    pub id: Uuid,
+    /// `None`: mesaj silinmiş.
+    pub author: Option<MessageAuthor>,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reaction {
+    pub emoji: String,
+    /// Bu tepkiyi verenler, veriş sırasıyla.
+    pub users: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub id: Uuid,
+    pub name: String,
+    pub content_type: String,
+    pub size: i64,
+    /// Sadece resimlerde; yüklenirken yer ayırmak için.
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AttachmentKind {
+    Image,
+    Video,
+    Audio,
+    File,
+}
+
+impl Attachment {
+    pub fn kind(&self) -> AttachmentKind {
+        match self.content_type.split('/').next() {
+            Some("image") => AttachmentKind::Image,
+            Some("video") => AttachmentKind::Video,
+            Some("audio") => AttachmentKind::Audio,
+            _ => AttachmentKind::File,
+        }
+    }
+
+    /// Metni olmayan mesajların listelerdeki adı.
+    pub fn label(&self) -> String {
+        match self.kind() {
+            AttachmentKind::Image => "📷 Fotoğraf".into(),
+            AttachmentKind::Video => "🎬 Video".into(),
+            AttachmentKind::Audio => "🎵 Ses".into(),
+            AttachmentKind::File => format!("📎 {}", self.name),
+        }
+    }
+}
+
+/// Bir kanaldaki ya da sohbetteki okunmamış mesajlar. Hepsi okunmuşsa kayıt olmaz.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Unread {
+    pub channel_id: Uuid,
+    pub server_id: Option<Uuid>,
+    pub count: i64,
+    /// Bunların kaçında anıldım.
+    pub mentions: i64,
+    pub first_id: Uuid,
+    pub last_id: Uuid,
+}
+
+/// `PUT /api/channels/{id}/read`: bu mesaja kadar (dahil) okundu.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarkRead {
+    pub message_id: Uuid,
+}
+
+/// `PATCH /api/messages/{id}`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EditMessage {
+    pub content: String,
+}
+
+/// `POST /api/attachments?name=...`; dosyanın kendisi istek gövdesidir.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadQuery {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SendMessage {
     pub content: String,
     /// İstemcinin ürettiği geçici kimlik. Aynı mesaj iki kez gönderilirse
     /// (ör. ağ hatasından sonra tekrar deneme) sunucu ikincisini kaydetmez.
     #[serde(default)]
     pub nonce: Option<Uuid>,
+    /// Yanıtlanan mesaj; aynı kanalda olmalı.
+    #[serde(default)]
+    pub reply_to: Option<Uuid>,
+    /// Önceden yüklenmiş dosyalar.
+    #[serde(default)]
+    pub attachments: Vec<Uuid>,
 }
 
 /// `GET /api/channels/{id}/messages?before=...&limit=...`
@@ -52,11 +177,19 @@ pub struct MessageQuery {
     pub limit: Option<i64>,
 }
 
-/// Mesaj içeriğini temizler ve kontrol eder.
-pub fn clean_message(content: &str) -> Result<String, &'static str> {
+/// Tepki olarak kullanılabilecek tek bir emoji mi? Harf ve boşluk kabul edilmez.
+pub fn is_reaction_emoji(s: &str) -> bool {
+    (1..=12).contains(&s.chars().count()) && s.chars().all(|c| c >= '\u{200D}' && !c.is_alphanumeric() && !c.is_whitespace())
+}
+
+/// Mesaj içeriğini temizler ve kontrol eder. Dosyalı mesajın metni boş olabilir.
+pub fn clean_message(content: &str, has_files: bool) -> Result<String, &'static str> {
     // Sondaki boşluklar ve satırlar atılır, baştaki girinti korunur (kod blokları için).
     let content = content.trim_end().trim_start_matches(['\n', '\r']).to_string();
     if content.trim().is_empty() {
+        if has_files {
+            return Ok(String::new());
+        }
         return Err("Boş mesaj gönderilemez.");
     }
     if content.chars().count() > MESSAGE_MAX {
@@ -71,9 +204,20 @@ mod tests {
 
     #[test]
     fn cleaning() {
-        assert_eq!(clean_message("  merhaba  \n\n").unwrap(), "  merhaba");
-        assert_eq!(clean_message("\n\nkod\n  girinti").unwrap(), "kod\n  girinti");
-        assert!(clean_message(" \n ").is_err());
-        assert!(clean_message(&"a".repeat(4001)).is_err());
+        assert_eq!(clean_message("  merhaba  \n\n", false).unwrap(), "  merhaba");
+        assert_eq!(clean_message("\n\nkod\n  girinti", false).unwrap(), "kod\n  girinti");
+        assert!(clean_message(" \n ", false).is_err());
+        assert!(clean_message(&"a".repeat(4001), false).is_err());
+        assert_eq!(clean_message(" ", true).unwrap(), "");
+    }
+
+    #[test]
+    fn reaction_emoji() {
+        for s in ["👍", "❤️", "👨‍👩‍👧‍👦", "🇹🇷", "👍🏽"] {
+            assert!(is_reaction_emoji(s), "{s}");
+        }
+        for s in ["", "a", "ş", "1", "👍 👍", "<b>", "漢"] {
+            assert!(!is_reaction_emoji(s), "{s}");
+        }
     }
 }

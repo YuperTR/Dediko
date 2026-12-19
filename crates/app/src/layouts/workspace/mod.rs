@@ -11,7 +11,7 @@ use shared::{Channel, ChannelKind, Member, ServerDetail};
 use super::{MemberGroups, SettingsTab, cap, use_words};
 use crate::{
     Route,
-    components::{Avatar, Glyph, Icon, Menu, ServerIcon, presence_of},
+    components::{Avatar, CountBadge, Glyph, Icon, Menu, ServerIcon, presence_of},
     pages::{ChannelChat, CreateServerModal, Dialog, JoinServerModal, ServerDialogs, StatusPicker, channel_glyph},
     session::{use_servers, use_session},
     store::{Connection, use_store},
@@ -42,6 +42,8 @@ pub fn Shell() -> Element {
     let current_id = store.current_server();
     let current = servers.read().iter().find(|s| Some(s.id) == current_id).cloned();
     let incoming = store.incoming_count();
+    // Açık olmayan çalışma alanlarında yeni mesaj var mı?
+    let elsewhere = servers.read().iter().any(|s| Some(s.id) != current_id && store.unread_in_server(s.id).0 > 0);
     let rail_class = |on: bool| if on { "rail-link active" } else { "rail-link" };
 
     rsx! {
@@ -54,6 +56,7 @@ pub fn Shell() -> Element {
                             Some(s) => rsx! { ServerIcon { name: s.name, url: s.icon_url, size: 40 } },
                             None => rsx! { div { class: "server-icon", style: "width: 40px; height: 40px;", Icon { glyph: Glyph::Plus } } },
                         }
+                        if elsewhere { span { class: "unread-dot", title: "Başka bir {w.loc} yeni mesaj var" } }
                     }
                     if popup() == Some(Popup::Switch) {
                         Menu { label: "{cap(w.plural)}", on_close: close,
@@ -62,6 +65,7 @@ pub fn Shell() -> Element {
                                     onclick: move |_| { popup.set(None); nav.push(Route::ServerPage { id: s.id }); },
                                     ServerIcon { name: s.name.clone(), url: s.icon_url.clone(), size: 32 }
                                     span { class: "ellipsis", "{s.name}" }
+                                    CountBadge { count: store.unread_in_server(s.id).0, label: "okunmamış mesaj" }
                                     if Some(s.id) == current_id { Icon { glyph: Glyph::Check, size: 16 } }
                                 }
                             }
@@ -70,7 +74,10 @@ pub fn Shell() -> Element {
                         }
                     }
                 }
-                Link { class: rail_class(!matches!(route, Route::FriendsPage {})), to: Route::Home {}, Icon { glyph: Glyph::Home } "Ana sayfa" }
+                Link { class: rail_class(!matches!(route, Route::FriendsPage {})), to: Route::Home {},
+                    Icon { glyph: Glyph::Home } "Ana sayfa"
+                    CountBadge { count: store.unread_total(), label: "okunmamış DM ya da anma" }
+                }
                 Link { class: rail_class(matches!(route, Route::FriendsPage {})), to: Route::FriendsPage {},
                     Icon { glyph: Glyph::People } "Kişiler"
                     if incoming > 0 { span { class: "badge", title: "Bekleyen arkadaşlık isteği", "{incoming}" } }

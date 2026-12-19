@@ -19,8 +19,9 @@ tests/e2e/run.sh --restart  # ayrıca sunucuyu kapatıp açar, yeniden bağlanma
 | `api_servers.sh`, `ui_servers.mjs` | Sunucu, kanal, kategori, davet |
 | `api_ws.mjs`, `ui_realtime.mjs` | WebSocket olayları, mesajlaşma, geçmiş |
 | `api_social.mjs`, `ui_social.mjs` | Arkadaşlık, engelleme, arama, DM |
+| `api_messages.mjs`, `ui_messages.mjs` | Düzenleme, silme, yanıt, tepki, anma, Markdown, dosya, okunmamış sayaçları |
 | `ui_layout_server.mjs` | Sunucu düzeninin kendi parçaları |
 | `ui_layout_chat.mjs` | Sohbet düzeni: liste, balonlar, topluluk, ayarlar, dar ekran |
 | `ui_layout_workspace.mjs` | Çalışma alanı düzeni, kayıtta düzen seçimi, üç düzen ve iki tema arasında geçiş |
 
-`cdp.mjs`, Chromium'u yöneten küçük yardımcıdır.
+`cdp.mjs` Chromium'u yönetir, `api.mjs` API testlerinin ortak parçalarını tutar. Bir test yarıda kesilirse açık kalan test tarayıcısı sonrakileri bekletir; `pkill -f remote-debugging-port=9333` ile kapat.

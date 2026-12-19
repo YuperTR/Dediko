@@ -3,10 +3,10 @@
 use reqwest::{Method, RequestBuilder};
 use serde::{Serialize, de::DeserializeOwned};
 use shared::{
-    ApiError, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateInvite, CreateServer,
-    Invite, InvitePreview, LoginRequest, Me, Member, Message, MessageQuery, OpenConversation, PublicUser, RegisterRequest, Relationship,
-    SendMessage, ServerDetail, ServerSummary,
-    UpdateCategory, UpdateChannel, UpdateProfile, UpdateServer, UpdateSettings, UpdateStatus, UserSearchQuery,
+    ApiError, Attachment, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateInvite, CreateServer, EditMessage,
+    Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, OpenConversation, PublicUser, Reaction, RegisterRequest, Relationship,
+    SendMessage, ServerDetail, ServerSummary, Unread,
+    UpdateCategory, UpdateChannel, UpdateProfile, UpdateServer, UpdateSettings, UpdateStatus, UploadQuery, UserSearchQuery,
 };
 use uuid::Uuid;
 
@@ -263,4 +263,43 @@ pub async fn messages(channel_id: Uuid, q: &MessageQuery) -> ApiResult<Vec<Messa
 
 pub async fn send_message(channel_id: Uuid, req: &SendMessage) -> ApiResult<Message> {
     send_json(Method::POST, &format!("/channels/{channel_id}/messages"), req).await
+}
+
+pub async fn edit_message(id: Uuid, content: String) -> ApiResult<Message> {
+    send_json(Method::PATCH, &format!("/messages/{id}"), &EditMessage { content }).await
+}
+
+pub async fn delete_message(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/messages/{id}"))).await
+}
+
+/// Tepki verir (`on`) ya da geri alır; mesajın bütün tepkilerini döndürür.
+pub async fn react(id: Uuid, emoji: &str, on: bool) -> ApiResult<Vec<Reaction>> {
+    let method = if on { Method::PUT } else { Method::DELETE };
+    send(request(method, &format!("/messages/{id}/reactions/{emoji}"))).await
+}
+
+pub async fn unread() -> ApiResult<Vec<Unread>> {
+    send(request(Method::GET, "/unread")).await
+}
+
+pub async fn mark_read(channel_id: Uuid, message_id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::PUT, &format!("/channels/{channel_id}/read")).json(&MarkRead { message_id })).await
+}
+
+// ---- Mesaj dosyaları ----
+
+pub async fn upload_file(name: String, bytes: Vec<u8>, content_type: String) -> ApiResult<Attachment> {
+    let content_type = if content_type.is_empty() { "application/octet-stream".into() } else { content_type };
+    let req = request(Method::POST, "/attachments").query(&UploadQuery { name });
+    send(req.header("Content-Type", content_type).body(bytes)).await
+}
+
+/// Yüklenip gönderilmeyen dosyayı siler.
+pub async fn delete_file(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/attachments/{id}"))).await
+}
+
+pub fn file_url(id: Uuid) -> String {
+    format!("{API_BASE}/api/attachments/{id}")
 }

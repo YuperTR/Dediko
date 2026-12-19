@@ -50,7 +50,7 @@ pub fn DmPage(id: Uuid) -> Element {
                     h2 { "{title}" }
                 }
             }
-            ChatView { id: c.id,
+            ChatView { id: c.id, server_id: None,
                 intro_title: "{title}",
                 intro_text: "{title} ile mesajlaşmanın başlangıcı.",
                 placeholder: "{title} kişisine mesaj gönder",

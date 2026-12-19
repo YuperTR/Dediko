@@ -1,13 +1,17 @@
+mod emoji;
 mod icon;
 mod layout_picker;
+mod markdown;
 
 use dioxus::prelude::*;
 use shared::{Presence, Status};
 
 use crate::api::asset_url;
 
+pub use emoji::{EmojiPicker, QUICK_EMOJI};
 pub use icon::{Glyph, Icon};
 pub use layout_picker::LayoutPicker;
+pub use markdown::Markdown;
 
 /// İsimden üretilen sabit renk tonu; herkesin rengi hep aynı kalır.
 pub fn name_hue(name: &str) -> u32 {
@@ -44,6 +48,16 @@ pub fn presence_of(status: Status) -> Presence {
         Status::Idle => Presence::Idle,
         Status::Dnd => Presence::Dnd,
         Status::Invisible => Presence::Offline,
+    }
+}
+
+/// Okunmamış ya da anma sayısı. Sıfırsa görünmez.
+#[component]
+pub fn CountBadge(count: i64, label: &'static str, #[props(default = "badge")] class: &'static str) -> Element {
+    rsx! {
+        if count > 0 {
+            span { class, title: "{count} {label}", if count > 99 { "99+" } else { "{count}" } }
+        }
     }
 }
 
@@ -115,6 +129,18 @@ pub fn Menu(label: String, on_close: EventHandler<()>, children: Element) -> Ele
     }
 }
 
+/// Dosyanın içeriğini okur. `FileData::read_bytes`, okunamayan dosyada (sürüklenen
+/// klasör, bu arada silinmiş dosya) hiç yanıt vermediği için tarayıcıya doğrudan sorulur.
+pub async fn read_file(file: &dioxus::html::FileData) -> Result<Vec<u8>, String> {
+    let failed = || "Dosya okunamadı. Klasörler eklenemez.".to_string();
+    #[cfg(target_arch = "wasm32")]
+    if let Some(f) = file.inner().downcast_ref::<web_sys::File>() {
+        let buffer = wasm_bindgen_futures::JsFuture::from(f.array_buffer()).await.map_err(|_| failed())?;
+        return Ok(js_sys::Uint8Array::new(&buffer).to_vec());
+    }
+    file.read_bytes().await.map(|b| b.to_vec()).map_err(|_| failed())
+}
+
 /// Seçilen resmi okuyup türünü ve boyutunu kontrol eder.
 pub async fn read_image(file: dioxus::html::FileData) -> Result<(Vec<u8>, String), String> {
     let content_type = file.content_type().unwrap_or_default();
@@ -124,8 +150,8 @@ pub async fn read_image(file: dioxus::html::FileData) -> Result<(Vec<u8>, String
     if file.size() > shared::AVATAR_MAX_BYTES as u64 {
         return Err("Resim en fazla 5 MB olabilir.".into());
     }
-    let bytes = file.read_bytes().await.map_err(|e| format!("Dosya okunamadı: {e}"))?;
-    Ok((bytes.to_vec(), content_type))
+    let bytes = read_file(&file).await?;
+    Ok((bytes, content_type))
 }
 
 /// Metni panoya kopyalar.

@@ -9,7 +9,7 @@ use shared::{Channel, ChannelKind, Member, ServerDetail};
 use super::{MemberGroups, SettingsTab};
 use crate::{
     Route,
-    components::{Glyph, Icon, ServerIcon},
+    components::{CountBadge, Glyph, Icon, ServerIcon},
     pages::{ChannelChat, CreateServerModal, Dialog, JoinServerModal, channel_glyph},
     session::use_servers,
     store::{Connection, use_store},
@@ -30,22 +30,26 @@ pub fn Shell() -> Element {
         Route::ServerPage { id } | Route::ChannelPage { id, .. } => Some(id),
         _ => None,
     };
-    let rail_class = |on: bool| if on { "rail-item active" } else { "rail-item" };
+    let rail_class = |on: bool, unread: bool| match (on, unread) {
+        (true, _) => "rail-item active",
+        (false, true) => "rail-item unread",
+        (false, false) => "rail-item",
+    };
+    let dms = store.unread_dms();
     let incoming = store.incoming_count();
 
     rsx! {
         div { class: "shell",
             nav { class: "server-rail", aria_label: "Sunucular",
-                Link { class: rail_class(active_server.is_none()), to: Route::Home {}, title: "Ana sayfa",
+                Link { class: rail_class(active_server.is_none(), dms > 0), to: Route::Home {}, title: "Ana sayfa",
                     div { class: "rail-home", Icon { glyph: Glyph::Home, size: 24 } }
-                    if incoming > 0 {
-                        span { class: "badge rail-badge", title: "Bekleyen arkadaşlık isteği", "{incoming}" }
-                    }
+                    CountBadge { count: incoming as i64 + dms, label: "okunmamış mesaj ya da istek", class: "badge rail-badge" }
                 }
                 div { class: "rail-separator" }
                 for s in servers.read().iter().cloned() {
-                    Link { key: "{s.id}", class: rail_class(active_server == Some(s.id)), to: Route::ServerPage { id: s.id },
+                    Link { key: "{s.id}", class: rail_class(active_server == Some(s.id), store.unread_in_server(s.id).0 > 0), to: Route::ServerPage { id: s.id },
                         ServerIcon { name: s.name.clone(), url: s.icon_url.clone() }
+                        CountBadge { count: store.unread_in_server(s.id).1, label: "mesajda anıldın", class: "badge rail-badge" }
                     }
                 }
                 button { class: "rail-action", title: "Sunucu oluştur", onclick: move |_| show_create.set(true),

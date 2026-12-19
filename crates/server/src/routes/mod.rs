@@ -1,3 +1,4 @@
+mod attachments;
 mod auth;
 mod channels;
 mod health;
@@ -13,7 +14,7 @@ use axum::{
     extract::DefaultBodyLimit,
     routing::{get, patch, post, put},
 };
-use shared::AVATAR_MAX_BYTES;
+use shared::{ATTACHMENT_MAX_BYTES, AVATAR_MAX_BYTES};
 use tower_http::services::ServeDir;
 
 use crate::AppState;
@@ -54,6 +55,13 @@ pub fn router(state: AppState) -> Router {
         .route("/channels/{id}", patch(channels::update_channel).delete(channels::delete_channel))
         // Mesajlar: id bir kanal ya da sohbet (DM) olabilir
         .route("/channels/{id}/messages", get(messages::list).post(messages::send))
+        .route("/channels/{id}/read", put(messages::mark_read))
+        .route("/unread", get(messages::unread))
+        .route("/messages/{id}", patch(messages::edit).delete(messages::delete))
+        .route("/messages/{id}/reactions/{emoji}", put(messages::add_reaction).delete(messages::remove_reaction))
+        // Mesajlara eklenen dosyalar
+        .route("/attachments", post(attachments::upload).layer(DefaultBodyLimit::max(ATTACHMENT_MAX_BYTES + 1024)))
+        .route("/attachments/{id}", get(attachments::download).delete(attachments::delete))
         // Davetler
         .route("/invites/{code}", get(invites::preview).delete(invites::delete))
         .route("/invites/{code}/accept", post(invites::accept))
@@ -62,6 +70,8 @@ pub fn router(state: AppState) -> Router {
 
     Router::new()
         .nest("/api", api)
-        .nest_service("/uploads", ServeDir::new(&state.config.upload_dir))
+        // Sadece herkese açık klasörler; mesaj dosyaları (`files/`) buradan verilmez.
+        .nest_service("/uploads/avatars", ServeDir::new(state.config.upload_dir.join("avatars")))
+        .nest_service("/uploads/icons", ServeDir::new(state.config.upload_dir.join("icons")))
         .with_state(state)
 }

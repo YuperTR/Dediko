@@ -1,20 +1,37 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
-use shared::{Message, MessageAuthor};
+use shared::{Attachment, Message, MessageAuthor, Reaction, Reply, Unread, markdown};
+use sqlx::PgPool;
 use uuid::Uuid;
 
-/// `messages` + yazarın `users` bilgileri.
+/// Yanıt alıntısında gösterilen en fazla karakter.
+const REPLY_SUMMARY_MAX: usize = 140;
+
+/// `messages` + yazarın ve yanıtlanan mesajın bilgileri. `load` ile API tipine çevrilir.
 #[derive(Debug, sqlx::FromRow)]
 pub struct MessageRow {
     pub id: Uuid,
     /// Kanal ya da sohbet id'si.
     pub channel_id: Uuid,
+    pub server_id: Option<Uuid>,
     pub author_id: Uuid,
     pub content: String,
     pub edited_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
-    pub username: String,
-    pub display_name: Option<String>,
-    pub avatar_url: Option<String>,
+    username: String,
+    display_name: Option<String>,
+    avatar_url: Option<String>,
+    mentions: Vec<Uuid>,
+    mentions_everyone: bool,
+
+    pub reply_to: Option<Uuid>,
+    reply_content: Option<String>,
+    /// Yanıtlanan mesaj silindiyse yazarı da boş gelir.
+    reply_author_id: Option<Uuid>,
+    reply_username: Option<String>,
+    reply_display_name: Option<String>,
+    reply_avatar_url: Option<String>,
 }
 
 /// Mesaj sorgusunu ortak SELECT kısmıyla derleme anında birleştirir
@@ -23,28 +40,183 @@ pub struct MessageRow {
 macro_rules! select_messages {
     ($rest:literal) => {
         concat!(
-            "SELECT m.id, COALESCE(m.channel_id, m.conversation_id) AS channel_id, m.author_id, m.content, m.edited_at, m.created_at,
-                    u.username, u.display_name, u.avatar_url
-             FROM messages m JOIN users u ON u.id = m.author_id ",
+            "SELECT m.id, COALESCE(m.channel_id, m.conversation_id) AS channel_id, ch.server_id, m.author_id,
+                    m.content, m.edited_at, m.created_at, m.mentions, m.mentions_everyone,
+                    u.username, u.display_name, u.avatar_url,
+                    m.reply_to, r.content AS reply_content, ru.id AS reply_author_id, ru.username AS reply_username,
+                    ru.display_name AS reply_display_name, ru.avatar_url AS reply_avatar_url
+             FROM messages m JOIN users u ON u.id = m.author_id
+             LEFT JOIN channels ch ON ch.id = m.channel_id
+             LEFT JOIN messages r ON r.id = m.reply_to AND r.deleted_at IS NULL
+             LEFT JOIN users ru ON ru.id = r.author_id ",
             $rest
         )
     };
 }
 
-impl MessageRow {
-    pub fn into_api(self) -> Message {
-        Message {
+#[derive(sqlx::FromRow)]
+pub struct AttachmentRow {
+    pub id: Uuid,
+    pub uploader_id: Uuid,
+    pub message_id: Option<Uuid>,
+    pub name: String,
+    pub content_type: String,
+    pub size: i64,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+}
+
+impl AttachmentRow {
+    pub fn into_api(self) -> Attachment {
+        Attachment {
             id: self.id,
-            channel_id: self.channel_id,
-            author: MessageAuthor {
-                id: self.author_id,
-                username: self.username,
-                display_name: self.display_name,
-                avatar_url: self.avatar_url,
-            },
-            content: self.content,
-            edited_at: self.edited_at,
-            created_at: self.created_at,
+            name: self.name,
+            content_type: self.content_type,
+            size: self.size,
+            width: self.width,
+            height: self.height,
         }
     }
+}
+
+/// Satırları dosyaları, tepkileri ve anılan kişileriyle birlikte API tipine çevirir.
+pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Message>> {
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+    // Yanıtlanan mesajların dosyaları da özet ("📷 Fotoğraf") için gerekir.
+    let ids: Vec<Uuid> = rows.iter().flat_map(|r| [Some(r.id), r.reply_to]).flatten().collect();
+
+    let mut files: HashMap<Uuid, Vec<Attachment>> = HashMap::new();
+    let list: Vec<AttachmentRow> =
+        sqlx::query_as("SELECT * FROM attachments WHERE message_id = ANY($1) ORDER BY position")
+            .bind(&ids)
+            .fetch_all(db)
+            .await?;
+    for a in list {
+        if let Some(id) = a.message_id {
+            files.entry(id).or_default().push(a.into_api());
+        }
+    }
+    let mut reactions = reactions(db, &ids).await?;
+
+    let people: Vec<Uuid> = rows.iter().flat_map(|r| r.mentions.iter().copied()).collect();
+    let people: HashMap<Uuid, MessageAuthor> =
+        sqlx::query_as::<_, (Uuid, String, Option<String>, Option<String>)>(
+            "SELECT id, username, display_name, avatar_url FROM users WHERE id = ANY($1)",
+        )
+        .bind(&people)
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(|(id, username, display_name, avatar_url)| (id, MessageAuthor { id, username, display_name, avatar_url }))
+        .collect();
+
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let reply = r.reply_to.map(|id| {
+                let author = r.reply_author_id.zip(r.reply_username).map(|(id, username)| MessageAuthor {
+                    id,
+                    username,
+                    display_name: r.reply_display_name,
+                    avatar_url: r.reply_avatar_url,
+                });
+                let mut summary = markdown::plain(r.reply_content.as_deref().unwrap_or_default(), REPLY_SUMMARY_MAX);
+                if let (true, Some(a)) = (summary.is_empty(), files.get(&id).and_then(|l| l.first())) {
+                    summary = a.label();
+                }
+                Reply { id, author, summary }
+            });
+            Message {
+                id: r.id,
+                channel_id: r.channel_id,
+                server_id: r.server_id,
+                author: MessageAuthor {
+                    id: r.author_id,
+                    username: r.username,
+                    display_name: r.display_name,
+                    avatar_url: r.avatar_url,
+                },
+                content: r.content,
+                reply,
+                mentions: r.mentions.iter().filter_map(|id| people.get(id).cloned()).collect(),
+                mentions_everyone: r.mentions_everyone,
+                attachments: files.get(&r.id).cloned().unwrap_or_default(),
+                reactions: reactions.remove(&r.id).unwrap_or_default(),
+                edited_at: r.edited_at,
+                created_at: r.created_at,
+            }
+        })
+        .collect())
+}
+
+/// Silinmemiş mesajı getirir.
+pub async fn find_row(db: &PgPool, id: Uuid) -> sqlx::Result<Option<MessageRow>> {
+    sqlx::query_as(select_messages!("WHERE m.id = $1 AND m.deleted_at IS NULL")).bind(id).fetch_optional(db).await
+}
+
+/// Mesajların tepkileri: ilk verilen emoji önce.
+pub async fn reactions(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<Uuid, Vec<Reaction>>> {
+    let rows: Vec<(Uuid, String, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT message_id, emoji, array_agg(user_id ORDER BY created_at, user_id)
+         FROM reactions WHERE message_id = ANY($1)
+         GROUP BY message_id, emoji ORDER BY min(created_at), emoji",
+    )
+    .bind(messages)
+    .fetch_all(db)
+    .await?;
+    let mut map: HashMap<Uuid, Vec<Reaction>> = HashMap::new();
+    for (id, emoji, users) in rows {
+        map.entry(id).or_default().push(Reaction { emoji, users });
+    }
+    Ok(map)
+}
+
+/// Kullanıcının kanal ve sohbetlerindeki okunmamış mesajlar. Kanalda, katılmadan
+/// önce yazılanlar sayılmaz.
+pub async fn unread(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Unread>> {
+    let rows: Vec<(Uuid, Option<Uuid>, i64, i64, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT place_id, server_id, count(*), count(*) FILTER (WHERE mentioned), array_agg(id ORDER BY id)
+         FROM (
+            SELECT c.id AS place_id, c.server_id, m.id, (m.mentions_everyone OR $1 = ANY(m.mentions)) AS mentioned
+            FROM server_members sm
+            JOIN channels c ON c.server_id = sm.server_id
+            LEFT JOIN read_states rs ON rs.user_id = $1 AND rs.place_id = c.id
+            JOIN messages m ON m.channel_id = c.id AND m.created_at >= sm.joined_at
+             AND (rs.last_read_id IS NULL OR m.id > rs.last_read_id)
+            WHERE sm.user_id = $1 AND m.author_id <> $1 AND m.deleted_at IS NULL
+            UNION ALL
+            SELECT cm.conversation_id, NULL, m.id, (m.mentions_everyone OR $1 = ANY(m.mentions))
+            FROM conversation_members cm
+            LEFT JOIN read_states rs ON rs.user_id = $1 AND rs.place_id = cm.conversation_id
+            JOIN messages m ON m.conversation_id = cm.conversation_id
+             AND (rs.last_read_id IS NULL OR m.id > rs.last_read_id)
+            WHERE cm.user_id = $1 AND m.author_id <> $1 AND m.deleted_at IS NULL
+         ) x GROUP BY place_id, server_id",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(channel_id, server_id, count, mentions, ids)| {
+            Some(Unread { channel_id, server_id, count, mentions, first_id: *ids.first()?, last_id: *ids.last()? })
+        })
+        .collect())
+}
+
+/// Okunma durumunu ileri alır; geri gitmez.
+pub async fn mark_read(db: &PgPool, user: Uuid, place: Uuid, message: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO read_states (user_id, place_id, last_read_id) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, place_id)
+         DO UPDATE SET last_read_id = GREATEST(read_states.last_read_id, EXCLUDED.last_read_id)",
+    )
+    .bind(user)
+    .bind(place)
+    .bind(message)
+    .execute(db)
+    .await?;
+    Ok(())
 }

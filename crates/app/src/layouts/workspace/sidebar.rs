@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::super::{ServerMenu, use_words};
 use crate::{
     Route,
-    components::{Avatar, Glyph, Icon},
+    components::{Avatar, CountBadge, Glyph, Icon},
     pages::{Dialog, channel_glyph},
     store::use_store,
 };
@@ -23,7 +23,7 @@ pub fn Sidebar(server: Option<ServerDetail>, active: Option<Uuid>, is_owner: boo
     let mut menu = use_signal(|| false);
     let dms_collapsed = store.collapsed.read().contains(&DMS);
     let conversations: Vec<Conversation> =
-        store.conversations.read().iter().filter(|c| !dms_collapsed || active == Some(c.id)).cloned().collect();
+        store.conversations.read().iter().filter(|c| !dms_collapsed || active == Some(c.id) || store.unread_in(c.id).0 > 0).cloned().collect();
 
     rsx! {
         aside { class: "channel-sidebar",
@@ -59,7 +59,7 @@ pub fn Sidebar(server: Option<ServerDetail>, active: Option<Uuid>, is_owner: boo
                                     }
                                 }
                             }
-                            for c in s.channels_in(Some(cat.id)).filter(|c| active == Some(c.id) || !store.collapsed.read().contains(&cat.id)).cloned() {
+                            for c in s.channels_in(Some(cat.id)).filter(|c| active == Some(c.id) || store.unread_in(c.id).0 > 0 || !store.collapsed.read().contains(&cat.id)).cloned() {
                                 ChannelRow { key: "{c.id}", active: active == Some(c.id), channel: c, is_owner, dialog }
                             }
                         }
@@ -87,7 +87,7 @@ pub fn Sidebar(server: Option<ServerDetail>, active: Option<Uuid>, is_owner: boo
     }
 }
 
-/// Bölümü katlayan başlık. Katlıyken sadece açık olan satır görünür.
+/// Bölümü katlayan başlık. Katlıyken sadece açık ya da okunmamış satırlar görünür.
 #[component]
 fn SectionToggle(id: Uuid, title: String) -> Element {
     let mut collapsed = use_store().collapsed;
@@ -106,12 +106,14 @@ fn SectionToggle(id: Uuid, title: String) -> Element {
 
 #[component]
 fn ChannelRow(channel: Channel, active: bool, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
+    let (unread, mentions) = use_store().unread_in(channel.id);
     rsx! {
-        div { class: if active { "channel-item active" } else { "channel-item" },
+        div { class: super::super::channel_class(active, unread),
             Link { to: Route::ChannelPage { id: channel.server_id, channel: channel.id },
                 Icon { glyph: channel_glyph(channel.kind), size: 16 }
                 span { class: "channel-name ellipsis", "{channel.name}" }
                 if channel.is_private { span { title: "Özel kanal", Icon { glyph: Glyph::Lock, size: 13 } } }
+                CountBadge { count: mentions, label: "mesajda anıldın" }
             }
             if is_owner {
                 button { class: "icon-button hover-actions", title: "Kanalı düzenle",
@@ -126,10 +128,12 @@ fn ChannelRow(channel: Channel, active: bool, is_owner: bool, dialog: Signal<Opt
 fn DmRow(conversation: Conversation, active: bool) -> Element {
     let title = conversation.title();
     let peer = conversation.peer();
+    let unread = use_store().unread_in(conversation.id).0;
     rsx! {
-        Link { class: if active { "dm-item active" } else { "dm-item" }, to: Route::DmPage { id: conversation.id },
+        Link { class: if active { "dm-item active" } else if unread > 0 { "dm-item unread" } else { "dm-item" }, to: Route::DmPage { id: conversation.id },
             Avatar { name: title.clone(), url: peer.and_then(|p| p.avatar_url.clone()), size: 22, presence: peer.map(|p| p.presence) }
             span { class: "ellipsis", "{title}" }
+            CountBadge { count: unread, label: "okunmamış mesaj" }
         }
     }
 }

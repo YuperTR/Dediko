@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 8. günün sonu.
+> Son güncelleme: 9. günün sonu.
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -23,8 +23,8 @@
 | 6 | ✅ | Sunucu düzeni (Discord tarzı): tüm P0 ekranları |
 | 7 | ✅ | Sohbet düzeni (WhatsApp tarzı): tüm P0 ekranları |
 | 8 | ✅ | Çalışma alanı düzeni (Slack tarzı), düzen geçişi ve tema |
-| **9** | **sıradaki** | **Mesaj düzenleme/silme/yanıt/tepki/mention/Markdown, dosya, okunmamış sayaçları** |
-| 10 | | Roller, izinler, moderasyon |
+| 9 | ✅ | Mesaj düzenleme/silme/yanıt/tepki/mention/Markdown, dosya, okunmamış sayaçları |
+| **10** | **sıradaki** | **Roller, izinler, moderasyon (@rol anması dahil)** |
 | 11 | | Arama, sabitleme, yer imleri, grup DM, iletme, anket, bağlantı önizlemesi |
 | 12 | | Bildirimler, sessize alma, gizlilik, i18n, kısayollar, hesap silme |
 | 13 | | P2: birebir sesli ve görüntülü arama |
@@ -68,7 +68,12 @@ crates/
 - **Sohbet düzeninde topluluğa girince kanal kendiliğinden açılmaz** (`Ui::opens_first_channel`); dar ekranda kanal listesine dönülebilsin diye.
 - **Düzene göre değişen yeni bir parça eklemek:** `layouts/mod.rs`'e bileşeni ekle, üç düzende karşılığını ver. Stiller `assets/{server,chat,workspace}.css` içinde ve tamamı `.ui-<ad>` altında. Pencereler, giriş ve davet ekranları ortak bileşendir, düzene göre CSS ile değişir. Çalışma alanı düzeni DM'deyken de son sunucuyu gösterir (`Store::current_server`).
 - **Yeniden bağlanma** ([crates/app/src/realtime.rs](crates/app/src/realtime.rs)): 500 ms'den 10 sn'ye kadar artan bekleme. Oturum bitmişse giriş ekranına dönüyor.
-- **DM'ler kanallarla aynı mesaj uç noktasını kullanıyor:** `/api/channels/{id}/messages` içindeki `id` bir kanal ya da sohbet olabilir (`Place` enum'u, [crates/server/src/routes/messages.rs](crates/server/src/routes/messages.rs)). 9. gündeki düzenleme, yanıt ve tepki DM'de de kendiliğinden çalışmalı. Arayüzde ikisi de `ChatView` bileşenini kullanıyor.
+- **DM'ler kanallarla aynı mesaj uç noktasını kullanıyor:** `/api/channels/{id}/messages` içindeki `id` bir kanal ya da sohbet olabilir (`Place` enum'u, [crates/server/src/routes/messages.rs](crates/server/src/routes/messages.rs)). Düzenleme, yanıt, tepki ve dosya bu yüzden DM'de de aynı kodla çalışıyor. Arayüzde ikisi de `ChatView` bileşenini kullanıyor.
+- **Markdown** ([crates/shared/src/markdown.rs](crates/shared/src/markdown.rs)): metin bir ağaca çevriliyor, arayüz ağacı elemanlara çiziyor; HTML hiç üretilmiyor. Sunucu anmaları aynı ayrıştırıcıyla buluyor (kod bloğundakiler sayılmıyor). Önizlemelerde `plain` kullanılır; spoiler'ları gizler.
+- **Mesaj parçaları** ([crates/app/src/pages/message_parts.rs](crates/app/src/pages/message_parts.rs)): alıntı, içerik, tepkiler ve işlemler bir kez yazılı, düzenler yerleştiriyor. Açık sohbetin geçici durumu (yanıtlanan, düzenlenen, yüklenen dosyalar) `Chat` context'inde ([crates/app/src/pages/chat.rs](crates/app/src/pages/chat.rs)).
+- **Dosyalar:** önce `POST /api/attachments` ile yüklenir (en fazla 25 MB, mesaj başına 10), sonra mesaja bağlanır. `uploads/files/` herkese açık değil; indirirken mesajı görme yetkisi aranır. Gönderilmemiş ya da kaydı kalmamış dosyalar sunucu açılırken temizlenir.
+- **Okunmamışlar:** `read_states` son okunan mesajı tutar, sayı sorguyla bulunur. Arayüz ilk listeyi `/api/unread`'den alır, sonra kendisi sayar. Sekme görünür ve liste en alttaysa mesaj okunmuş sayılır.
+- **Silme:** içerik, tepki ve dosyalar gerçekten silinir; boş satır, yanıtlarda "Silinmiş mesaj" diyebilmek için kalır. Kanalda sunucu sahibi başkalarının mesajını silebilir.
 - **Arkadaşlık:** Çift başına tek satır (`user_a < user_b`). Karşılıklı istek kabul sayılıyor. Çevrimiçi bilgisi sadece arkadaşlara, ortak sunucudakilere ve DM'deki kişilere gidiyor.
 - **Engelleme:** Arkadaşlığı siler, iki yönde de DM'i ve isteği kapatır. Karşı tarafa engellendiği söylenmez. Ortak sunucuda birbirlerini görmeye devam ederler.
 - **Boş DM** sadece onu açanın listesinde görünür; karşı taraf ilk mesajla birlikte görür.
@@ -83,15 +88,17 @@ crates/
 | `0002_servers.sql` | `servers`, `server_members`, `categories`, `channels`, `invites` |
 | `0003_messages.sql` | `messages` |
 | `0004_social.sql` | `friendships`, `blocks`, `conversations`, `conversation_members`; `messages.conversation_id` |
+| `0005_message_features.sql` | `reactions`, `attachments`, `read_states`; `messages` içinde yanıt ve anmalar |
 
 ### Kodda bırakılan TODO'lar
 
-- 10. gün (roller): `db/servers.rs` (yönetim izni), `routes/invites.rs` (davet izni, yasaklı kullanıcılar), `routes/messages.rs` (özel kanallar, duyuru izni), `app/src/pages/server.rs` (arayüzde rol izinleri).
+- 10. gün (roller): `db/servers.rs` (yönetim izni), `routes/invites.rs` (davet izni, yasaklı kullanıcılar), `routes/messages.rs` (özel kanallar, duyuru izni, mesaj silme izni, @rol ve @herkes izni), `app/src/pages/chat.rs` (silme izni), `app/src/pages/server.rs` (arayüzde rol izinleri).
 
 ## Bilinen tuzaklar
 
 - **Store içindeki isteklerde `spawn` değil `spawn_forever` kullan.** `spawn`, isteği başlatan ekran kapanınca iptal eder; "yükleniyor" kaydı silinmez ve veri bir daha gelmez.
 - **`dx serve` bazen yeniden derlemeyi bırakıyor**, özellikle `Cargo.toml` değişince. Ekranda eski bir "build failed" sayfası kalırsa `dx serve`'ü yeniden başlat.
+- **Dosya okurken `FileData::read_bytes` kullanma**, okunamayan dosyada hiç yanıt vermiyor. `components::read_file` kullan.
 - **SQLx 0.9 dinamik SQL kabul etmiyor.** Sorgu metinleri sabit olmalı. Ortak SELECT için `concat!` kullanan `select_messages!` makrosu var ([crates/server/src/db/messages.rs](crates/server/src/db/messages.rs)).
 - **gloo-net'in WebSocket'i drop edilince kapanmıyor.** `realtime.rs`'deki `Socket` sarmalayıcısı bunu çözüyor.
 - **`cargo add` workspace bağımlılıklarına özellik ekleyemiyor.** Kök `Cargo.toml`'u elle düzenle.

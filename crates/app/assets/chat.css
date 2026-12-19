@@ -178,3 +178,36 @@
   .ui-chat .info-pane { width: 100%; }
   .ui-chat .message { max-width: 88%; }
 }
+
+/* ---------- Mesaj özellikleri (9. gün) ---------- */
+.ui-chat .message-body { position: relative; min-width: 0; }
+.ui-chat .message.mentioned { background: none; box-shadow: none; }
+.ui-chat .message.mentioned .message-body { box-shadow: inset 3px 0 var(--warn), 0 1px 1px rgb(0 0 0 / .12); }
+.ui-chat .message.flash { animation: none; }
+.ui-chat .message.flash .message-body { animation: flash 1.6s; }
+/* İşlemler balonun üst köşesinde: gelenlerde sağda, benimkilerde solda */
+.ui-chat .message-actions { top: -1.7rem; right: auto; left: calc(100% - 5.5rem); border-radius: 2em; padding: .15rem .4rem; }
+.ui-chat .message.mine .message-actions { left: auto; right: calc(100% - 5.5rem); }
+.ui-chat .quick-emoji { display: none; }
+.ui-chat .reply-quote {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0; width: 100%; margin: .1rem 0 .3rem; padding: .3rem .6rem;
+  border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: color-mix(in srgb, var(--fg) 75%, transparent);
+}
+.ui-chat .reply-quote > * { max-width: 100%; }
+.ui-chat .reply-quote strong { color: var(--accent); }
+.ui-chat .reactions { position: relative; clear: both; margin: .1rem 0 -.85rem; }
+.ui-chat .message:has(.reactions) { margin-bottom: .75rem; }
+.ui-chat .reaction { padding: .05em .5em; background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / .15); }
+.ui-chat .reaction.mine { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+.ui-chat .edit-box { min-width: min(420px, 60vw); }
+.ui-chat .attachments { margin: .1rem -.3rem .1rem; }
+.ui-chat .attachment-file { width: 290px; background: color-mix(in srgb, var(--fg) 7%, transparent); border-color: transparent; }
+.ui-chat .new-separator { background: var(--accent); color: var(--accent-fg); }
+
+.ui-chat .composer { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: .5rem; row-gap: 0; }
+.ui-chat .composer-tools { padding-bottom: .3rem; }
+.ui-chat .composer textarea { background: var(--surface-2); }
+.ui-chat .chat-row .badge { background: var(--accent); color: var(--accent-fg); }
+.ui-chat .chat-row:has(.badge) time { color: var(--accent); }
+.ui-chat .composer textarea::placeholder { white-space: nowrap; }

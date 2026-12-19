@@ -2,14 +2,14 @@
 
 use dioxus::prelude::*;
 use shared::{
-    AVATAR_MAX_BYTES, AVATAR_TYPES, Density, Me, Status, Theme, UpdateProfile,
+    AVATAR_TYPES, Density, Me, Status, Theme, UpdateProfile,
     UpdateSettings, UpdateStatus,
 };
 
 use crate::{
     Route, api,
     api::ApiResult,
-    components::{Avatar, ErrorBox, Glyph, LayoutPicker, local_time, presence_of},
+    components::{Avatar, ErrorBox, Glyph, LayoutPicker, local_time, presence_of, read_image},
     layouts::{SettingsFrame, SettingsTab},
     session::{Session, use_session},
     store::use_store,
@@ -98,18 +98,9 @@ fn ProfileSettings() -> Element {
         let files = evt.files();
         spawn(async move {
             let Some(file) = files.into_iter().next() else { return };
-            let content_type = file.content_type().unwrap_or_default();
-            if !AVATAR_TYPES.contains(&content_type.as_str()) {
-                error.set(Some("Sadece PNG, JPEG, WebP ya da GIF yüklenebilir.".into()));
-                return;
-            }
-            if file.size() > AVATAR_MAX_BYTES as u64 {
-                error.set(Some("Resim en fazla 5 MB olabilir.".into()));
-                return;
-            }
-            match file.read_bytes().await {
-                Ok(bytes) => error.set(apply(session, api::upload_avatar(bytes.to_vec(), content_type).await)),
-                Err(e) => error.set(Some(format!("Dosya okunamadı: {e}"))),
+            match read_image(file).await {
+                Ok((bytes, content_type)) => error.set(apply(session, api::upload_avatar(bytes, content_type).await)),
+                Err(e) => error.set(Some(e)),
             }
         });
     };

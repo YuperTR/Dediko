@@ -36,6 +36,9 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Sunucular, kategoriler, metin ve duyuru kanalları
 - Süreli ya da kullanım sınırlı davet bağlantıları
 - Gerçek zamanlı mesajlaşma ve mesaj geçmişi; bağlantı koparsa kendiliğinden yeniden bağlanma
+- Mesaj düzenleme, silme, yanıt, emoji tepkileri, @anma ve Markdown
+- Resim, video ve dosya gönderme; sürükleyip bırakarak da eklenir
+- Okunmamış mesaj sayaçları ve "Yeni mesajlar" çizgisi
 - Birebir mesajlar (DM), arkadaşlık istekleri, engelleme ve kullanıcı arama
 - Sunucu düzeni: sunucu şeridi, katlanan kategoriler, üye listesi ve tam ekran ayarlar
 - Sohbet düzeni: tek sohbet listesi, mesaj balonları, topluluklar ve telefon genişliğine uyan görünüm
@@ -45,7 +48,6 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 
 **Sırada**
 
-- Mesaj düzenleme, yanıt, emoji tepkileri, mention, Markdown ve dosya gönderme
 - Roller, izinler ve moderasyon
 - Mesaj arama, bildirimler ve İngilizce arayüz
 - Sesli ve görüntülü arama

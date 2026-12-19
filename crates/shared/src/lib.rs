@@ -4,6 +4,7 @@
 
 pub mod auth;
 mod double_option;
+pub mod markdown;
 pub mod message;
 pub mod server;
 pub mod social;

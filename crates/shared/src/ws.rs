@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Category, Channel, Conversation, Me, Member, Message, Presence, PublicUser, Relationship, ServerSummary};
+use crate::{Category, Channel, Conversation, Me, Member, Message, Presence, PublicUser, Reaction, Relationship, ServerSummary};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
@@ -14,6 +14,12 @@ pub enum ServerEvent {
     Ready { me: Me },
 
     MessageCreated(Message),
+    MessageUpdated(Message),
+    MessageDeleted { channel_id: Uuid, message_id: Uuid },
+    /// Mesajın bütün tepkilerinin son hali.
+    ReactionsUpdated { channel_id: Uuid, message_id: Uuid, reactions: Vec<Reaction> },
+    /// Bu kullanıcı, kanalı bu mesaja kadar okudu (diğer sekmeleri için).
+    ReadUpdated { channel_id: Uuid, message_id: Uuid },
 
     /// Kullanıcının başkalarına görünen durumu değişti (bağlandı, ayrıldı, durum seçti).
     PresenceUpdated { user_id: Uuid, presence: Presence, custom_status: Option<String> },

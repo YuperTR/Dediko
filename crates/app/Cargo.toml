@@ -19,6 +19,8 @@ futures = "0.3"
 js-sys = "0.3"
 gloo-net = { version = "0.8", default-features = false, features = ["websocket"] }
 gloo-timers = { version = "0.4", features = ["futures"] }
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Blob", "File"] }
 
 [features]
 default = ["web"]

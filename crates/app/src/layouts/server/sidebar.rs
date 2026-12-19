@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::super::ServerMenu;
 use crate::{
     Route,
-    components::{Avatar, Glyph, Icon, Menu, presence_of},
+    components::{Avatar, CountBadge, Glyph, Icon, Menu, presence_of},
     pages::{Dialog, StatusPicker, channel_glyph},
     session::use_session,
     store::use_store,
@@ -60,6 +60,7 @@ pub fn HomeLayout() -> Element {
 
 #[component]
 fn ConversationItem(conversation: Conversation, active: bool, my_id: Option<Uuid>) -> Element {
+    let unread = use_store().unread_in(conversation.id).0;
     let title = conversation.title();
     let peer = conversation.peer().cloned();
     let preview = conversation.preview(my_id);
@@ -71,6 +72,7 @@ fn ConversationItem(conversation: Conversation, active: bool, my_id: Option<Uuid
                 span { class: "member-name", "{title}" }
                 if let Some(p) = preview { small { class: "muted ellipsis", "{p}" } }
             }
+            CountBadge { count: unread, label: "okunmamış mesaj" }
         }
     }
 }
@@ -108,7 +110,7 @@ pub fn ChannelSidebar(server: ServerDetail, active: Option<Uuid>, is_owner: bool
     }
 }
 
-/// Başlığına tıklayınca katlanan kategori. Katlıyken sadece açık olan kanal görünür.
+/// Başlığına tıklayınca katlanan kategori. Katlıyken sadece açık ya da okunmamış kanallar görünür.
 #[component]
 fn CategoryGroup(
     category: Category,
@@ -144,7 +146,7 @@ fn CategoryGroup(
                     }
                 }
             }
-            for c in channels.into_iter().filter(|c| !is_collapsed || active == Some(c.id)) {
+            for c in channels.into_iter().filter(|c| !is_collapsed || active == Some(c.id) || store.unread_in(c.id).0 > 0) {
                 ChannelItem { key: "{c.id}", channel: c, active, is_owner, dialog }
             }
         }
@@ -153,13 +155,15 @@ fn CategoryGroup(
 
 #[component]
 fn ChannelItem(channel: Channel, active: Option<Uuid>, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
-    let class = if active == Some(channel.id) { "channel-item active" } else { "channel-item" };
+    let (unread, mentions) = use_store().unread_in(channel.id);
+    let class = super::super::channel_class(active == Some(channel.id), unread);
     rsx! {
         div { class,
             Link { to: Route::ChannelPage { id: channel.server_id, channel: channel.id },
                 Icon { glyph: channel_glyph(channel.kind), size: 18 }
                 span { class: "channel-name", "{channel.name}" }
                 if channel.is_private { span { title: "Özel kanal", Icon { glyph: Glyph::Lock, size: 13 } } }
+                CountBadge { count: mentions, label: "mesajda anıldın" }
             }
             if is_owner {
                 button { class: "icon-button hover-actions", title: "Kanalı düzenle",

@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::super::{ServerMenu, cap, use_words};
 use crate::{
     Route,
-    components::{Avatar, Glyph, Icon, Menu, ServerIcon, presence_of, short_date},
+    components::{Avatar, CountBadge, Glyph, Icon, Menu, ServerIcon, presence_of, short_date},
     pages::{CreateServerModal, Dialog, JoinServerModal, StatusPicker, channel_glyph},
     session::{use_servers, use_session},
     store::use_store,
@@ -29,7 +29,10 @@ pub fn SidePane(tab: NavTab, children: Element) -> Element {
         aside { class: "side-pane",
             div { class: "side-content", {children} }
             nav { class: "bottom-tabs", aria_label: "Bölümler",
-                Link { class: class(NavTab::Chats), to: Route::Home {}, Icon { glyph: Glyph::Chat, size: 22 } "Sohbetler" }
+                Link { class: class(NavTab::Chats), to: Route::Home {},
+                    Icon { glyph: Glyph::Chat, size: 22 } "Sohbetler"
+                    CountBadge { count: store.unread_total(), label: "okunmamış mesaj" }
+                }
                 Link { class: class(NavTab::Contacts), to: Route::FriendsPage {},
                     Icon { glyph: Glyph::People, size: 22 } "Kişiler"
                     if incoming > 0 { span { class: "badge", title: "Bekleyen arkadaşlık isteği", "{incoming}" } }
@@ -130,8 +133,12 @@ pub fn ChatList(active: Option<Uuid>) -> Element {
                     ServerIcon { name: s.name.clone(), url: s.icon_url.clone(), size: 46 }
                     div { class: "member-text",
                         span { class: "member-name", "{s.name}" }
-                        small { class: "muted", if s.owner_id == me.id { "Yöneticisi sensin" } else { "{cap(w.base)}" } }
+                        small { class: "muted",
+                            if store.unread_in_server(s.id).0 > 0 { "{store.unread_in_server(s.id).0} yeni mesaj" }
+                            else if s.owner_id == me.id { "Yöneticisi sensin" } else { "{cap(w.base)}" } }
                     }
+                    CountBadge { count: store.unread_in_server(s.id).1, label: "mesajda anıldın", class: "badge mention-badge" }
+                    CountBadge { count: store.unread_in_server(s.id).0, label: "okunmamış mesaj" }
                     Icon { glyph: Glyph::Forward, size: 16 }
                 }
             }
@@ -152,6 +159,7 @@ pub fn ChatList(active: Option<Uuid>) -> Element {
 
 #[component]
 fn ConversationRow(conversation: Conversation, active: bool, my_id: Uuid) -> Element {
+    let unread = use_store().unread_in(conversation.id).0;
     let title = conversation.title();
     let peer = conversation.peer();
     rsx! {
@@ -164,6 +172,7 @@ fn ConversationRow(conversation: Conversation, active: bool, my_id: Uuid) -> Ele
                 }
                 small { class: "muted ellipsis", {conversation.preview(Some(my_id)).unwrap_or_else(|| "Henüz mesaj yok".into())} }
             }
+            CountBadge { count: unread, label: "okunmamış mesaj" }
         }
     }
 }
@@ -216,10 +225,11 @@ pub fn ChannelList(server: ServerDetail, active: Option<Uuid>, is_owner: bool, d
 #[component]
 fn ChannelRow(channel: Channel, active: bool, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
     let store = use_store();
+    let (unread, mentions) = store.unread_in(channel.id);
     // Son mesaj sadece kanal bu oturumda açıldıysa bilinir; yoksa konu ya da tür gösterilir.
     let last = store.messages.read().get(&channel.id).and_then(|e| e.items.last().cloned());
     let detail = match &last {
-        Some(m) => format!("{}: {}", m.author.name(), m.content.lines().next().unwrap_or_default()),
+        Some(m) => format!("{}: {}", m.author.name(), m.summary()),
         None => channel.topic.clone().unwrap_or_else(|| channel.kind.label().into()),
     };
     rsx! {
@@ -234,6 +244,8 @@ fn ChannelRow(channel: Channel, active: bool, is_owner: bool, dialog: Signal<Opt
                     }
                     small { class: "muted ellipsis", "{detail}" }
                 }
+                CountBadge { count: mentions, label: "mesajda anıldın", class: "badge mention-badge" }
+                CountBadge { count: unread, label: "okunmamış mesaj" }
             }
             if is_owner {
                 button { class: "icon-button hover-actions", title: "Kanalı düzenle",

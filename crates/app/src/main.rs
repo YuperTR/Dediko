@@ -161,6 +161,26 @@ fn RequireAuth() -> Element {
 /// kaldırılır, görev iptal edilir ve bağlantı kapanır.
 #[component]
 fn Realtime() -> Element {
-    realtime::use_realtime(use_store());
+    let store = use_store();
+    realtime::use_realtime(store);
+    // Sekme arkadayken gelen mesajlar okunmuş sayılmaz.
+    let mut visible = store.visible;
+    use_future(move || async move {
+        let mut eval = document::eval(
+            "const send = () => dioxus.send(document.visibilityState === 'visible');
+             document.addEventListener('visibilitychange', send); send(); await new Promise(() => {});",
+        );
+        while let Ok(v) = eval.recv::<bool>().await {
+            visible.set(v);
+        }
+    });
+    // Sekme başlığında okunmamış DM ve anma sayısı.
+    use_effect(move || {
+        let title = match store.unread_total() {
+            0 => "Dediko".to_string(),
+            n => format!("({n}) Dediko"),
+        };
+        document::document().set_title(title);
+    });
     rsx! {}
 }

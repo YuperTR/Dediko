@@ -6,7 +6,10 @@ use shared::{Conversation, ConversationKind, Presence, RelationKind, Relationshi
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{messages::MessageRow, users::UserRow};
+use super::{
+    messages::{self, MessageRow},
+    users::UserRow,
+};
 use crate::{hub::Hub, select_messages};
 
 /// İki kişiden biri diğerini engellemiş mi?
@@ -129,7 +132,7 @@ pub async fn conversations(db: &PgPool, hub: &Hub, me: Uuid, only: Option<Uuid>)
     .bind(&ids)
     .fetch_all(db)
     .await?;
-    let mut last: HashMap<Uuid, _> = last.into_iter().map(|m| (m.channel_id, m.into_api())).collect();
+    let mut last: HashMap<Uuid, _> = messages::load(db, last).await?.into_iter().map(|m| (m.channel_id, m)).collect();
 
     let mut list: Vec<Conversation> = rows
         .into_iter()

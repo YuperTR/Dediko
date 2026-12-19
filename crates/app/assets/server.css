@@ -161,3 +161,22 @@
 }
 /* .icon-button'dan sonra gelmeli */
 .ui-server .back-link { display: none; }
+
+/* ---------- Mesaj özellikleri (9. gün) ---------- */
+.ui-server .message:has(> .reply-quote) { flex-wrap: wrap; row-gap: .1rem; }
+.ui-server .message > .reply-quote { flex: 0 0 calc(100% - 54px); margin-left: 54px; }
+/* Avatardan alıntıya giden çizgi */
+.ui-server .message > .reply-quote::before {
+  content: ""; position: absolute; left: calc(1rem + 19px); top: .85rem; width: 30px; height: .65rem;
+  border: 2px solid var(--border); border-right: none; border-bottom: none; border-top-left-radius: 7px;
+}
+.ui-server .message:has(> .reply-quote) > .message-body { flex: 1 1 calc(100% - 60px); }
+.ui-server .composer { background: var(--surface-2); margin: .3rem 1rem 1.1rem; padding: .25rem .5rem; border-radius: 12px; border: 1px solid transparent; }
+.ui-server .composer:focus-within { border-color: var(--accent); }
+.ui-server .composer textarea, .ui-server .composer textarea:focus { background: none; border: none; padding: .6em .3em; }
+.ui-server .composer :is(.composer-reply, .upload) { background: var(--surface); }
+.ui-server .composer-reply { margin-top: .25rem; }
+.ui-server .upload-list { padding-top: .4rem; }
+.ui-server .mention-list { left: 0; }
+/* Sunucu şeridinde solda duran işaret: yeni mesaj var */
+.ui-server .rail-item.unread::before { content: ""; position: absolute; left: -12px; top: 50%; translate: 0 -50%; width: 5px; height: 10px; border-radius: 0 4px 4px 0; background: var(--fg); }

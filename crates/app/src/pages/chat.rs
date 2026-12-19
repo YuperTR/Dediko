@@ -3,18 +3,96 @@
 
 use chrono::{DateTime, Duration, Local, Utc};
 use dioxus::prelude::*;
-use shared::{Channel, ChannelKind, Message};
+use shared::{Attachment, Channel, ChannelKind, Message, PublicUser};
 use uuid::Uuid;
 
+use super::composer::{Composer, Upload};
 use crate::{
-    components::{Glyph, Icon},
+    api,
+    components::{EmojiPicker, Glyph, Icon, Markdown, Modal},
     layouts::MessageRow,
     session::use_session,
-    store::{PendingMessage, use_store},
+    store::{Event, PendingMessage, Store, use_store},
 };
 
 /// Aynı kişinin bu kadar süre içindeki ardışık mesajları tek grupta gösterilir.
 const GROUP_WINDOW_MINUTES: i64 = 7;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PickerTarget {
+    Composer,
+    Message(Uuid),
+}
+
+/// Açık sohbetin geçici durumu. Mesajlar ve yazma kutusu context'ten alır.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Chat {
+    /// Kanal ya da DM sohbeti.
+    pub id: Uuid,
+    server_id: Option<Uuid>,
+    pub can_write: Signal<bool>,
+    /// Başkalarının mesajını silebilir mi?
+    pub can_moderate: Signal<bool>,
+    pub replying: Signal<Option<Message>>,
+    pub editing: Signal<Option<Uuid>>,
+    pub deleting: Signal<Option<Message>>,
+    /// Emoji seçici açıksa: kimin için ve ekranın neresinde.
+    pub picker: Signal<Option<(PickerTarget, f64, f64)>>,
+    pub lightbox: Signal<Option<Attachment>>,
+    pub uploads: Signal<Vec<Upload>>,
+    notice: Signal<Option<String>>,
+    /// "Yeni mesajlar" çizgisinin hemen altındaki mesaj.
+    divider: Signal<Option<Uuid>>,
+    at_bottom: Signal<bool>,
+}
+
+impl Chat {
+    /// Buradaki kişiler (kendim dahil olmayabilir).
+    pub fn people(self, store: Store) -> Vec<PublicUser> {
+        match self.server_id {
+            Some(id) => store.members.read().get(&id).map(|l| l.iter().map(|m| m.user.clone()).collect()).unwrap_or_default(),
+            None => store.conversations.read().iter().find(|c| c.id == self.id).map(|c| c.members.clone()).unwrap_or_default(),
+        }
+    }
+
+    /// Yazma kutusunun üstünde kısa bir uyarı gösterir.
+    pub fn notify(mut self, text: impl Into<String>) {
+        self.notice.set(Some(text.into()));
+    }
+
+    pub fn react(self, store: Store, channel_id: Uuid, message_id: Uuid, emoji: String, on: bool) {
+        spawn(async move {
+            match api::react(message_id, &emoji, on).await {
+                Ok(reactions) => store.apply(Event::ReactionsUpdated { channel_id, message_id, reactions }),
+                Err(e) => self.notify(e.message),
+            }
+        });
+    }
+
+    /// Listedeki mesaja kaydırır ve kısa süre vurgular.
+    pub fn jump_to(self, message_id: Uuid) {
+        let js = format!(
+            "const m = document.getElementById('m-{message_id}'); if (!m) return false;
+             m.scrollIntoView({{ block: 'center' }}); m.classList.remove('flash'); void m.offsetWidth; m.classList.add('flash'); return true;"
+        );
+        spawn(async move {
+            if let Ok(false) = document::eval(&js).join::<bool>().await {
+                self.notify("Bu mesaj daha yukarıda. Eski mesajlar yüklenince görünür.");
+            }
+        });
+    }
+
+    fn scroll_to_bottom(self) {
+        document::eval("const s = document.querySelector('.message-scroller'); if (s) s.scrollTop = 0");
+    }
+
+    /// Mesaj gönderildi: çizgi kalkar, liste en alta iner.
+    pub fn sent(mut self) {
+        self.divider.set(None);
+        self.notice.set(None);
+        self.scroll_to_bottom();
+    }
+}
 
 /// Sunucu kanalındaki sohbet.
 #[component]
@@ -32,7 +110,7 @@ pub fn ChannelChat(channel: Channel, can_write: bool) -> Element {
         intro_text.push_str(topic);
     }
     rsx! {
-        ChatView { id: channel.id,
+        ChatView { id: channel.id, server_id: channel.server_id,
             intro_title: "#{channel.name} kanalına hoş geldin!",
             intro_text,
             placeholder: "#{channel.name} kanalına mesaj gönder",
@@ -46,6 +124,7 @@ pub fn ChannelChat(channel: Channel, can_write: bool) -> Element {
 #[component]
 pub fn ChatView(
     id: Uuid,
+    server_id: Option<Uuid>,
     intro_title: String,
     intro_text: String,
     placeholder: String,
@@ -53,6 +132,36 @@ pub fn ChatView(
     show_author: bool,
 ) -> Element {
     let store = use_store();
+    let session = use_session();
+    let can_write = disabled.is_none();
+    let my_id = session.read().me().map(|m| m.id);
+    // TODO(10. gün): "mesajları yönet" izni.
+    let can_moderate = server_id.is_some_and(|s| store.details.read().get(&s).is_some_and(|d| Some(d.owner_id) == my_id));
+    let mut chat = use_context_provider(|| Chat {
+        id,
+        server_id,
+        can_write: Signal::new(can_write),
+        can_moderate: Signal::new(can_moderate),
+        replying: Signal::new(None),
+        editing: Signal::new(None),
+        deleting: Signal::new(None),
+        picker: Signal::new(None),
+        lightbox: Signal::new(None),
+        uploads: Signal::new(vec![]),
+        notice: Signal::new(None),
+        divider: Signal::new(None),
+        at_bottom: Signal::new(true),
+    });
+    use_effect(use_reactive!(|can_write, can_moderate| {
+        chat.can_write.set(can_write);
+        chat.can_moderate.set(can_moderate);
+    }));
+    use_mark_read(chat);
+
+    // Sürüklenen dosyalar. Sayfanın içinden başlayan sürüklemeler (metin, bağlantı) sayılmaz.
+    let mut dragging = use_signal(|| false);
+    let mut own_drag = use_signal(|| false);
+
     // Önbellekte yoksa yükle (ilk açılışta ve bağlantı yeniden kurulunca).
     use_effect(use_reactive!(|id| {
         if !store.messages.read().contains_key(&id) {
@@ -65,6 +174,11 @@ pub fn ChatView(
 
     rsx! {
         div { class: "chat",
+            ondragstart: move |_| own_drag.set(true),
+            ondragend: move |_| own_drag.set(false),
+            ondragenter: move |e| { e.prevent_default(); if can_write && !own_drag() { dragging.set(true) } },
+            ondragover: move |e| e.prevent_default(),
+            ondrop: move |e| e.prevent_default(),
             match entry {
                 None => rsx! { div { class: "pane-message muted", "Mesajlar yükleniyor..." } },
                 Some(entry) => rsx! {
@@ -72,9 +186,118 @@ pub fn ChatView(
                         has_more: entry.has_more, loading_older: entry.loading_older }
                 },
             }
+            if !*chat.at_bottom.read() {
+                button { class: "jump-latest", onclick: move |_| chat.scroll_to_bottom(),
+                    match store.unread_in(id).0 {
+                        0 => "En yeni mesajlara git".to_string(),
+                        n => format!("{n} yeni mesaj"),
+                    }
+                    Icon { glyph: Glyph::Chevron, size: 16 }
+                }
+            }
+            if let Some(text) = chat.notice.read().clone() {
+                div { class: "chat-notice", role: "status",
+                    span { "{text}" }
+                    button { class: "icon-button", title: "Kapat", onclick: move |_| chat.notice.set(None), Icon { glyph: Glyph::Close, size: 16 } }
+                }
+            }
             match disabled {
                 Some(reason) => rsx! { div { class: "composer-disabled muted", "{reason}" } },
-                None => rsx! { Composer { channel_id: id, placeholder } },
+                None => rsx! { Composer { placeholder } },
+            }
+            if dragging() {
+                div { class: "drop-zone",
+                    ondragleave: move |_| dragging.set(false),
+                    ondrop: move |e| { e.prevent_default(); dragging.set(false); chat.add_files(e.data_transfer().files()) },
+                    div { Icon { glyph: Glyph::Clip, size: 40 } strong { "Eklemek için bırak" } span { "Dosya başına en fazla 25 MB" } }
+                }
+            }
+        }
+        if let Some((PickerTarget::Message(message_id), x, y)) = *chat.picker.read() {
+            EmojiPicker { x, y, on_close: move |_| chat.picker.set(None),
+                on_pick: move |emoji| { chat.picker.set(None); chat.react(store, id, message_id, emoji, true) } }
+        }
+        if let Some(message) = chat.deleting.read().clone() {
+            DeleteModal { key: "{message.id}", message, on_close: move |_| chat.deleting.set(None) }
+        }
+        if let Some(a) = chat.lightbox.read().clone() {
+            div { class: "lightbox", role: "dialog", aria_label: "{a.name}", tabindex: "-1",
+                onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+                onkeydown: move |e| if e.key() == Key::Escape { chat.lightbox.set(None) },
+                onclick: move |_| chat.lightbox.set(None),
+                img { src: api::file_url(a.id), alt: "{a.name}", onclick: move |e| e.stop_propagation() }
+                footer { onclick: move |e| e.stop_propagation(),
+                    span { class: "ellipsis", "{a.name}" }
+                    a { href: api::file_url(a.id), target: "_blank", rel: "noopener", "Yeni sekmede aç" }
+                    button { class: "icon-button", title: "Kapat (Esc)", onclick: move |_| chat.lightbox.set(None), Icon { glyph: Glyph::Close } }
+                }
+            }
+        }
+    }
+}
+
+/// Ekranda görünen mesajları okunmuş sayar ve "Yeni mesajlar" çizgisini yerleştirir.
+/// Sekme arkadayken ya da yukarı kaydırılmışken gelenler okunmamış kalır.
+fn use_mark_read(mut chat: Chat) {
+    let store = use_store();
+    let mut viewing = store.viewing;
+    let id = chat.id;
+    // Çizgi, ekrana ilk bakışta konur; bakarken gelen mesajlar çizgiyi oynatmaz.
+    let mut settled = use_signal(|| false);
+    use_effect(move || {
+        let watching = *store.visible.read() && *chat.at_bottom.read();
+        let loaded = store.messages.read().contains_key(&id) && store.unread_loaded();
+        let unread = store.unread.read().get(&id).cloned();
+        if !watching || !loaded {
+            if !watching {
+                settled.set(false);
+            }
+            if *viewing.peek() == Some(id) {
+                viewing.set(None);
+            }
+            return;
+        }
+        viewing.set(Some(id));
+        if let Some(u) = unread {
+            if !*settled.peek() {
+                chat.divider.set(Some(u.first_id));
+            }
+            store.mark_read(id, u.last_id);
+        }
+        settled.set(true);
+    });
+    use_drop(move || {
+        if *viewing.peek() == Some(id) {
+            viewing.set(None);
+        }
+    });
+}
+
+#[component]
+fn DeleteModal(message: Message, on_close: EventHandler<()>) -> Element {
+    let store = use_store();
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+    let (channel_id, message_id) = (message.channel_id, message.id);
+    rsx! {
+        Modal { title: "Mesajı sil", on_close,
+            div { class: "stack",
+                p { "Bu mesaj herkesten silinecek. Geri alınamaz." }
+                blockquote { class: "delete-preview", strong { "{message.author.name()}" } p { "{message.summary()}" } }
+                crate::components::ErrorBox { message: error() }
+                div { class: "row",
+                    button { class: "danger", disabled: busy(), autofocus: true,
+                        onclick: move |_| async move {
+                            busy.set(true);
+                            match api::delete_message(message_id).await {
+                                Ok(()) => { store.apply(Event::MessageDeleted { channel_id, message_id }); on_close.call(()) }
+                                Err(e) => { error.set(Some(e.message)); busy.set(false) }
+                            }
+                        },
+                        "Sil"
+                    }
+                    button { onclick: move |_| on_close.call(()), "Vazgeç" }
+                }
             }
         }
     }
@@ -94,6 +317,8 @@ fn MessageList(
     let store = use_store();
     let session = use_session();
     let me = session.read().me().cloned();
+    let mut at_bottom = use_context::<Chat>().at_bottom;
+    let divider = use_context::<Chat>().divider;
 
     rsx! {
         // column-reverse: tarayıcı kaydırmayı en altta tutar; yeni mesaj gelince
@@ -102,6 +327,8 @@ fn MessageList(
             onscroll: move |e| {
                 // column-reverse'te en üst = -(scrollHeight - clientHeight)
                 let top = e.data().scroll_top();
+                let bottom = top > -120.0;
+                if *at_bottom.peek() != bottom { at_bottom.set(bottom) }
                 let max = (e.data().scroll_height() - e.data().client_height()) as f64;
                 if max + top < 200.0 {
                     store.load_older(channel_id);
@@ -124,13 +351,14 @@ fn MessageList(
                     {
                         let prev = i.checked_sub(1).map(|p| &items[p]);
                         let new_day = prev.is_none_or(|p| local_date(p.created_at) != local_date(m.created_at));
-                        let grouped = !new_day && prev.is_some_and(|p| {
+                        let first_new = *divider.read() == Some(m.id);
+                        let grouped = !new_day && !first_new && m.reply.is_none() && prev.is_some_and(|p| {
                             p.author.id == m.author.id
                                 && m.created_at - p.created_at < Duration::minutes(GROUP_WINDOW_MINUTES)
                         });
                         let mine = me.as_ref().is_some_and(|me| me.id == m.author.id);
                         let day = new_day.then(|| day_label(m.created_at));
-                        rsx! { MessageItem { key: "{m.id}", message: m.clone(), grouped, mine, show_author, day } }
+                        rsx! { MessageItem { key: "{m.id}", message: m.clone(), grouped, mine, show_author, day, first_new } }
                     }
                 }
                 for p in pending {
@@ -141,7 +369,10 @@ fn MessageList(
                             div { key: "{nonce}", class: if p.error.is_some() { "message pending failed" } else { "message pending" },
                                 div { class: "message-gutter" }
                                 div { class: "message-body",
-                                    div { class: "message-content", "{p.content}" }
+                                    if !p.request.content.is_empty() {
+                                        div { class: "message-content", Markdown { content: p.request.content.clone(), people: vec![], me: None } }
+                                    }
+                                    for f in &p.files { div { key: "{f.id}", class: "muted", "📎 {f.name}" } }
                                     if let Some(error) = &p.error {
                                         div { class: "message-failed",
                                             span { "{error}" }
@@ -163,55 +394,15 @@ fn MessageList(
 
 /// `day`: bu mesajdan önce gösterilecek gün ayracı ("Bugün", "12 Aralık 2026").
 #[component]
-fn MessageItem(message: Message, grouped: bool, mine: bool, show_author: bool, day: Option<String>) -> Element {
+fn MessageItem(message: Message, grouped: bool, mine: bool, show_author: bool, day: Option<String>, first_new: bool) -> Element {
     rsx! {
         if let Some(day) = day {
             div { class: "day-separator", span { "{day}" } }
         }
+        if first_new {
+            div { class: "day-separator new-separator", span { "Yeni mesajlar" } }
+        }
         MessageRow { message, grouped, mine, show_author }
-    }
-}
-
-#[component]
-fn Composer(channel_id: Uuid, placeholder: String) -> Element {
-    let store = use_store();
-    let mut text = use_signal(String::new);
-
-    let mut send = move || {
-        let content = text();
-        if shared::clean_message(&content).is_ok() {
-            store.send_message(channel_id, content);
-            text.set(String::new());
-        }
-    };
-
-    // Satır sayısına göre büyüyen yazma kutusu (en fazla 10 satır).
-    let rows = text().lines().count().clamp(1, 10);
-    let over = text().chars().count() > shared::MESSAGE_MAX;
-
-    rsx! {
-        form { class: "composer",
-            onsubmit: move |e: FormEvent| { e.prevent_default(); send() },
-            textarea {
-                value: "{text}", rows: "{rows}", autofocus: true,
-                placeholder: "{placeholder}",
-                oninput: move |e| text.set(e.value()),
-                // Enter gönderir, Shift+Enter yeni satır.
-                onkeydown: move |e: KeyboardEvent| {
-                    if e.key() == Key::Enter && !e.modifiers().shift() {
-                        e.prevent_default();
-                        send();
-                    }
-                },
-            }
-            button { class: "primary send-button", r#type: "submit", title: "Gönder", disabled: over || text().trim().is_empty(),
-                // Odak yazma kutusunda kalsın.
-                onmousedown: move |e| e.prevent_default(),
-                Icon { glyph: Glyph::Send }
-            }
-            small { class: "muted composer-hint", "Enter ile gönder, Shift+Enter ile yeni satır" }
-            if over { small { class: "err", "{text().chars().count()} / {shared::MESSAGE_MAX}" } }
-        }
     }
 }
 

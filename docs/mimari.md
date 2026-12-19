@@ -22,6 +22,8 @@ Arayüzün verisi ve mantığı tek yerde (`crates/app/src/pages/`) durur; düze
 - "Yazıyor..." göstergesi ve okundu bilgisi ayarları varsayılan olarak kapalı. Göstergelerin kendisi henüz eklenmedi.
 - Görünmez durumdaki kullanıcı herkese çevrimdışı görünür.
 - Şifreler Argon2 ile saklanır. Oturum anahtarlarının veritabanında yalnızca özeti bulunur.
+- Mesajlara eklenen dosyaları yalnızca o mesajı görebilenler açabilir. HTML ve SVG gibi dosyalar sayfada açılmaz, sadece indirilir.
+- Silinen mesajın metni ve dosyaları sunucudan da silinir.
 - Mesajlar uçtan uca şifreli değildir.
 
 ## Testler

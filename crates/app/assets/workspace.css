@@ -160,3 +160,24 @@
   .ui-workspace .settings-nav { width: auto; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
   .ui-workspace .settings-scroll { padding: .8rem 1.2rem; }
 }
+
+/* ---------- Mesaj özellikleri (9. gün) ---------- */
+.ui-workspace .message:has(> .reply-quote) { flex-wrap: wrap; row-gap: .15rem; }
+.ui-workspace .message > .reply-quote { flex: 0 1 auto; margin-left: calc(40px + .65rem); max-width: calc(100% - 60px); padding: .1rem .6rem; border-left: 3px solid var(--border); border-radius: 0 5px 5px 0; }
+.ui-workspace .message:has(> .reply-quote)::before { content: ""; flex: 0 0 100%; order: 1; height: 0; }
+.ui-workspace .message:has(> .reply-quote) > :is(.message-gutter, .message-body) { order: 2; }
+.ui-workspace .message:has(> .reply-quote) > .message-body { flex: 1 1 calc(100% - 70px); }
+.ui-workspace .reaction { border-radius: 1em; background: var(--surface); }
+/* Yazma kutusu: üstte metin, altta araç çubuğu */
+.ui-workspace .composer { grid-template-columns: auto 1fr auto; column-gap: 0; }
+.ui-workspace .composer textarea { grid-row: 3; }
+.ui-workspace .composer-reply { grid-row: 1; margin: .5rem .6rem 0; }
+.ui-workspace .upload-list { grid-row: 2; padding: .6rem .6rem 0; }
+.ui-workspace .composer-tools { grid-area: 4 / 1; padding: 0 .3rem; }
+.ui-workspace .composer-hint { grid-area: 4 / 2; padding: 0 .4rem; text-align: right; }
+.ui-workspace .send-button { grid-area: 4 / 3; }
+.ui-workspace .composer .err { grid-row: 5; }
+.ui-workspace .mention-list { left: 0; }
+.ui-workspace .switcher-button { position: relative; }
+.ui-workspace .unread-dot { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid #231e1c; }
+.ui-workspace .dm-item .badge { margin-left: auto; }

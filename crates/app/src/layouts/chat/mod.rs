@@ -11,7 +11,8 @@ use super::{MemberGroups, SettingsTab, cap, use_words};
 use crate::{
     Route,
     components::{Avatar, Glyph, Icon, ServerIcon, local_time, name_hue},
-    pages::{ChannelChat, Dialog, channel_glyph},
+    pages::{ChannelChat, Dialog, MessageActions, MessageContent, Reactions, ReplyQuote, channel_glyph},
+    session::use_session,
     store::{Connection, use_store},
 };
 
@@ -144,15 +145,13 @@ pub fn MessageRow(message: Message, grouped: bool, mine: bool, show_author: bool
     let name = message.author.name().to_string();
     let full_time = local_time(message.created_at, "%d.%m.%Y %H:%M");
     let with_author = show_author && !mine;
-    let mut class = String::from("message");
-    for (on, extra) in [(grouped, " grouped"), (mine, " mine"), (with_author, " with-author")] {
-        if on {
-            class.push_str(extra);
-        }
-    }
+    let session = use_session();
+    let mentioned = session.read().me().is_some_and(|me| message.mentions(me.id));
+    let class =
+        super::message_class(&[(grouped, "grouped"), (mine, "mine"), (with_author, "with-author"), (mentioned, "mentioned")]);
 
     rsx! {
-        article { class,
+        article { class, id: "m-{message.id}",
             if with_author {
                 div { class: "message-gutter",
                     if !grouped { Avatar { name: name.clone(), url: message.author.avatar_url.clone(), size: 30 } }
@@ -162,13 +161,15 @@ pub fn MessageRow(message: Message, grouped: bool, mine: bool, show_author: bool
                 if with_author && !grouped {
                     span { class: "message-author", style: "--hue: {name_hue(&name)};", "{name}" }
                 }
-                // Markdown 9. günde; şimdilik düz metin, satır sonları korunur.
-                div { class: "message-content", "{message.content}" }
+                if let Some(reply) = message.reply.clone() { ReplyQuote { reply } }
+                MessageContent { message: message.clone() }
                 span { class: "bubble-meta",
                     time { title: "{full_time}", {local_time(message.created_at, "%H:%M")} }
                     if mine { span { title: "Gönderildi", Icon { glyph: Glyph::Check, size: 14 } } }
                 }
+                Reactions { message: message.clone() }
             }
+            MessageActions { message: message.clone(), mine }
         }
     }
 }

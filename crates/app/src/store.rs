@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::{core::spawn_forever, prelude::*};
 use shared::{
-    Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, PublicUser, RelationKind, Relationship,
-    ServerDetail, ServerEvent, ServerSummary,
+    Attachment, Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, PublicUser, RelationKind, Relationship,
+    SendMessage, ServerDetail, ServerEvent, ServerSummary, Unread,
 };
 use uuid::Uuid;
 
@@ -28,7 +28,8 @@ pub enum Connection {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PendingMessage {
     pub nonce: Uuid,
-    pub content: String,
+    pub request: SendMessage,
+    pub files: Vec<Attachment>,
     /// Gönderilemediyse nedeni.
     pub error: Option<String>,
 }
@@ -72,6 +73,13 @@ pub struct Store {
     pub pending: Signal<HashMap<Uuid, Vec<PendingMessage>>>,
     /// Yüklenemeyen sunucular: sunucu id → hata mesajı.
     pub errors: Signal<HashMap<Uuid, String>>,
+    /// Kanal ya da sohbet id → okunmamışlar. Hepsi okunduysa kayıt yoktur.
+    pub unread: Signal<HashMap<Uuid, Unread>>,
+    unread_loaded: Signal<bool>,
+    /// Şu an ekranda olan ve en altı görünen yer: gelen mesaj hemen okunmuş sayılır.
+    pub viewing: Signal<Option<Uuid>>,
+    /// Tarayıcı sekmesi görünür mü?
+    pub visible: Signal<bool>,
     pub connection: Signal<Connection>,
     /// Katlanmış kategoriler ve üye listesinin açık olup olmadığı (sayfa yenilenene kadar).
     pub collapsed: Signal<HashSet<Uuid>>,
@@ -98,6 +106,10 @@ impl Store {
             messages: Signal::new(HashMap::new()),
             pending: Signal::new(HashMap::new()),
             errors: Signal::new(HashMap::new()),
+            unread: Signal::new(HashMap::new()),
+            unread_loaded: Signal::new(false),
+            viewing: Signal::new(None),
+            visible: Signal::new(true),
             connection: Signal::new(Connection::Connecting),
             collapsed: Signal::new(HashSet::new()),
             show_members: Signal::new(true),
@@ -127,6 +139,8 @@ impl Store {
         self.members.set(HashMap::new());
         self.messages.set(HashMap::new());
         self.errors.set(HashMap::new());
+        self.unread.set(HashMap::new());
+        self.unread_loaded.set(false);
         self.inflight.set(HashSet::new());
     }
 
@@ -145,6 +159,80 @@ impl Store {
         }
     }
 
+    async fn reload_unread(mut self) {
+        let me = self.my_id();
+        let Ok(list) = api::unread().await else { return };
+        if self.my_id() != me {
+            return;
+        }
+        let mut map = self.unread.write();
+        for u in list {
+            // İstek sürerken WebSocket'ten daha yeni mesaj geldiyse onu ezme.
+            if map.get(&u.channel_id).is_none_or(|old| old.last_id <= u.last_id) {
+                map.insert(u.channel_id, u);
+            }
+        }
+        drop(map);
+        self.unread_loaded.set(true);
+    }
+
+    pub fn unread_loaded(self) -> bool {
+        *self.unread_loaded.read()
+    }
+
+    /// Bir kanal ya da sohbetteki (okunmamış, anma) sayısı.
+    pub fn unread_in(self, channel_id: Uuid) -> (i64, i64) {
+        self.unread.read().get(&channel_id).map_or((0, 0), |u| (u.count, u.mentions))
+    }
+
+    /// Bir sunucudaki toplam (okunmamış, anma) sayısı.
+    pub fn unread_in_server(self, server_id: Uuid) -> (i64, i64) {
+        self.sum_unread(|u| u.server_id == Some(server_id))
+    }
+
+    /// DM'lerdeki toplam okunmamış mesaj.
+    pub fn unread_dms(self) -> i64 {
+        self.sum_unread(|u| u.server_id.is_none()).0
+    }
+
+    fn sum_unread(self, f: impl Fn(&Unread) -> bool) -> (i64, i64) {
+        self.unread.read().values().filter(|u| f(u)).fold((0, 0), |(c, m), u| (c + u.count, m + u.mentions))
+    }
+
+    /// Beni ilgilendiren okunmamışlar: DM'ler ve anıldığım mesajlar.
+    pub fn unread_total(self) -> i64 {
+        self.unread_dms() + self.sum_unread(|u| u.server_id.is_some()).1
+    }
+
+    /// Buradaki her şey okundu; `last`: görülen son mesaj.
+    pub fn mark_read(mut self, channel_id: Uuid, last: Uuid) {
+        if self.unread.peek().contains_key(&channel_id) {
+            self.unread.write().remove(&channel_id);
+        }
+        spawn_forever(async move {
+            let _ = api::mark_read(channel_id, last).await;
+        });
+    }
+
+    fn count_unread(mut self, message: &Message, me: Uuid) {
+        let mentioned = message.mentions(me) as i64;
+        let mut map = self.unread.write();
+        let u = map.entry(message.channel_id).or_insert_with(|| Unread {
+            channel_id: message.channel_id,
+            server_id: message.server_id,
+            count: 0,
+            mentions: 0,
+            first_id: message.id,
+            last_id: Uuid::nil(),
+        });
+        // Aynı mesaj iki kez gelirse bir kez say.
+        if u.last_id < message.id {
+            u.last_id = message.id;
+            u.count += 1;
+            u.mentions += mentioned;
+        }
+    }
+
     /// Sunucu listesi, arkadaşlar ve sohbetler: girişte ve her yeniden bağlanışta.
     pub async fn reload_lists(mut self) {
         let social = async move {
@@ -157,7 +245,7 @@ impl Store {
                 self.social_loaded.set(true);
             }
         };
-        futures_join(self.reload_servers(), social).await;
+        futures::join!(self.reload_servers(), social, self.reload_unread());
     }
 
     pub fn social_loaded(self) -> bool {
@@ -194,8 +282,20 @@ impl Store {
         sort_conversations(&mut list);
     }
 
-    /// Yeni mesaj: yüklenmiş sohbete ekle, DM listesinde üste taşı.
+    /// Yeni mesaj: yüklenmiş sohbete ekle, DM listesinde üste taşı, okunmamışı say.
     fn add_message(mut self, message: Message) {
+        if let Some(me) = self.my_id() {
+            if message.author.id == me {
+                // Sunucu, yazdığım yeri okunmuş sayar.
+                if self.unread.peek().contains_key(&message.channel_id) {
+                    self.unread.write().remove(&message.channel_id);
+                }
+            } else if *self.viewing.peek() == Some(message.channel_id) {
+                self.mark_read(message.channel_id, message.id);
+            } else {
+                self.count_unread(&message, me);
+            }
+        }
         let is_dm = self.conversations.peek().iter().any(|c| c.id == message.channel_id);
         if is_dm {
             let mut list = self.conversations.write();
@@ -209,6 +309,20 @@ impl Store {
         // Yüklenmemişse eklemeye gerek yok; açılınca zaten gelir.
         if let Some(e) = self.messages.write().get_mut(&message.channel_id) {
             e.insert(message);
+        }
+    }
+
+    /// Yüklenmiş mesajlarda, verilen kanaldaki bir mesajı değiştirir.
+    fn with_message(mut self, channel_id: Uuid, message_id: Uuid, f: impl FnOnce(&mut Message)) {
+        if let Some(m) = self.messages.write().get_mut(&channel_id).and_then(|e| e.items.iter_mut().find(|m| m.id == message_id)) {
+            f(m);
+        }
+    }
+
+    /// Verilen mesaja yazılmış yanıtların alıntısını günceller.
+    fn with_replies(mut self, channel_id: Uuid, target: Uuid, f: impl Fn(&mut shared::Reply)) {
+        if let Some(e) = self.messages.write().get_mut(&channel_id) {
+            e.items.iter_mut().filter_map(|m| m.reply.as_mut()).filter(|r| r.id == target).for_each(f);
         }
     }
 
@@ -317,27 +431,28 @@ impl Store {
     }
 
     /// Mesaj gönderir. Onay gelene kadar "gönderiliyor" olarak görünür.
-    pub fn send_message(mut self, channel_id: Uuid, content: String) {
+    pub fn send_message(mut self, channel_id: Uuid, content: String, reply_to: Option<Uuid>, files: Vec<Attachment>) {
         let nonce = Uuid::from_u128(js_random_u128());
+        let request = SendMessage { content, nonce: Some(nonce), reply_to, attachments: files.iter().map(|f| f.id).collect() };
         self.pending
             .write()
             .entry(channel_id)
             .or_default()
-            .push(PendingMessage { nonce, content: content.clone(), error: None });
-        self.deliver(channel_id, nonce, content);
+            .push(PendingMessage { nonce, request: request.clone(), files, error: None });
+        self.deliver(channel_id, nonce, request);
     }
 
     /// Başarısız olan mesajı tekrar dener (aynı nonce ile, çift kayıt olmaz).
     pub fn retry_message(mut self, channel_id: Uuid, nonce: Uuid) {
-        let content = {
+        let request = {
             let mut map = self.pending.write();
             let Some(p) = map.get_mut(&channel_id).and_then(|list| list.iter_mut().find(|p| p.nonce == nonce)) else {
                 return;
             };
             p.error = None;
-            p.content.clone()
+            p.request.clone()
         };
-        self.deliver(channel_id, nonce, content);
+        self.deliver(channel_id, nonce, request);
     }
 
     pub fn discard_message(mut self, channel_id: Uuid, nonce: Uuid) {
@@ -346,9 +461,9 @@ impl Store {
         }
     }
 
-    fn deliver(mut self, channel_id: Uuid, nonce: Uuid, content: String) {
+    fn deliver(mut self, channel_id: Uuid, nonce: Uuid, request: SendMessage) {
         spawn_forever(async move {
-            let result = api::send_message(channel_id, &shared::SendMessage { content, nonce: Some(nonce) }).await;
+            let result = api::send_message(channel_id, &request).await;
             let mut pending = self.pending.write();
             let list = pending.entry(channel_id).or_default();
             match result {
@@ -383,6 +498,45 @@ impl Store {
             ServerEvent::MeUpdated(me) => session.set(Session::User(me)),
 
             ServerEvent::MessageCreated(message) => self.add_message(message),
+            ServerEvent::MessageUpdated(message) => {
+                let channel_id = message.channel_id;
+                self.with_replies(channel_id, message.id, |r| r.summary = message.summary());
+                if let Some(c) = self.conversations.write().iter_mut().find(|c| c.id == channel_id) {
+                    if c.last_message.as_ref().is_some_and(|m| m.id == message.id) {
+                        c.last_message = Some(message.clone());
+                    }
+                }
+                self.with_message(channel_id, message.id, |m| *m = message);
+            }
+            ServerEvent::MessageDeleted { channel_id, message_id } => {
+                if let Some(e) = self.messages.write().get_mut(&channel_id) {
+                    e.items.retain(|m| m.id != message_id);
+                }
+                self.with_replies(channel_id, message_id, |r| {
+                    r.author = None;
+                    r.summary.clear();
+                });
+                // Önceki mesaj, hemen ardından gelen ConversationUpdated ile dolar.
+                if let Some(c) = self.conversations.write().iter_mut().find(|c| c.id == channel_id) {
+                    if c.last_message.as_ref().is_some_and(|m| m.id == message_id) {
+                        c.last_message = None;
+                    }
+                }
+                // Silinen mesaj okunmamışlardan biri olabilir; sayıyı sunucudan al.
+                let counted = self.unread.peek().get(&channel_id).is_some_and(|u| u.first_id <= message_id);
+                if counted {
+                    self.unread.write().remove(&channel_id);
+                    spawn_forever(self.reload_unread());
+                }
+            }
+            ServerEvent::ReactionsUpdated { channel_id, message_id, reactions } => {
+                self.with_message(channel_id, message_id, |m| m.reactions = reactions);
+            }
+            ServerEvent::ReadUpdated { channel_id, message_id } => {
+                if self.unread.peek().get(&channel_id).is_some_and(|u| u.last_id <= message_id) {
+                    self.unread.write().remove(&channel_id);
+                }
+            }
 
             ServerEvent::RelationUpdated(rel) => {
                 let mut list = self.relations.write();
@@ -407,6 +561,10 @@ impl Store {
                         m.author.display_name = user.display_name.clone();
                         m.author.avatar_url = user.avatar_url.clone();
                     }
+                    let quoted = e.items.iter_mut().filter_map(|m| m.reply.as_mut()?.author.as_mut());
+                    for a in quoted.filter(|a| a.id == user.id) {
+                        a.display_name = user.display_name.clone();
+                    }
                 }
             }
 
@@ -429,6 +587,7 @@ impl Store {
                 self.servers.write().retain(|s| s.id != server_id);
                 self.details.write().remove(&server_id);
                 self.members.write().remove(&server_id);
+                self.unread.write().retain(|_, u| u.server_id != Some(server_id));
             }
 
             ServerEvent::CategoryCreated(c) => self.with_detail(c.server_id, |d| {
@@ -465,6 +624,7 @@ impl Store {
             ServerEvent::ChannelDeleted { server_id, channel_id } => {
                 self.with_detail(server_id, |d| d.channels.retain(|c| c.id != channel_id));
                 self.messages.write().remove(&channel_id);
+                self.unread.write().remove(&channel_id);
             }
 
             ServerEvent::MemberJoined { server_id, member } => {

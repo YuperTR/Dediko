@@ -2,8 +2,10 @@
 
 mod auth;
 mod chat;
+mod composer;
 mod home;
 mod invite;
+mod message_parts;
 mod server;
 mod server_modals;
 mod server_settings;
@@ -14,6 +16,7 @@ pub use auth::{Login, Register};
 pub use chat::ChannelChat;
 pub use home::Home;
 pub use invite::InvitePage;
+pub use message_parts::{MessageActions, MessageContent, Reactions, ReplyQuote};
 pub use server::{Dialog, ServerDialogs, ServerPage, ServerPane, channel_glyph};
 pub use server_modals::{CreateServerModal, JoinServerModal};
 pub use server_settings::ServerSettingsPage;

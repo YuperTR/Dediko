@@ -4,21 +4,23 @@
 use dioxus::prelude::*;
 use shared::Message;
 
-use crate::components::{Avatar, local_time};
+use crate::{
+    components::{Avatar, local_time},
+    pages::{MessageActions, MessageContent, Reactions, ReplyQuote},
+    session::use_session,
+};
 
 #[component]
 pub fn FlatMessage(message: Message, grouped: bool, mine: bool) -> Element {
     let time = local_time(message.created_at, "%H:%M");
     let full_time = local_time(message.created_at, "%d.%m.%Y %H:%M");
     let name = message.author.name().to_string();
-    let class = match (grouped, mine) {
-        (true, true) => "message grouped mine",
-        (true, false) => "message grouped",
-        (false, true) => "message mine",
-        (false, false) => "message",
-    };
+    let session = use_session();
+    let mentioned = session.read().me().is_some_and(|me| message.mentions(me.id));
+    let class = super::message_class(&[(grouped, "grouped"), (mine, "mine"), (mentioned, "mentioned")]);
     rsx! {
-        article { class,
+        article { class, id: "m-{message.id}",
+            if let Some(reply) = message.reply.clone() { ReplyQuote { reply } }
             div { class: "message-gutter",
                 if grouped {
                     span { class: "hover-time muted", title: "{full_time}", "{time}" }
@@ -33,9 +35,10 @@ pub fn FlatMessage(message: Message, grouped: bool, mine: bool) -> Element {
                         time { class: "muted", title: "{full_time}", "{time}" }
                     }
                 }
-                // Markdown 9. günde; şimdilik düz metin, satır sonları korunur.
-                div { class: "message-content", "{message.content}" }
+                MessageContent { message: message.clone() }
+                Reactions { message: message.clone() }
             }
+            MessageActions { message: message.clone(), mine }
         }
     }
 }
