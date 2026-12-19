@@ -29,8 +29,13 @@
 | 12 | ✅ | Bildirimler, sessize alma, yazıyor, okundu, İngilizce, kısayollar, hesap silme |
 | 13 | ✅ | P2: birebir sesli ve görüntülü arama |
 | 14 | ✅ | Hata düzeltme, ikinci demo sunucusu, demo adımları ([docs/demo.md](docs/demo.md)), temiz veritabanında prova |
+| **15** | **sıradaki** | **Sesli mesaj** |
+| 16 | | Ekran paylaşımı, mikrofon ve kamera seçme |
+| 17-18 | | Thread'ler: altyapı, sonra üç düzende arayüz |
+| 19-24 | | Süre kalırsa: denetim kaydı, keşfet, yönetici paneli, erişilebilirlik, sesli kanallar, grup araması |
+| 25 | | Kapanış: hata düzeltme, demo, prova (atlanmaz) |
 
-Sırada planlı gün yok. Yapılmayan P2'ler: sesli kanallar, grup araması, ekran paylaşımı, bas-konuş. Bilinen sınır: Sunucu düzeni telefon genişliğine uymuyor (Sohbet düzeni uyuyor).
+15-25. günlerin ayrıntısı [PROJE.md](PROJE.md)'nin 8. bölümünde. Bilinen sınır: Sunucu düzeni telefon genişliğine uymuyor (Sohbet düzeni uyuyor).
 
 Ayrıntılı özellik listesi ve öncelikler (P0/P1/P2) [PROJE.md](PROJE.md)'nin 4. bölümünde.
 

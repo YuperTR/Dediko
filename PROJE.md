@@ -307,6 +307,26 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 | 13 ✅ | P2'den başla: önce birebir sesli ve görüntülü arama |
 | 14 ✅ | Hata düzeltme, demo verisi, demo provası |
 
+### Ek günler: kalan P2 özellikleri
+
+| Gün | İş | Özellik |
+|---|---|---|
+| 15 | **Sesli mesaj:** mikrofon düğmesiyle kayıt, göndermeden dinleme, dalga biçimli oynatıcı | 50 |
+| 16 | **Ekran paylaşımı:** aramada ekran ya da pencere gösterme; mikrofon ve kamera seçme | 57, 58'in bir kısmı |
+| 17 | **Thread'ler, altyapı:** veritabanı, API, canlı olaylar, yan panelde konuşma | 19 |
+| 18 | **Thread'ler, arayüz:** üç düzende görünüm, yanıt sayısı, okunmamış, bildirim, arama | 19 |
+| 19 | **Denetim kaydı ve otomatik moderasyon:** kim ne yaptı listesi; yasaklı kelime ve spam engelleme | 27, 28 |
+| 20 | **Keşfet ve çıkartma:** herkese açık sunucular sayfası; hazır çıkartmalar (GIF araması yok, dış servis gerekir) | 21, 45 |
+| 21 | **Yönetici paneli:** istatistikler, kullanıcı ve sunucu yönetimi | 81 |
+| 22 | **Erişilebilirlik:** ekran okuyucu, klavye, yüksek kontrast; Sunucu düzeninin telefona uyması | 71 |
+| 23 | **Sesli kanallar:** kanala girip çıkma, içeride kimler var, konuşan kişi | 53 |
+| 24 | **Grup araması:** sesli kanalda ve grup sohbetinde kamera ve ekran; bas-konuş | 56, 58 |
+| 25 | **Kapanış:** hata düzeltme, demo verisi ve adımlarına yeni özellikler, prova | |
+
+- **15-18 öncelikli.** Düzenleri en çok bunlar güçlendirir. 19-24 süre kalırsa yapılır, sırası değişebilir.
+- **25. gün atlanmaz.** Teslimden en az iki gün önce, o ana kadar ne bittiyse onunla yapılır.
+- **23 ve 24 ayrı dalda (branch) geliştirilir.** Çalışan birebir aramayı bozarsa `main`'e alınmaz.
+
 > Her gün sonunda uygulama çalışır durumda olmalı. Bir gün uzarsa P1 ve P2 kısılır, P0 kısılmaz.
 
 ## 9. Demo senaryosu
