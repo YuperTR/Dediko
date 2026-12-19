@@ -1,5 +1,5 @@
 [
-  { "username": "ayse",  "email": "ayse@dediko.test",  "password": "dediko-ayse-1",  "display_name": "Ayşe",  "layout": "server" },
-  { "username": "burak", "email": "burak@dediko.test", "password": "dediko-burak-1", "display_name": "Burak", "layout": "chat" },
-  { "username": "ceren", "email": "ceren@dediko.test", "password": "dediko-ceren-1", "display_name": "Ceren", "layout": "workspace" }
+  { "username": "Yusuf",  "email": "yusuf@dediko.test",  "password": "dediko-yusuf-1",  "display_name": "Yusuf",  "layout": "server" },
+  { "username": "Mustafa", "email": "mustafa@dediko.test", "password": "dediko-mustafa-1", "display_name": "Mustafa", "layout": "chat" },
+  { "username": "Aziz", "email": "aziz@dediko.test", "password": "dediko-aziz-1", "display_name": "Aziz", "layout": "workspace" }
 ]
