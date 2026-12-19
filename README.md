@@ -37,82 +37,22 @@ Sunucusu da arayüzü de Rust ile yazılıyor.
 - Sesli ve görüntülü arama
 - Masaüstü ve mobil uygulamalar
 
-Özelliklerin tamamı ve öncelikleri [PROJE.md](PROJE.md) dosyasında.
-
 ## Kurulum
 
-Gerekenler:
+Önce işletim sistemine göre gerekli programları kur, sonra projeyi çalıştır:
 
-- WebAssembly hedefiyle birlikte güncel bir Rust (1.100 ile geliştiriliyor)
-- Docker ve Docker Compose
-- Dioxus CLI
+1. **Programları kur:** [Windows](docs/kurulum/windows.md) · [macOS](docs/kurulum/macos.md) · [Linux](docs/kurulum/linux.md)
+2. **[Çalıştır](docs/calistirma.md):** veritabanı, sunucu, arayüz ve örnek veri
 
-```bash
-# rustup kullanıyorsan
-rustup target add wasm32-unknown-unknown
-# Arch Linux'ta Rust'ı pacman ile kurduysan
-sudo pacman -S rust-wasm
+## Belgeler
 
-cargo install dioxus-cli@0.7.10 --locked
-```
-
-Projeyi indir ve veritabanını başlat:
-
-```bash
-git clone https://github.com/YuperTR/Dediko.git
-cd Dediko
-cp .env.example .env
-docker compose up -d --wait
-```
-
-Sunucuyu ve arayüzü iki ayrı terminalde çalıştır:
-
-```bash
-cargo run -p server
-```
-
-```bash
-cd crates/app
-dx serve --platform web --port 8080
-```
-
-Ardından http://localhost:8080 adresini aç. Veritabanı tabloları sunucu ilk açıldığında kendiliğinden oluşur.
-
-### Örnek veriyle dene
-
-Sunucu çalışırken (Node.js 18 ya da üstü gerekir):
-
-```bash
-node demo/seed.mjs
-```
-
-Bu komut üç kullanıcı, ortak bir sunucu ve birkaç mesaj oluşturur. Giriş bilgileri [demo/hesaplar.json](demo/hesaplar.json) dosyasında. Gerçek zamanlı mesajlaşmayı görmek için iki farklı tarayıcıda iki ayrı hesapla giriş yap.
-
-Demo hesaplarının ve `.env.example` içindeki veritabanının şifreleri herkese açıktır; sadece kendi bilgisayarında kullan.
-
-## Nasıl çalışıyor?
-
-```
-crates/
-  shared/   Sunucu ve arayüzün ortak tipleri, doğrulama kuralları
-  server/   REST API, WebSocket ve veritabanı
-  app/      Web arayüzü (WebAssembly)
-```
-
-| Katman | Teknoloji |
+| Belge | İçerik |
 |---|---|
-| Arayüz | [Dioxus](https://dioxuslabs.com) 0.7 |
-| Sunucu | [Axum](https://github.com/tokio-rs/axum) 0.8, Tokio |
-| Veritabanı | PostgreSQL 17, [SQLx](https://github.com/launchbadge/sqlx) 0.9 |
-
-Arayüz verileri REST ile yükler, sonraki değişiklikleri WebSocket'ten alır. İki taraf da aynı Rust tiplerini kullandığı için biri değişip diğeri unutulursa proje derlenmez. Arayüzün verisi ve mantığı tek yerde durur; düzenler yalnızca görünümü değiştirir.
-
-## Gizlilik
-
-- "Yazıyor..." göstergesi ve okundu bilgisi ayarları varsayılan olarak kapalı. Göstergelerin kendisi henüz eklenmedi.
-- Görünmez durumdaki kullanıcı herkese çevrimdışı görünür.
-- Şifreler Argon2 ile saklanır. Oturum anahtarlarının veritabanında yalnızca özeti bulunur.
-- Mesajlar uçtan uca şifreli değildir.
+| [Çalıştırma](docs/calistirma.md) | Başlatma, demo hesapları, durdurma, sık sorunlar |
+| [Nasıl çalışıyor?](docs/mimari.md) | Kod yapısı, teknolojiler, gizlilik |
+| [Proje planı](PROJE.md) | Bütün özellikler ve öncelikleri |
+| [Durum](DURUM.md) | Güncel ilerleme ve teknik kararlar |
+| [Testler](tests/e2e/README.md) | Uçtan uca testler |
 
 ## Proje hakkında
 

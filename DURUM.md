@@ -43,6 +43,7 @@ cd crates/app && dx serve --platform web --port 8080     # http://localhost:8080
 - Docker'ı `sudo`'suz kullanmak için kullanıcı `docker` grubuna eklendi. Oturum yeniden açılmadıysa komutları `newgrp docker` içinde çalıştır.
 - Sunucu açılışta migration'ları kendisi uyguluyor. Ayarlar `.env`'de (örnek `.env.example`).
 - Deneme hesapları ve örnek veri: `node demo/seed.mjs` (bilgiler `demo/hesaplar.json`). README görseli: `docs/sunucu.png`.
+- Windows, macOS ve Linux kurulumu `docs/kurulum/` altında, çalıştırma adımları `docs/calistirma.md`'de. README kısa tutuluyor ve bunlara bağlantı veriyor.
 - Geliştirme veritabanında testlerden kalan deneme kullanıcıları var; 14. günde demo verisiyle temizlenecek.
 
 ## Mimari

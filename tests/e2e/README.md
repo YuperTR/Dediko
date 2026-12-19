@@ -2,7 +2,7 @@
 
 Çalışan uygulamayı gerçek isteklerle (`api_*`) ve gerçek bir Chromium ile (`ui_*`) dener.
 
-Gerekenler: Node.js 22 ya da üstü, `curl`, `python3`, `chromium`. Veritabanı, sunucu ve arayüz açık olmalı (bkz. [kurulum](../../README.md#kurulum)).
+Gerekenler: Node.js 22 ya da üstü, `curl`, `python3`, `chromium`. Veritabanı, sunucu ve arayüz açık olmalı (bkz. [çalıştırma](../../docs/calistirma.md)).
 
 ```bash
 tests/e2e/run.sh            # hepsi
