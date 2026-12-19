@@ -11,7 +11,7 @@ use crate::{
     api::ApiResult,
     components::{Avatar, ErrorBox, Glyph, LayoutPicker, local_time, presence_of, read_image},
     layouts::{SettingsFrame, SettingsTab},
-    pages::{notifications::NotificationSettings, shortcuts::ShortcutList},
+    pages::{devices::DeviceSettings, notifications::NotificationSettings, shortcuts::ShortcutList},
     session::{Session, use_session},
     store::use_store,
 };
@@ -21,19 +21,21 @@ enum Tab {
     Profile,
     Appearance,
     Notifications,
+    Media,
     Privacy,
     Shortcuts,
     Account,
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [Tab::Profile, Tab::Appearance, Tab::Notifications, Tab::Privacy, Tab::Shortcuts, Tab::Account];
+    const ALL: [Tab; 7] = [Tab::Profile, Tab::Appearance, Tab::Notifications, Tab::Media, Tab::Privacy, Tab::Shortcuts, Tab::Account];
     fn info(self) -> SettingsTab {
         match self {
             Tab::Profile => SettingsTab::new(ts!("Profil", "Profile"), ts!("Ad, fotoğraf ve durum", "Name, photo and status"), Glyph::User),
             Tab::Appearance => SettingsTab::new(ts!("Görünüm", "Appearance"), ts!("Düzen, tema ve yazı boyutu", "Layout, theme and font size"), Glyph::Palette),
             Tab::Privacy => SettingsTab::new(ts!("Gizlilik", "Privacy"), ts!("Yazıyor ve okundu bilgisi", "Typing and read receipts"), Glyph::Lock),
             Tab::Notifications => SettingsTab::new(t!("Bildirimler", "Notifications"), ts!("Tarayıcı bildirimleri", "Browser notifications"), Glyph::Bell),
+            Tab::Media => SettingsTab::new(ts!("Ses ve görüntü", "Voice and video"), ts!("Mikrofon ve kamera seçimi", "Microphone and camera"), Glyph::Mic),
             Tab::Shortcuts => SettingsTab::new(t!("Kısayollar", "Shortcuts"), ts!("Klavye kısayolları", "Keyboard shortcuts"), Glyph::Keyboard),
             Tab::Account => SettingsTab::new(ts!("Hesap", "Account"), ts!("Hesap bilgileri ve çıkış", "Account details and log out"), Glyph::Gear),
         }
@@ -74,6 +76,7 @@ pub fn Settings() -> Element {
                 Tab::Appearance => rsx! { AppearanceSettings {} },
                 Tab::Privacy => rsx! { PrivacySettings {} },
                 Tab::Notifications => rsx! { NotificationSettings {} },
+                Tab::Media => rsx! { DeviceSettings {} },
                 Tab::Shortcuts => rsx! { section { class: "card", ShortcutList {} } },
                 Tab::Account => rsx! { AccountSettings {} DeleteAccountCard {} },
             }

@@ -697,3 +697,28 @@ kbd { padding: .1em .5em; font: inherit; font-size: .85em; background: var(--sur
 .voice-speed { padding: .1em .5em; min-width: 3em; font-size: .78em; border-radius: 1em; background: none; }
 .ui-chat article .voice-player { background: none; padding: .2rem 0; width: 300px; }
 .ui-workspace .voice-bar { grid-row: 4; padding: .5rem .7rem; }
+
+/* ---- Ekran paylaşımı ve aygıt seçme (16. gün) ---- */
+/* Paylaşılan ekran üstte geniş, kişiler altında küçük. Üç düzende de aynı dizilir. */
+.call-window.with-screen:not(.minimized) .call-stage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) 92px; }
+.call-tile.screen { grid-column: 1 / -1; background: #000; }
+.call-tile.screen video { object-fit: contain; }
+.call-button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+@media (min-width: 1100px) { .call-window.call-server.with-screen:not(.minimized) { width: min(980px, calc(100vw - 350px)); } }
+.call-full { position: absolute; right: .5rem; bottom: .5rem; background: rgb(0 0 0 / .6); color: #fff; }
+.call-window.with-screen .call-tile .avatar { transform: scale(.6); }
+.call-window.with-screen .call-tile.own { position: relative; right: auto; bottom: auto; width: auto; height: auto; border: 0; }
+.call-server.with-screen:not(.minimized), .call-chat.with-screen:not(.minimized) { width: min(980px, calc(100vw - 2rem)); height: min(660px, calc(100vh - 76px)); }
+.call-workspace.with-screen:not(.minimized) { width: min(760px, calc(100vw - 92px)); height: min(540px, calc(100vh - 80px)); }
+.call-devices { display: flex; flex-wrap: wrap; gap: .4rem .8rem; padding: .6rem .8rem 0; }
+.call-devices .device-select { flex: 1 1 200px; min-width: 0; margin: 0; font-size: .86em; }
+.call-devices .err { flex-basis: 100%; }
+.device-select select { width: 100%; }
+.mic-level { flex: 1; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); }
+.mic-level span { display: block; height: 100%; background: var(--accent); transition: width .1s linear; }
+.device-preview { width: min(360px, 100%); aspect-ratio: 16 / 9; border-radius: 10px; background: #000; object-fit: cover; transform: scaleX(-1); }
+.device-preview.hidden { display: none; }
+@media (max-width: 700px) {
+  .call-chat.with-screen:not(.minimized), .call-server.with-screen:not(.minimized) { width: 100vw; height: 100vh; }
+  .call-workspace.with-screen:not(.minimized) { width: auto; }
+}

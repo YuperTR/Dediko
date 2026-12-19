@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 15. günün sonu (1. dönem planı tamam, ek günler sürüyor).
+> Son güncelleme: 16. günün sonu (1. dönem planı tamam, ek günler sürüyor).
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -30,8 +30,8 @@
 | 13 | ✅ | P2: birebir sesli ve görüntülü arama |
 | 14 | ✅ | Hata düzeltme, ikinci demo sunucusu, demo adımları ([docs/demo.md](docs/demo.md)), temiz veritabanında prova |
 | 15 | ✅ | Sesli mesaj |
-| **16** | **sıradaki** | **Ekran paylaşımı, mikrofon ve kamera seçme** |
-| 17-18 | | Thread'ler: altyapı, sonra üç düzende arayüz |
+| 16 | ✅ | Ekran paylaşımı, mikrofon ve kamera seçme |
+| **17**-18 | **sıradaki** | **Thread'ler: altyapı, sonra üç düzende arayüz** |
 | 19-24 | | Süre kalırsa: denetim kaydı, keşfet, yönetici paneli, erişilebilirlik, sesli kanallar, grup araması |
 | 25 | | Kapanış: hata düzeltme, demo, prova (atlanmaz) |
 
@@ -102,6 +102,8 @@ crates/
 - **Okundu bilgisi** sadece DM ve gruplarda, iki taraf da açtıysa. **Yazıyor** en fazla 3 saniyede bir gönderilir, 6 saniye görünür.
 - **Hesap silme:** kişi "Silinmiş kullanıcı" olur, mesajları kalır. Sunucu sahibiyse önce sunucuyu silmesi gerekir.
 - **Arama** ([crates/app/src/pages/call.rs](crates/app/src/pages/call.rs), [crates/app/assets/call.js](crates/app/assets/call.js)): kararlar Rust'ta, WebRTC'ye dokunan küçük kısım JS'te. Ses ve görüntü tarayıcılar arasında doğrudan akar; sunucu sadece sinyalleri taşır (`POST /api/calls/{sohbet}`, `ServerEvent::Call`), hiçbir şey saklamaz. Sadece birebir sohbette. STUN/TURN sunucusu tanımlı değil: aynı bilgisayarda ve aynı yerel ağda çalışır, internet üzerinden çalışması 2. dönemde yayınla birlikte eklenecek. Tarayıcı kamera ve mikrofonu sadece `localhost` ya da HTTPS'te açar.
+- **Ekran paylaşımı**: ses, kamera ve ekran için üç yol arama kurulurken baştan açılır; sonradan açıp kapatmak yeniden anlaşma gerektirmez. Kamera ve ekran birlikte açık kalabilir. Bilgisayarın sesi paylaşılmaz.
+- **Mikrofon ve kamera seçimi** ([crates/app/src/pages/devices.rs](crates/app/src/pages/devices.rs), [crates/app/assets/devices.js](crates/app/assets/devices.js)): bilgisayara özel olduğu için hesapta değil `localStorage`'da durur; arama ve sesli mesaj aynı seçimi okur.
 - **Sesli mesaj** ([crates/app/src/pages/voice.rs](crates/app/src/pages/voice.rs), [crates/app/assets/voice.js](crates/app/assets/voice.js)): sıradan bir ses eki, ayrıca süresi ve dalga biçimi var (`Attachment.voice`). İkisini kaydeden tarayıcı ölçer; sunucu sadece biçimini denetler. En fazla 10 dakika.
 - **Kısayollar** [crates/app/src/pages/shortcuts.rs](crates/app/src/pages/shortcuts.rs) içinde.
 - **Türkçe:** Kök elemana `lang` atanıyor, böylece CSS büyük harf dönüşümü "SESLİ" doğru çıkıyor. Kanal adları "Genel Sohbet" → "genel-sohbet" (I→ı, İ→i kuralıyla).

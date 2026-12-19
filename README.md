@@ -50,7 +50,7 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Çalışma alanı düzeni: kanallar ve DM'ler tek kenar çubuğunda, kanal ayrıntıları paneli
 - Düzeni kayıtta seçme, ayarlardan istediğin an değiştirme
 - Tarayıcı bildirimleri, sessize alma, "yazıyor" ve okundu bilgisi
-- Birebir sesli ve görüntülü arama
+- Birebir sesli ve görüntülü arama; ekran paylaşımı, mikrofon ve kamera seçme
 - Türkçe ve İngilizce arayüz, klavye kısayolları, hızlı geçiş (Ctrl+K)
 - Açık ve koyu tema, yazı boyutu ve sıkışık görünüm
 

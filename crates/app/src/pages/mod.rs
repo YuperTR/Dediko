@@ -2,6 +2,7 @@
 
 mod auth;
 mod call;
+mod devices;
 mod chat;
 mod composer;
 mod forward;

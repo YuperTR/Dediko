@@ -31,8 +31,13 @@ pub enum CallSignal {
     Answer { sdp: String },
     /// Bağlanılabilecek bir adres; tarayıcının verdiği JSON.
     Ice { candidate: String },
-    /// Mikrofonu ve kamerası açık mı?
-    Media { mic: bool, camera: bool },
+    /// Mikrofonu ve kamerası açık mı, ekranını paylaşıyor mu?
+    Media {
+        mic: bool,
+        camera: bool,
+        #[serde(default)]
+        screen: bool,
+    },
 }
 
 impl CallSignal {

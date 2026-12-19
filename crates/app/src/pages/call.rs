@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     api,
     components::{Avatar, Glyph, Icon},
+    pages::devices::DeviceSettings,
     layouts::{Ui, use_ui},
     session::use_session,
     store::{Store, new_id, show_notification, use_store},
@@ -41,12 +42,16 @@ struct Call {
     outgoing: bool,
     video: bool,
     phase: Phase,
-    /// Mikrofonum ve kameram.
+    /// Mikrofonum, kameram ve ekranım.
     mic: bool,
     camera: bool,
+    screen: bool,
+    /// Bu tarayıcı ekran paylaşabiliyor mu? Telefonlar paylaşamaz.
+    can_share: bool,
     /// Karşı tarafınkiler.
     their_mic: bool,
     their_camera: bool,
+    their_screen: bool,
     minimized: bool,
 }
 
@@ -66,6 +71,10 @@ struct Report {
     mic: bool,
     #[serde(default)]
     camera: bool,
+    #[serde(default)]
+    screen: bool,
+    #[serde(default)]
+    can_share: bool,
 }
 
 fn now() -> i64 {
@@ -103,6 +112,11 @@ fn tell_engine(command: serde_json::Value) {
     if let Some(engine) = *ENGINE.peek() {
         let _ = engine.send(command);
     }
+}
+
+/// Seçilen mikrofon ya da kamera değişti: süren aramada hemen kullanılır.
+pub fn use_device(kind: &str, id: &str) {
+    tell_engine(serde_json::json!({ "t": "device", "kind": kind, "id": id }));
 }
 
 fn close_engine() {
@@ -149,7 +163,22 @@ async fn pause(_ms: u32) {
 
 fn new_call(id: Uuid, conversation: Uuid, peer: PublicUser, outgoing: bool, video: bool) -> Call {
     let phase = if outgoing { Phase::Calling } else { Phase::Ringing };
-    Call { id, conversation, peer, outgoing, video, phase, mic: true, camera: false, their_mic: true, their_camera: false, minimized: false }
+    Call {
+        id,
+        conversation,
+        peer,
+        outgoing,
+        video,
+        phase,
+        mic: true,
+        camera: false,
+        screen: false,
+        can_share: false,
+        their_mic: true,
+        their_camera: false,
+        their_screen: false,
+        minimized: false,
+    }
 }
 
 /// Arama başlatır.
@@ -200,10 +229,12 @@ fn run_engine(id: Uuid, conversation: Uuid, video: bool, first: CallSignal) {
             let data = report.data.unwrap_or_default();
             let signals = match report.t.as_str() {
                 "ready" | "media" => {
-                    let media = CallSignal::Media { mic: report.mic, camera: report.camera };
+                    let media = CallSignal::Media { mic: report.mic, camera: report.camera, screen: report.screen };
                     update(id, |c| {
                         c.mic = report.mic;
                         c.camera = report.camera;
+                        c.screen = report.screen;
+                        c.can_share = report.can_share;
                     });
                     if report.t == "ready" { vec![first.clone(), media] } else { vec![media] }
                 }
@@ -217,7 +248,7 @@ fn run_engine(id: Uuid, conversation: Uuid, video: bool, first: CallSignal) {
                         }
                     });
                     // Aranan, kabul edene kadarki `Media` mesajını kaçırmış olabilir.
-                    current().map(|c| CallSignal::Media { mic: c.mic, camera: c.camera }).into_iter().collect()
+                    current().map(|c| CallSignal::Media { mic: c.mic, camera: c.camera, screen: c.screen }).into_iter().collect()
                 }
                 "failed" => {
                     post(conversation, id, CallSignal::End);
@@ -291,9 +322,10 @@ pub fn on_signal(store: Store, conversation: Uuid, from: Uuid, msg: CallMessage)
         CallSignal::Decline => finish(id, ts!("Arama reddedildi", "Call declined")),
         CallSignal::Busy => finish(id, ts!("Başka bir aramada", "On another call")),
         CallSignal::End => finish(id, if ringing { ts!("Cevapsız arama", "Missed call") } else { ts!("Arama bitti", "Call ended") }),
-        CallSignal::Media { mic, camera } => update(id, |c| {
+        CallSignal::Media { mic, camera, screen } => update(id, |c| {
             c.their_mic = mic;
             c.their_camera = camera;
+            c.their_screen = screen;
         }),
         _ if ringing => {}
         CallSignal::Offer { sdp } => tell_engine(serde_json::json!({ "t": "offer", "data": sdp })),
@@ -391,10 +423,16 @@ fn CallWindow(call: Call, place: &'static str) -> Element {
     let me = session.read().me().map(|m| (m.name().to_string(), m.avatar_url.clone())).unwrap_or_default();
     let id = call.id;
     let video_on = call.camera || (active && call.their_camera);
+    // İkimiz de paylaşıyorsak karşınınki büyük görünür.
+    let their_screen = active && call.their_screen;
+    let screen_on = !over && (their_screen || call.screen);
+    let mut devices = use_signal(|| false);
     rsx! {
-        section { class: "call-window {place}", class: if call.minimized { "minimized" }, class: if video_on { "with-video" }, aria_label: t!("{name} ile arama", "Call with {name}"),
+        section { class: "call-window {place}", class: if call.minimized { "minimized" }, class: if video_on { "with-video" }, class: if screen_on { "with-screen" }, aria_label: t!("{name} ile arama", "Call with {name}"),
             header {
-                div { class: "member-text", strong { class: "ellipsis", "{name}" } small { class: "muted", role: "status", "{status}" } }
+                div { class: "member-text", strong { class: "ellipsis", "{name}" } small { class: "muted", role: "status", "{status}" }
+                    if call.minimized && their_screen { small { class: "muted", {ts!("Ekranını paylaşıyor", "Sharing their screen")} } }
+                }
                 if over {
                     button { class: "icon-button", title: ts!("Kapat", "Close"), onclick: move |_| dismiss(id), Icon { glyph: Glyph::Close } }
                 } else {
@@ -403,6 +441,19 @@ fn CallWindow(call: Call, place: &'static str) -> Element {
                 }
             }
             div { class: "call-stage",
+                if screen_on {
+                    div { class: "call-tile screen",
+                        // Anahtar farklı olsun ki kaynak değişince eleman yeniden kurulsun.
+                        for id in [if their_screen { "call-remote-screen" } else { "call-local-screen" }] {
+                            video { key: "{id}", id, autoplay: true, muted: true, "playsinline": true, onmounted: move |_| tell_engine(serde_json::json!({ "t": "attach" })) }
+                        }
+                        span { class: "call-name", Icon { glyph: Glyph::Screen, size: 14 } if their_screen { {t!("{name} ekranını paylaşıyor", "{name} is sharing their screen")} } else { {ts!("Ekranını paylaşıyorsun", "You're sharing your screen")} } }
+                        if their_screen {
+                            button { class: "icon-button call-full", title: ts!("Tam ekran", "Full screen"),
+                                onclick: move |_| { document::eval("document.getElementById('call-remote-screen')?.requestFullscreen?.().catch(() => {})"); }, Icon { glyph: Glyph::Expand } }
+                        }
+                    }
+                }
                 div { class: "call-tile",
                     // Karşı tarafın sesi de bu elemandan çalar; kamerası kapalıyken gizli kalır.
                     video { id: "call-remote", autoplay: true, "playsinline": true, class: if !(active && call.their_camera) { "off" }, onmounted: move |_| tell_engine(serde_json::json!({ "t": "attach" })) }
@@ -415,12 +466,20 @@ fn CallWindow(call: Call, place: &'static str) -> Element {
                     span { class: "call-name", if !call.mic { Icon { glyph: Glyph::MicOff, size: 14 } } {ts!("Sen", "You")} }
                 }
             }
+            if !over && devices() && !call.minimized { DeviceSettings { in_call: true } }
             if !over {
                 div { class: "call-controls",
                     button { class: if call.mic { "call-button" } else { "call-button off" }, aria_pressed: !call.mic, title: if call.mic { ts!("Mikrofonu kapat", "Mute microphone") } else { ts!("Mikrofonu aç", "Unmute microphone") },
                         onclick: move |_| tell_engine(serde_json::json!({ "t": "mic", "on": !call.mic })), Icon { glyph: if call.mic { Glyph::Mic } else { Glyph::MicOff } } }
                     button { class: if call.camera { "call-button" } else { "call-button off" }, aria_pressed: call.camera, title: if call.camera { ts!("Kamerayı kapat", "Turn camera off") } else { ts!("Kamerayı aç", "Turn camera on") },
                         onclick: move |_| tell_engine(serde_json::json!({ "t": "camera", "on": !call.camera })), Icon { glyph: if call.camera { Glyph::Camera } else { Glyph::CameraOff } } }
+                    if active && call.can_share {
+                        button { class: if call.screen { "call-button on" } else { "call-button" }, aria_pressed: call.screen, title: if call.screen { ts!("Paylaşımı durdur", "Stop sharing") } else { ts!("Ekranı paylaş", "Share screen") },
+                            onclick: move |_| tell_engine(serde_json::json!({ "t": "screen", "on": !call.screen })), Icon { glyph: Glyph::Screen } }
+                    }
+                    if !call.minimized {
+                        button { class: if devices() { "call-button on" } else { "call-button" }, aria_expanded: devices(), title: ts!("Mikrofon ve kamera seç", "Choose microphone and camera"), onclick: move |_| devices.toggle(), Icon { glyph: Glyph::Gear } }
+                    }
                     button { class: "call-button hang", title: if call.outgoing && call.phase == Phase::Calling { ts!("Vazgeç", "Cancel") } else { ts!("Aramayı bitir", "End call") },
                         onclick: { let c = call.clone(); move |_| hang_up(&c) }, Icon { glyph: Glyph::PhoneDown } }
                 }

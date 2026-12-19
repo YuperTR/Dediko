@@ -20,6 +20,7 @@ const status = (p, text) => p.until(`document.querySelector('.call-window [role=
 const talking = p => p.until(`/^\\d+:\\d\\d$/.test(document.querySelector('.call-window [role=status]')?.textContent ?? '')`, 'süre sayacı', 20000);
 const none = p => p.until(`!document.querySelector('.call-window, .call-incoming')`, 'arama penceresi kapanır');
 const video = p => p.until(`(() => { const v = document.getElementById('call-remote'); return v && !v.classList.contains('off') && v.videoWidth > 2 && v.currentTime > 0; })()`, 'karşı görüntü');
+const screen = p => p.until(`(() => { const v = document.getElementById('call-remote-screen'); return v && v.videoWidth > 2 && v.currentTime > 0; })()`, 'karşının ekranı');
 const audio = p => p.until(`(() => { const t = document.getElementById('call-remote')?.srcObject?.getAudioTracks()[0]; return t && !t.muted && t.readyState === 'live'; })()`, 'karşı ses');
 
 let a, b, c, b2;
@@ -35,6 +36,23 @@ try {
     await a.clickSel('.call-window [title="Mikrofonu aç"]'); await b.until(`!document.querySelector('.call-tile:not(.own) .call-name .icon')`, 'mikrofon açıldı');
     await b.clickSel('.call-window [title="Kamerayı aç"]'); await video(a); await a.shot('arama-04-kamera-sunucu');
     await b.clickSel('.call-window [title="Kamerayı kapat"]'); await a.until(`document.getElementById('call-remote').classList.contains('off')`, 'kamera kapandı'); }, a);
+  await step('A ekranını paylaşır, B görür; B’nin kamerası aynı anda açık kalır', async () => {
+    await a.tap('.call-window [title="Ekranı paylaş"]'); await a.waitFor('#call-local-screen'); await screen(b); await b.waitText('Ayla ekranını paylaşıyor');
+    await b.clickSel('.call-window [title="Kamerayı aç"]'); await video(a); await sleep(500); await a.shot('arama-09-ekran-paylasan'); await b.shot('arama-09-ekran-sohbet');
+    await b.tap('.call-window [title="Ekranı paylaş"]'); await screen(a); await audio(a); await a.shot('arama-09-ekran-sunucu');
+    await b.clickSel('.call-window [title="Paylaşımı durdur"]'); await a.waitFor('#call-local-screen'); await b.clickSel('.call-window [title="Kamerayı kapat"]');
+    await a.clickSel('.call-window [title="Küçült"]'); await b.clickSel('.call-window [title="Küçült"]'); await b.waitText('Ekranını paylaşıyor'); await b.clickSel('.call-window [title="Büyüt"]'); await screen(b); await a.clickSel('.call-window [title="Büyüt"]'); }, b);
+  await step('Paylaşım tarayıcının kendi düğmesiyle bitince de kapanır; yeniden paylaşılabilir', async () => {
+    await a.waitFor('#call-local-screen'); await a.until(`(() => { const t = document.getElementById('call-local-screen')?.srcObject?.getVideoTracks()[0]; if (!t) return false; t.stop(); t.dispatchEvent(new Event('ended')); return true; })()`, 'paylaşım biter');
+    await b.until(`!document.querySelector('.call-tile.screen')`, 'ekran kalkar'); await a.until(`!document.querySelector('.call-tile.screen')`, 'ekran kalkar');
+    await a.tap('.call-window [title="Ekranı paylaş"]'); await screen(b); await a.clickSel('.call-window [title="Paylaşımı durdur"]'); await b.until(`!document.querySelector('.call-tile.screen')`, 'ekran kalkar'); await talking(b); }, b);
+  await step('Arama sürerken mikrofon ve kamera değişir', async () => {
+    await a.clickSel('.call-window [title="Kamerayı aç"]'); await video(b); await a.clickSel('.call-window [title="Mikrofon ve kamera seç"]');
+    await a.until(`document.querySelectorAll('.call-devices [aria-label="Mikrofon"] option').length > 1`, 'mikrofon listesi'); await a.shot('arama-10-aygit');
+    const before = await a.js(`document.getElementById('call-local').srcObject.getAudioTracks()[0].id`);
+    const mic = await a.js(`[...document.querySelectorAll('.call-devices [aria-label="Mikrofon"] option')].at(-1).value`); await a.select('.call-devices [aria-label="Mikrofon"]', mic);
+    await a.until(`(() => { const t = document.getElementById('call-local').srcObject.getAudioTracks(); return t.length === 1 && t[0].id !== ${JSON.stringify(before)} && t[0].getSettings().deviceId === ${JSON.stringify(mic)}; })()`, 'yeni mikrofon');
+    await audio(b); await a.clickSel('.call-window [title="Mikrofon ve kamera seç"]'); await a.clickSel('.call-window [title="Kamerayı kapat"]'); await b.until(`document.getElementById('call-remote').classList.contains('off')`, 'kamera kapandı'); }, a);
   await step('Arama sırasında gezilebilir ve küçültülebilir; üçüncü kişi meşgul görür', async () => {
     await a.click('Arkadaşlar', 'a'); await a.until(`location.pathname === '/friends'`, 'arkadaşlar'); await talking(a); await audio(a);
     await a.clickSel('.call-window [title="Küçült"]'); await a.waitFor('.call-window.minimized'); await a.shot('arama-05-kucuk');
@@ -50,9 +68,16 @@ try {
     await c.clickSel('[title="Sesli ara"]'); await a.waitFor('.call-incoming'); await c.clickSel('.call-window [title="Vazgeç"]'); await none(c); await status(a, 'Cevapsız arama'); await none(a); }, c);
   await step('Sohbet düzeninde ve dar ekranda görüntülü', async () => {
     await b.c.cmd('Emulation.setDeviceMetricsOverride', { width: 400, height: 800, deviceScaleFactor: 1, mobile: false });
-    await b2.goto('about:blank'); await b.goto(`${APP}/dm/${bc}`); await b.waitFor('.message'); await b.clickSel('[title="Görüntülü ara"]'); await c.clickSel('[title="Kamerayla aç"]'); await video(b); await b.shot('arama-08-dar');
+    await b2.goto('about:blank'); await b.goto(`${APP}/dm/${bc}`); await b.waitFor('.message'); await b.clickSel('[title="Görüntülü ara"]'); await c.clickSel('[title="Kamerayla aç"]'); await video(b); await b.shot('arama-08-dar'); await c.tap('.call-window [title="Ekranı paylaş"]'); await screen(b); await sleep(300); await b.shot('arama-11-ekran-dar'); await c.shot('arama-11-ekran-calisma'); await c.clickSel('.call-window [title="Paylaşımı durdur"]');
     await b.c.cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }); await sleep(400); await b.shot('arama-08-sohbet');
     await b.clickSel('.call-window [title="Aramayı bitir"]'); await none(c); }, b);
+  await step('Ayarlarda mikrofon ve kamera denenir, seçim saklanır', async () => {
+    await a.goto(`${APP}/settings`); await a.click('Ses ve görüntü'); await a.click('Mikrofonu dene'); await a.until(`parseFloat(document.querySelector('.mic-level span').style.width) > 0`, 'ses düzeyi');
+    await a.click('Kamerayı dene'); await a.until(`document.getElementById('device-preview').videoWidth > 2`, 'önizleme'); await sleep(300); await a.shot('arama-12-ayarlar');
+    const chosen = await a.js(`document.querySelector('.device-select select').value`); if (!chosen) fail('aramadaki seçim saklanmamış');
+    await a.click('Denemeyi bitir'); await a.click('Mikrofonu dene'); await a.select('.device-select select', ''); await a.until(`localStorage.getItem('dediko-mic') === null`, 'varsayılana döner');
+    await a.click('Denemeyi bitir'); await a.js(`localStorage.setItem('dediko-mic', 'cikarilmis-aygit')`); await a.click('Mikrofonu dene'); await a.until(`parseFloat(document.querySelector('.mic-level span').style.width) > 0`, 'çıkarılmış aygıt yerine varsayılan');
+    await a.click('Profil'); await a.until(`!document.getElementById('device-preview')`, 'sekme değişir'); }, a);
   for (const p of [a, b, c]) if (p.logs.length) fail(`[${p.name}] konsol: ` + p.logs.join(' | '));
   console.log('\nHepsi geçti');
 } catch (e) { console.error(e.message); for (const p of [a, b, c]) if (p?.logs.length) console.error(p.name, p.logs.slice(0, 5)); process.exitCode = 1; }

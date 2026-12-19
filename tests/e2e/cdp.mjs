@@ -53,6 +53,8 @@ class Page {
     for (let t = 0; t < ms; t += 150) { if (await this.js(expr)) return; await sleep(150); }
     throw new Error(`[${this.name}] tıklanamadı: ${sel}`);
   }
+  // Gerçek kullanıcı tıklaması sayılır; ekran paylaşımı gibi izin isteyen işler bunu şart koşar.
+  async tap(sel) { await this.waitFor(sel); await this.c.cmd('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(sel)}).click()`, userGesture: true }); }
   // Sunucu adına tıklayınca açılan menüden bir işlem seçer.
   async serverMenu(item) { await this.clickSel('.server-menu-button'); await this.click(item, '.menu button'); }
   async setStatus(label) { await this.clickSel('.user-panel-main'); await this.click(label, '.user-panel .menu button'); }

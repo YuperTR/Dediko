@@ -23,7 +23,7 @@ Bir hesabın düzeni değişmişse Ayarlar > Görünüm'den geri al.
 3. **Mesaj özellikleri.** Mustafa bir mesaja tepki ve yanıt versin, resim sürükleyip bıraksın, ankette oy versin. Kutu boşken sağdaki mikrofonla sesli mesaj göndersin.
 4. **Roller ve özel kanal.** Aziz "tasarım" kanalını görür, Yusuf görmez. Mustafa, Yusuf'a "Tasarım ekibi" rolünü verince kanal Yusuf'ta anında belirir.
 5. **Arama ve kısayollar.** `Ctrl+K` ile kanala atla, `Ctrl+Shift+F` ile aramayı aç, yerini "Bu kanalda"dan "Her yerde"ye çevir, "atölye" yaz ve sonuca tıkla.
-6. **Sesli ve görüntülü arama.** Yusuf, Mustafa ile direkt mesajını açıp sağ üstteki kamera simgesine bassın. İki pencere aynı bilgisayardaysa ses yankı yapar; birinin mikrofonunu kapat.
+6. **Sesli ve görüntülü arama.** Yusuf, Mustafa ile direkt mesajını açıp sağ üstteki kamera simgesine bassın. İki pencere aynı bilgisayardaysa ses yankı yapar; birinin mikrofonunu kapat. Arama sürerken ekran düğmesiyle bir pencere paylaş; karşı taraf tam ekran yapabilir.
 7. **İngilizce.** Ayarlar > Görünüm'den dili değiştir; arayüz yenilenmeden çevrilir.
 
 ## Bir şey ters giderse
