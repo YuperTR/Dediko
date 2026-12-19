@@ -58,6 +58,13 @@ impl Conversation {
             .unwrap_or_else(|| self.members.iter().map(PublicUser::name).collect::<Vec<_>>().join(", "))
     }
 
+    /// Listede görünen son mesaj, tek satır. Kendi mesajım "Sen: " ile başlar.
+    pub fn preview(&self, me: Option<Uuid>) -> Option<String> {
+        let m = self.last_message.as_ref()?;
+        let who = if Some(m.author.id) == me { "Sen: " } else { "" };
+        Some(format!("{who}{}", m.content.lines().next().unwrap_or_default()))
+    }
+
     /// Birebir sohbette karşıdaki kişi.
     pub fn peer(&self) -> Option<&PublicUser> {
         (self.kind == ConversationKind::Dm).then(|| self.members.first()).flatten()

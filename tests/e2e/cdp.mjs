@@ -53,6 +53,11 @@ class Page {
     for (let t = 0; t < ms; t += 150) { if (await this.js(expr)) return; await sleep(150); }
     throw new Error(`[${this.name}] tıklanamadı: ${sel}`);
   }
+  // Sunucu adına tıklayınca açılan menüden bir işlem seçer.
+  async serverMenu(item) { await this.clickSel('.server-menu-button'); await this.click(item, '.menu button'); }
+  async setStatus(label) { await this.clickSel('.user-panel-main'); await this.click(label, '.user-panel .menu button'); }
+  async key(key, code = key, vk = 0) { for (const type of ['keyDown', 'keyUp']) await this.c.cmd('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk }); }
+  async until(expr, what, ms = 12000) { for (let t = 0; t < ms; t += 150) { if (await this.js(expr)) return; await sleep(150); } throw new Error(`[${this.name}] ${what}`); }
   url() { return this.js('location.pathname'); }
 }
 

@@ -11,7 +11,7 @@ use shared::{
 };
 use uuid::Uuid;
 
-use crate::{api, session::Session};
+use crate::{Route, api, session::Session};
 
 pub use shared::ServerEvent as Event;
 
@@ -73,6 +73,11 @@ pub struct Store {
     /// Yüklenemeyen sunucular: sunucu id → hata mesajı.
     pub errors: Signal<HashMap<Uuid, String>>,
     pub connection: Signal<Connection>,
+    /// Katlanmış kategoriler ve üye listesinin açık olup olmadığı (sayfa yenilenene kadar).
+    pub collapsed: Signal<HashSet<Uuid>>,
+    pub show_members: Signal<bool>,
+    /// Ayarlardan çıkınca dönülecek sayfa.
+    pub last_route: Signal<Option<Route>>,
     /// Şu an yüklenen şeyler (aynı isteği iki kez atmamak için).
     inflight: Signal<HashSet<Uuid>>,
 }
@@ -92,6 +97,9 @@ impl Store {
             pending: Signal::new(HashMap::new()),
             errors: Signal::new(HashMap::new()),
             connection: Signal::new(Connection::Connecting),
+            collapsed: Signal::new(HashSet::new()),
+            show_members: Signal::new(true),
+            last_route: Signal::new(None),
             inflight: Signal::new(HashSet::new()),
         }
     }
@@ -104,6 +112,7 @@ impl Store {
         self.relations.set(Vec::new());
         self.conversations.set(Vec::new());
         self.social_loaded.set(false);
+        self.last_route.set(None);
         self.invalidate();
     }
 

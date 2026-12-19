@@ -38,7 +38,7 @@ try {
     const url = await a.url(); await a.goto(APP + url); await a.waitFor('.message-content');
     await until(a, `document.querySelectorAll('.message-content').length === 2`, 'mesaj sayısı'); }, a);
   await step('B durumunu değiştirir → A\'nın DM başlığı güncellenir', async () => {
-    await b.click('Ana sayfa', '.home-link'); await b.click('Rahatsız etmeyin', 'button');
+    await b.click('Ana sayfa', '.home-link'); await b.setStatus('Rahatsız etmeyin');
     await until(a, `!!document.querySelector('.channel-header .presence-dnd')`, 'durum gelmedi'); }, a);
   await step('B profilden A\'yı engeller → B yazamaz, A\'nın mesajı reddedilir', async () => {
     await b.clickSel('.dm-item'); await b.clickSel('.header-person'); await b.waitFor('.modal'); await b.shot('social-04-profil');
@@ -51,11 +51,11 @@ try {
     await until(b, `document.querySelector('.dm-item')?.textContent.includes('engelli mesaj')`, 'mesaj gelmedi'); }, a);
   await step('Sunucu üyesine tıklayınca profil açılır, oradan DM\'e geçilir', async () => {
     await a.click('Ana sayfa', '.home-link'); await a.click('Sunucu oluştur', 'button'); await a.type('.modal input', 'Profil Testi'); await a.click('Oluştur', '.modal button');
-    await a.click('Arkadaşlarını davet et', 'button'); let link = '';
+    await a.clickSel('button[title="Arkadaşlarını davet et"]'); let link = '';
     for (let i = 0; i < 50 && !(link || '').includes('/invite/'); i++) { link = await a.js(`document.querySelector('.modal input[readonly]')?.value`); await sleep(150); }
     await a.clickSel('.modal button[aria-label="Kapat"]');
-    await b.goto(link); await b.click('Sunucuya katıl', 'button'); await b.waitText('Üyeler — 2');
-    await a.waitText('Üyeler — 2'); await a.click('burak', '.member'); await a.waitFor('.modal .relation-actions');
+    await b.goto(link); await b.click('Sunucuya katıl', 'button'); await b.waitText('Çevrimiçi — 2');
+    await a.waitText('Çevrimiçi — 2'); await a.click('burak', '.member'); await a.waitFor('.modal .relation-actions');
     await a.click('Mesaj gönder', '.modal button'); await until(a, `location.pathname.startsWith('/dm/') && !document.querySelector('.modal')`, 'DM açılmadı'); }, a);
   await step('Olmayan DM adresi arkadaşlara yönlendirir', async () => {
     await a.goto(APP + '/dm/00000000-0000-0000-0000-000000000000'); await until(a, `location.pathname === '/friends'`, 'yönlenmedi'); }, a);

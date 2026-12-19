@@ -1,10 +1,9 @@
-//! Sunucu görünümü: kanal listesi, seçili kanal ve üye listesi.
-//! 6-8. günlerde her düzen bunu kendi tarzında çizecek; veri yükleme ve
-//! modallardaki mantık aynen kullanılacak.
+//! Sunucu sayfası: veri yükleme, yönlendirme ve kanal/kategori/davet pencereleri.
+//! Görünümü seçili düzen çizer (`layouts::ServerView`).
 
 use dioxus::prelude::*;
 use shared::{
-    Category, Channel, ChannelKind, CreateCategory, CreateChannel, CreateInvite, Member,
+    Category, Channel, ChannelKind, CreateCategory, CreateChannel, CreateInvite,
     ServerDetail, UpdateCategory, UpdateChannel,
 };
 
@@ -12,8 +11,8 @@ use uuid::Uuid;
 
 use crate::{
     Route, api,
-    components::{Avatar, ErrorBox, Modal, copy_to_clipboard},
-    pages::{chat::ChannelChat, social::ProfileModal},
+    components::{ErrorBox, Glyph, Icon, Modal, copy_to_clipboard},
+    layouts::ServerView,
     session::use_session,
     store::{Event, use_store},
 };
@@ -25,7 +24,7 @@ pub fn ServerPage(id: Uuid) -> Element {
 
 /// Açık olan pencere.
 #[derive(Clone, PartialEq)]
-enum Dialog {
+pub enum Dialog {
     CreateChannel(Option<Uuid>),
     CreateCategory,
     EditChannel(Channel),
@@ -33,11 +32,11 @@ enum Dialog {
     Invite,
 }
 
-pub fn channel_icon(kind: ChannelKind) -> &'static str {
+pub fn channel_glyph(kind: ChannelKind) -> Glyph {
     match kind {
-        ChannelKind::Text => "#",
-        ChannelKind::Announcement => "📢",
-        ChannelKind::Voice => "🔊",
+        ChannelKind::Text => Glyph::Hash,
+        ChannelKind::Announcement => Glyph::Megaphone,
+        ChannelKind::Voice => Glyph::Speaker,
     }
 }
 
@@ -90,28 +89,7 @@ pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
     let close = move |_| dialog.set(None);
 
     rsx! {
-        div { class: "server-pane",
-            ChannelSidebar { server: server.clone(), active: channel, is_owner, dialog }
-            section { class: "channel-view",
-                match &active {
-                    // key: kanal değişince yazma kutusu dahil her şey sıfırlansın.
-                    Some(c) => rsx! {
-                        div { key: "{c.id}", class: "channel-content",
-                            header { class: "channel-header",
-                                span { class: "channel-icon", "{channel_icon(c.kind)}" }
-                                h2 { "{c.name}" }
-                                if let Some(topic) = &c.topic { span { class: "muted topic", "{topic}" } }
-                            }
-                            ChannelChat { channel: c.clone(),
-                                // TODO(10. gün): rol izinleri
-                                can_write: c.kind != ChannelKind::Announcement || is_owner }
-                        }
-                    },
-                    None => rsx! { div { class: "pane-message muted", "Bir kanal seç." } },
-                }
-            }
-            MemberList { members }
-        }
+        ServerView { server: server.clone(), members, active, is_owner, dialog }
         match dialog() {
             Some(Dialog::CreateChannel(category)) => rsx! {
                 CreateChannelModal { server: server.clone(), category, on_close: close,
@@ -134,97 +112,6 @@ pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
                 InviteModal { server_id: server.id, server_name: server.name.clone(), on_close: close }
             },
             None => rsx! {},
-        }
-    }
-}
-
-#[component]
-fn ChannelSidebar(server: ServerDetail, active: Option<Uuid>, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
-    rsx! {
-        aside { class: "channel-sidebar",
-            header { class: "sidebar-header",
-                h2 { title: "{server.name}", "{server.name}" }
-                Link { class: "icon-button", to: Route::ServerSettingsPage { id: server.id }, title: "Sunucu ayarları", "⚙" }
-            }
-            button { class: "invite-button", onclick: move |_| dialog.set(Some(Dialog::Invite)), "Arkadaşlarını davet et" }
-            nav { class: "channel-list",
-                for c in server.channels_in(None).cloned() {
-                    ChannelItem { key: "{c.id}", channel: c, active, is_owner, dialog }
-                }
-                for cat in server.categories.iter().cloned() {
-                    div { key: "{cat.id}", class: "category",
-                        div { class: "category-header",
-                            span { "{cat.name}" }
-                            if is_owner {
-                                span { class: "hover-actions",
-                                    button { class: "icon-button", title: "Kategoriyi düzenle",
-                                        onclick: { let cat = cat.clone(); move |_| dialog.set(Some(Dialog::EditCategory(cat.clone()))) },
-                                        "✎" }
-                                    button { class: "icon-button", title: "Kanal oluştur",
-                                        onclick: move |_| dialog.set(Some(Dialog::CreateChannel(Some(cat.id)))),
-                                        "+" }
-                                }
-                            }
-                        }
-                        for c in server.channels_in(Some(cat.id)).cloned() {
-                            ChannelItem { key: "{c.id}", channel: c, active, is_owner, dialog }
-                        }
-                    }
-                }
-            }
-            if is_owner {
-                div { class: "sidebar-footer",
-                    button { onclick: move |_| dialog.set(Some(Dialog::CreateChannel(None))), "+ Kanal" }
-                    button { onclick: move |_| dialog.set(Some(Dialog::CreateCategory)), "+ Kategori" }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn ChannelItem(channel: Channel, active: Option<Uuid>, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
-    let class = if active == Some(channel.id) { "channel-item active" } else { "channel-item" };
-    rsx! {
-        div { class,
-            Link { to: Route::ChannelPage { id: channel.server_id, channel: channel.id },
-                span { class: "channel-icon", "{channel_icon(channel.kind)}" }
-                span { class: "channel-name", "{channel.name}" }
-                if channel.is_private { span { class: "muted", title: "Özel kanal", "🔒" } }
-            }
-            if is_owner {
-                button { class: "icon-button hover-actions", title: "Kanalı düzenle",
-                    onclick: { let c = channel.clone(); move |_| dialog.set(Some(Dialog::EditChannel(c.clone()))) },
-                    "✎" }
-            }
-        }
-    }
-}
-
-#[component]
-fn MemberList(members: Vec<Member>) -> Element {
-    // Id tutulur ki pencere açıkken profil değişirse güncel hali görünsün.
-    let mut profile = use_signal(|| None::<Uuid>);
-    let selected = members.iter().find(|m| Some(m.user.id) == profile()).map(|m| m.user.clone());
-    rsx! {
-        aside { class: "member-list",
-            h3 { class: "muted", "Üyeler — {members.len()}" }
-            for m in members {
-                button { key: "{m.user.id}", class: "member", title: "Profili aç",
-                    onclick: move |_| profile.set(Some(m.user.id)),
-                    Avatar { name: m.name().to_string(), url: m.user.avatar_url.clone(), size: 32, presence: m.user.presence }
-                    div { class: "member-text",
-                        span { class: "member-name",
-                            "{m.name()}"
-                            if m.is_owner { span { class: "owner-badge", title: "Sunucu sahibi", "👑" } }
-                        }
-                        if let Some(cs) = &m.user.custom_status { small { class: "muted", "{cs}" } }
-                    }
-                }
-            }
-        }
-        if let Some(user) = selected {
-            ProfileModal { user, on_close: move |_| profile.set(None) }
         }
     }
 }
@@ -293,7 +180,7 @@ fn CreateChannelModal(
                     for k in ChannelKind::ALL.iter().copied() {
                         label { class: if kind() == k { "choice active" } else { "choice" },
                             input { r#type: "radio", name: "kind", checked: kind() == k, onchange: move |_| kind.set(k) }
-                            span { class: "channel-icon", "{channel_icon(k)}" }
+                            Icon { glyph: channel_glyph(k) }
                             strong { "{k.label()}" }
                         }
                     }
@@ -302,7 +189,7 @@ fn CreateChannelModal(
                     input { value: "{name}", autofocus: true, maxlength: 100, placeholder: "yeni-kanal",
                         oninput: move |e| name.set(e.value()) }
                     if !preview().is_empty() && preview() != name() {
-                        small { class: "muted", "Şöyle kaydedilecek: {channel_icon(kind())} {preview}" }
+                        small { class: "muted", "Şöyle kaydedilecek: {preview}" }
                     }
                 }
                 label { "Kategori"

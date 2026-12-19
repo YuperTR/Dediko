@@ -4,10 +4,7 @@ use dioxus::prelude::*;
 
 use crate::{
     components::{Avatar, presence_of},
-    pages::{
-        settings::StatusPicker,
-        shell::{CreateServerModal, JoinServerModal},
-    },
+    pages::{CreateServerModal, JoinServerModal},
     session::{use_servers, use_session},
 };
 
@@ -31,15 +28,11 @@ pub fn Home() -> Element {
                 }
             }
             section { class: "card",
-                h3 { "Durum" }
-                StatusPicker {}
-            }
-            section { class: "card",
                 h3 { "Sunucular" }
                 if servers.read().is_empty() {
                     p { class: "muted", "Henüz bir sunucuda değilsin. Yeni bir sunucu oluştur ya da bir davet bağlantısıyla katıl." }
                 } else {
-                    p { class: "muted", "{servers.read().len()} sunucudasın. Soldaki şeritten birini seç." }
+                    p { class: "muted", "{servers.read().len()} sunucudasın. Listeden birini seç." }
                 }
                 div { class: "row",
                     button { class: "primary", onclick: move |_| show_create.set(true), "Sunucu oluştur" }

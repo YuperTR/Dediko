@@ -1,5 +1,4 @@
-//! Ayarlar ekranı. 6-8. günlerde her düzen kendi tarzında çizecek;
-//! buradaki mantık (kaydetme, doğrulama) o zaman da aynen kullanılacak.
+//! Kullanıcı ayarları. Çerçevesini seçili düzen çizer (`layouts::SettingsFrame`).
 
 use dioxus::prelude::*;
 use shared::{
@@ -11,7 +10,9 @@ use crate::{
     Route, api,
     api::ApiResult,
     components::{Avatar, ErrorBox, local_time, presence_of},
+    layouts::SettingsFrame,
     session::{Session, use_session},
+    store::use_store,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -48,31 +49,24 @@ fn apply(mut session: Signal<Session>, result: ApiResult<Me>) -> Option<String> 
 #[component]
 pub fn Settings() -> Element {
     let session = use_session();
+    let store = use_store();
+    let nav = navigator();
     let mut tab = use_signal(|| Tab::Profile);
     if session.read().me().is_none() {
         return rsx! {};
     }
 
     rsx! {
-        main { class: "page settings",
-            header { class: "topbar",
-                Link { class: "button", to: Route::Home {}, "← Geri" }
-                h1 { "Ayarlar" }
-            }
-            div { class: "settings-body",
-                nav { class: "settings-tabs",
-                    for t in Tab::ALL {
-                        button { class: if tab() == t { "active" }, onclick: move |_| tab.set(t), "{t.label()}" }
-                    }
-                }
-                div { class: "settings-content",
-                    match tab() {
-                        Tab::Profile => rsx! { ProfileSettings {} },
-                        Tab::Appearance => rsx! { AppearanceSettings {} },
-                        Tab::Privacy => rsx! { PrivacySettings {} },
-                        Tab::Account => rsx! { AccountSettings {} },
-                    }
-                }
+        SettingsFrame { title: "Kullanıcı ayarları",
+            tabs: Tab::ALL.map(Tab::label).to_vec(),
+            active: Tab::ALL.iter().position(|t| *t == tab()).unwrap_or(0),
+            on_select: move |i: usize| tab.set(Tab::ALL[i]),
+            on_close: move |_| { nav.push(store.last_route.peek().clone().unwrap_or(Route::Home {})); },
+            match tab() {
+                Tab::Profile => rsx! { ProfileSettings {} },
+                Tab::Appearance => rsx! { AppearanceSettings {} },
+                Tab::Privacy => rsx! { PrivacySettings {} },
+                Tab::Account => rsx! { AccountSettings {} },
             }
         }
     }
@@ -162,9 +156,9 @@ fn ProfileSettings() -> Element {
     }
 }
 
-/// Durum seçici: hem ana ekranda hem ayarlarda kullanılıyor.
+/// Durum seçici. `on_done`: durum kaydedilince çağrılır (ör. menüyü kapatmak için).
 #[component]
-pub fn StatusPicker() -> Element {
+pub fn StatusPicker(on_done: Option<EventHandler<()>>) -> Element {
     let session = use_session();
     let me = session.read().me().cloned().expect("oturum açık");
     let mut custom = use_signal(|| me.custom_status.clone().unwrap_or_default());
@@ -174,7 +168,11 @@ pub fn StatusPicker() -> Element {
         spawn(async move {
             let custom = custom();
             let req = UpdateStatus { status, custom_status: (!custom.trim().is_empty()).then_some(custom) };
-            error.set(apply(session, api::update_status(&req).await));
+            let err = apply(session, api::update_status(&req).await);
+            if let (None, Some(done)) = (&err, on_done) {
+                done.call(());
+            }
+            error.set(err);
         });
     };
 
@@ -319,7 +317,7 @@ fn PrivacySettings() -> Element {
 #[component]
 fn AccountSettings() -> Element {
     let mut session = use_session();
-    let store = crate::store::use_store();
+    let store = use_store();
     let me = session.read().me().cloned().expect("oturum açık");
     let mut error = use_signal(|| None::<String>);
 

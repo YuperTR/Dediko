@@ -1,76 +1,16 @@
-//! Sunucu dışı ekranlar: DM listesi, arkadaşlar, birebir sohbet ve profil penceresi.
-//! Düzenler (6-8. günler) aynı bileşenlerin mantığını kullanacak.
+//! Arkadaşlar, birebir sohbet ve profil penceresi.
 
 use dioxus::prelude::*;
-use shared::{Conversation, Presence, PublicUser, RelationKind, Relationship, USER_SEARCH_MIN};
+use shared::{Presence, PublicUser, RelationKind, Relationship, USER_SEARCH_MIN};
 use uuid::Uuid;
 
 use crate::{
     Route, api,
-    components::{Avatar, ErrorBox, Modal},
+    components::{Avatar, ErrorBox, Modal, name_hue},
     pages::chat::ChatView,
     session::use_session,
     store::{Event, Store, use_store},
 };
-
-/// Ana sayfa, arkadaşlar ve DM'lerin ortak kabuğu: solda sohbet listesi.
-#[component]
-pub fn HomeLayout() -> Element {
-    let store = use_store();
-    let session = use_session();
-    let route = use_route::<Route>();
-    let active = match route {
-        Route::DmPage { id } => Some(id),
-        _ => None,
-    };
-    let my_id = session.read().me().map(|m| m.id);
-    let incoming = store.incoming_count();
-    let nav_class = |on: bool| if on { "home-link active" } else { "home-link" };
-
-    rsx! {
-        div { class: "server-pane",
-            aside { class: "channel-sidebar",
-                nav { class: "home-links",
-                    Link { class: nav_class(matches!(route, Route::Home {})), to: Route::Home {}, "🏠 Ana sayfa" }
-                    Link { class: nav_class(matches!(route, Route::FriendsPage {})), to: Route::FriendsPage {},
-                        span { "👥 Arkadaşlar" }
-                        if incoming > 0 { span { class: "badge", title: "Bekleyen istek", "{incoming}" } }
-                    }
-                }
-                div { class: "category-header dm-heading", span { "Direkt mesajlar" } }
-                nav { class: "channel-list dm-list",
-                    for c in store.conversations.read().iter().cloned() {
-                        ConversationItem { key: "{c.id}", active: active == Some(c.id), conversation: c, my_id }
-                    }
-                    if store.social_loaded() && store.conversations.read().is_empty() {
-                        p { class: "muted empty-note", "Henüz sohbetin yok. Arkadaşlar sayfasından birine yazabilirsin." }
-                    }
-                }
-            }
-            section { class: "channel-view", Outlet::<Route> {} }
-        }
-    }
-}
-
-#[component]
-fn ConversationItem(conversation: Conversation, active: bool, my_id: Option<Uuid>) -> Element {
-    let title = conversation.title();
-    let peer = conversation.peer().cloned();
-    let preview = conversation.last_message.as_ref().map(|m| {
-        let who = if Some(m.author.id) == my_id { "Sen: " } else { "" };
-        format!("{who}{}", m.content.lines().next().unwrap_or_default())
-    });
-    rsx! {
-        Link { class: if active { "dm-item active" } else { "dm-item" }, to: Route::DmPage { id: conversation.id },
-            Avatar { name: title.clone(), url: peer.as_ref().and_then(|p| p.avatar_url.clone()), size: 34,
-                presence: peer.as_ref().map(|p| p.presence) }
-            div { class: "member-text",
-                span { class: "member-name", "{title}" }
-                if let Some(p) = preview { small { class: "muted ellipsis", "{p}" } }
-            }
-        }
-    }
-}
 
 #[component]
 pub fn DmPage(id: Uuid) -> Element {
@@ -353,6 +293,7 @@ pub fn ProfileModal(user: PublicUser, on_close: EventHandler<()>) -> Element {
     rsx! {
         Modal { title: "Profil", on_close,
             div { class: "stack",
+                div { class: "profile-banner", style: "--hue: {name_hue(user.name())};" }
                 div { class: "profile-card",
                     Avatar { name: user.name().to_string(), url: user.avatar_url.clone(), size: 72 }
                     div {

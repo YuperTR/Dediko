@@ -39,7 +39,7 @@ try {
     await typeNth('input', 1, `${user}@ornek.com`); await typeNth('input', 3, 'gizli1234');
     await clickText('Kayıt ol', 'button'); await waitText('Merhaba,'); await shot('02-ana-ekran'); });
   await step('durum: rahatsız etmeyin + özel durum', async () => {
-    await clickText('Rahatsız etmeyin'); await sleep(400);
+    await js(`document.querySelector('.user-panel-main').click()`); await waitFor('.status-picker'); await clickText('Rahatsız etmeyin'); await waitFor('.user-panel-main .presence-dnd'); await js(`document.querySelector('.user-panel-main').click()`); await waitFor('.status-picker');
     await type('input[placeholder^="Özel durum"]', 'Ödev yapıyorum'); await clickText('Ayarla', 'button'); await waitText('Ödev yapıyorum'); await shot('03-durum'); });
   await step('ayarlar > profil: görünen ad', async () => {
     await js(`document.querySelector('a[title="Ayarlar"]').click()`); await waitText('Profil fotoğrafı');
@@ -56,7 +56,7 @@ try {
     const after = await js(`[...document.querySelectorAll('input[type=checkbox]')].map(c => c.checked).join()`); if (after !== 'true,false') throw new Error('sonra: ' + after);
     await shot('06-gizlilik'); });
   await step('sayfa yenilenince oturum ve ayarlar korunuyor', async () => {
-    await cmd('Page.reload'); await waitText('Ayarlar'); await sleep(500);
+    await cmd('Page.reload'); await waitText('Profil fotoğrafı'); await sleep(500);
     const cls = await js(`document.querySelector('.root').className`); if (!cls.includes('layout-chat') || !cls.includes('theme-light')) throw new Error(cls); });
   await step('çıkış → giriş ekranı', async () => { await clickText('Hesap'); await clickText('Çıkış yap'); await waitText('Tekrar hoş geldin'); });
   await step('yanlış şifre hatası', async () => { await typeNth('input', 0, user); await typeNth('input', 1, 'yanlis999'); await clickText('Giriş yap', 'button'); await waitText('hatalı'); await shot('07-yanlis-sifre'); });

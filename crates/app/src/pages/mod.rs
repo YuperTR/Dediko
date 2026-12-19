@@ -1,18 +1,21 @@
+//! Sayfalar: veri, mantık ve içerik. Çerçeveleri `layouts/` çizer.
+
 mod auth;
 mod chat;
 mod home;
 mod invite;
 mod server;
+mod server_modals;
 mod server_settings;
 mod settings;
-mod shell;
 mod social;
 
 pub use auth::{Login, Register};
+pub use chat::ChannelChat;
 pub use home::Home;
 pub use invite::InvitePage;
-pub use server::{ServerPage, ServerPane};
+pub use server::{Dialog, ServerPage, ServerPane, channel_glyph};
+pub use server_modals::{CreateServerModal, JoinServerModal};
 pub use server_settings::ServerSettingsPage;
-pub use settings::Settings;
-pub use shell::Shell;
-pub use social::{DmPage, FriendsPage, HomeLayout};
+pub use settings::{Settings, StatusPicker};
+pub use social::{DmPage, FriendsPage, ProfileModal};

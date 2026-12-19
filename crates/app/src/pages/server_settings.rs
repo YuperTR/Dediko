@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::{
     Route, api,
     components::{ErrorBox, ServerIcon, copy_to_clipboard, local_time, read_image},
+    layouts::SettingsFrame,
     session::use_session,
     store::{Event, use_store},
 };
@@ -16,6 +17,7 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
     let session = use_session();
     let store = use_store();
     let nav = navigator();
+    let mut tab = use_signal(|| 0usize);
     let my_id = session.read().me().map(|m| m.id);
     use_effect(use_reactive!(|id| {
         if !store.details.read().contains_key(&id) {
@@ -37,21 +39,19 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
     };
     let is_owner = my_id == Some(server.owner_id);
 
+    let tabs = if is_owner { vec!["Genel", "Davetler", "Sunucuyu sil"] } else { vec!["Sunucudan ayrıl"] };
     rsx! {
-        main { class: "page",
-            header { class: "topbar",
-                Link { class: "button", to: Route::ServerPage { id }, "← Geri" }
-                h1 { "{server.name} · Sunucu ayarları" }
-            }
-            if is_owner {
-                GeneralSettings { server: server.clone() }
-                InviteList { server_id: id }
-                DeleteServer { server: server.clone() }
-            } else {
-                section { class: "card",
+        SettingsFrame { title: "{server.name}", tabs, active: if is_owner { tab() } else { 0 },
+            on_select: move |i| tab.set(i),
+            on_close: move |_| { nav.push(store.last_route.peek().clone().unwrap_or(Route::ServerPage { id })); },
+            match (is_owner, tab()) {
+                (false, _) => rsx! {
                     p { class: "muted", "Sunucu ayarlarını sadece sunucu sahibi değiştirebilir. Roller ve izinler 10. günde eklenecek." }
-                }
-                LeaveServer { server: server.clone() }
+                    LeaveServer { server: server.clone() }
+                },
+                (true, 1) => rsx! { InviteList { server_id: id } },
+                (true, 2) => rsx! { DeleteServer { server: server.clone() } },
+                _ => rsx! { GeneralSettings { server: server.clone() } },
             }
         }
     }
@@ -144,7 +144,7 @@ fn InviteList(server_id: Uuid) -> Element {
                 None => rsx! { p { class: "muted", "Yükleniyor..." } },
                 Some(Err(e)) => rsx! { ErrorBox { message: Some(e.message.clone()) } },
                 Some(Ok(list)) if list.is_empty() => rsx! {
-                    p { class: "muted", "Geçerli davet yok. Kanal listesindeki \"Arkadaşlarını davet et\" ile oluşturabilirsin." }
+                    p { class: "muted", "Geçerli davet yok. Sunucu menüsündeki \"Davet et\" ile oluşturabilirsin." }
                 },
                 Some(Ok(list)) => rsx! {
                     table { class: "table",

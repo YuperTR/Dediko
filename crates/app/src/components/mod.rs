@@ -1,14 +1,22 @@
+mod icon;
+
 use dioxus::prelude::*;
 use shared::{Presence, Status};
 
 use crate::api::asset_url;
 
+pub use icon::{Glyph, Icon};
+
+/// İsimden üretilen sabit renk tonu; herkesin rengi hep aynı kalır.
+pub fn name_hue(name: &str) -> u32 {
+    name.bytes().fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32)) % 360
+}
+
 /// Profil fotoğrafı; yoksa adın baş harfi renkli bir dairede.
 #[component]
 pub fn Avatar(name: String, url: Option<String>, #[props(default = 40)] size: u32, presence: Option<Presence>) -> Element {
     let initial = name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-    // İsimden sabit bir renk üret, böylece herkesin rengi hep aynı kalır.
-    let hue = name.bytes().fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32)) % 360;
+    let hue = name_hue(&name);
 
     rsx! {
         div { class: "avatar", style: "width: {size}px; height: {size}px;",
@@ -74,15 +82,33 @@ pub fn Modal(title: String, on_close: EventHandler<()>, children: Element) -> El
         div { class: "modal-backdrop",
             onclick: move |_| on_close.call(()),
             onkeydown: move |e| if e.key() == Key::Escape { on_close.call(()) },
-            div { class: "modal", role: "dialog", aria_label: "{title}",
+            div { class: "modal", role: "dialog", aria_label: "{title}", tabindex: "-1",
+                // Odak pencereye geçsin: Esc çalışsın, varsa ilk kutuya yazılabilsin.
+                onmounted: move |_| {
+                    document::eval("const m = document.querySelector('.modal'); (m?.querySelector('[autofocus]') ?? m)?.focus()");
+                },
                 // İçeriğe tıklamak pencereyi kapatmasın.
                 onclick: move |e| e.stop_propagation(),
                 header {
                     h2 { "{title}" }
-                    button { class: "icon-button", aria_label: "Kapat", onclick: move |_| on_close.call(()), "✕" }
+                    button { class: "icon-button", aria_label: "Kapat", onclick: move |_| on_close.call(()), Icon { glyph: Glyph::Close } }
                 }
                 {children}
             }
+        }
+    }
+}
+
+/// Bir düğmenin yanında açılan menü; konumunu bulunduğu yerin CSS'i verir.
+/// Dışına tıklamak ya da Esc kapatır.
+#[component]
+pub fn Menu(label: String, on_close: EventHandler<()>, children: Element) -> Element {
+    rsx! {
+        div { class: "menu-backdrop", onclick: move |_| on_close.call(()) }
+        div { class: "menu", role: "group", aria_label: "{label}", tabindex: "-1",
+            onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+            onkeydown: move |e| if e.key() == Key::Escape { on_close.call(()) },
+            {children}
         }
     }
 }

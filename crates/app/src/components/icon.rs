@@ -1,0 +1,64 @@
+//! Dediko'nun kendi çizgi ikonları (24x24). Rengini çevresindeki yazıdan alır.
+
+use dioxus::prelude::*;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Glyph {
+    Home,
+    People,
+    Plus,
+    Door,
+    Gear,
+    Hash,
+    Megaphone,
+    Speaker,
+    Lock,
+    Chevron,
+    Close,
+    Pencil,
+    Invite,
+    Folder,
+    Crown,
+}
+
+impl Glyph {
+    fn path(self) -> &'static str {
+        match self {
+            Glyph::Home => "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z",
+            Glyph::People => "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.3M18 14.5c2.2.8 3.5 2.8 3.5 5.5",
+            Glyph::Plus => "M12 5v14M5 12h14",
+            Glyph::Door => "M13 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5M4 12h10M10.5 8l4 4-4 4",
+            Glyph::Gear => "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2",
+            Glyph::Hash => "M9.5 4L7.5 20M16.5 4l-2 16M4.5 9h16M3.5 15h16",
+            Glyph::Megaphone => "M4 10v4h3l9 5V5L7 10zM19 9.5c1.2 1.4 1.2 3.6 0 5M8 14.5V19h2.5",
+            Glyph::Speaker => "M4 9.5v5h3.5L13 19V5L7.5 9.5zM16 9c1.5 1.7 1.5 4.3 0 6M18.5 6.5c3 3.2 3 7.8 0 11",
+            Glyph::Lock => "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
+            Glyph::Chevron => "M6 9.5l6 6 6-6",
+            Glyph::Close => "M6 6l12 12M18 6L6 18",
+            Glyph::Pencil => "M4 20l1-4.5L16.5 4 20 7.5 8.5 19zM14 6.5l3.5 3.5",
+            Glyph::Invite => "M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 20c0-3.6 2.9-6 6.5-6 1.7 0 3.2.5 4.3 1.4M18.5 14v7M15 17.5h7",
+            Glyph::Folder => "M3.5 6h6l2 2.5h9V19h-17z",
+            Glyph::Crown => "M4 18h16M4.5 15L3.5 7l5 3.5L12 5l3.5 5.5 5-3.5-1 8z",
+        }
+    }
+}
+
+/// Süs amaçlıdır; anlamı bulunduğu düğmenin yazısı ya da `title`'ı verir.
+#[component]
+pub fn Icon(glyph: Glyph, #[props(default = 20)] size: u32) -> Element {
+    rsx! {
+        svg {
+            class: "icon",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.8",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            "aria-hidden": "true",
+            path { d: glyph.path() }
+        }
+    }
+}

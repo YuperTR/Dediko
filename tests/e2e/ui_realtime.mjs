@@ -25,13 +25,13 @@ try {
     await a.click('Sunucu oluştur', 'button'); await a.type('.modal input', 'Sohbet Testi'); await a.click('Oluştur', '.modal button');
     await a.waitFor('.composer textarea'); await a.waitText('kanalına hoş geldin');
     channelUrl = APP + await a.url();
-    await a.click('Arkadaşlarını davet et', 'button');
+    await a.clickSel('button[title="Arkadaşlarını davet et"]');
     for (let i = 0; i < 50 && !(link = await a.js(`document.querySelector('.modal input[readonly]').value`)).includes('/invite/'); i++) await sleep(150);
     await a.clickSel('.modal button[aria-label="Kapat"]'); }, a);
   await step('B kayıt olup katılınca A\'nın üye listesi kendiliğinden güncellenir', async () => {
     await b.goto(link); await b.waitText('Tekrar hoş geldin'); await b.click('Kayıt ol', 'a'); await register(b, 'berk' + n);
     await b.click('Sunucuya katıl', 'button'); await b.waitFor('.composer textarea');
-    await a.waitText('Üyeler — 2'); }, a);
+    await a.waitText('Çevrimiçi — 2'); }, a);
   await step('B mesaj yazar (Enter) → A sayfayı yenilemeden görür', async () => {
     await say(b, 'Merhaba Ali! 👋'); await b.waitText('Merhaba Ali! 👋'); await a.waitText('Merhaba Ali! 👋');
     const box = await b.js(`document.querySelector('.composer textarea').value`); if (box !== '') throw new Error('kutu temizlenmedi: ' + box); }, a);
@@ -51,11 +51,11 @@ try {
     if (grouped !== 1) throw new Error('gruplanmadı');
     await b.waitText('Bugün'); await b.shot('realtime-01-sohbet'); }, b);
   await step('A yeni kanal açar → B\'nin kanal listesinde anında belirir', async () => {
-    await a.click('+ Kanal', 'button'); await a.type('.modal input[placeholder="yeni-kanal"]', 'ödevler'); await a.click('Oluştur', '.modal button');
+    await a.serverMenu('Kanal oluştur'); await a.type('.modal input[placeholder="yeni-kanal"]', 'ödevler'); await a.click('Oluştur', '.modal button');
     await a.waitText('ödevler kanalına hoş geldin'); await b.waitFor('.channel-item a[href*="/channels/"]');
     await b.waitText('ödevler'); }, b);
   await step('B "rahatsız etmeyin" olur → A\'nın listesinde kırmızı nokta', async () => {
-    await b.clickSel('.server-rail a[href="/"]'); await b.click('Rahatsız etmeyin', 'button');
+    await b.clickSel('.server-rail a[href="/"]'); await b.setStatus('Rahatsız etmeyin');
     for (let i = 0; i < 60; i++) { if (await a.js(`[...document.querySelectorAll('.member')].some(m => m.textContent.includes('berk') && m.querySelector('.presence-dnd'))`)) return; await sleep(150); }
     throw new Error('A dnd görmedi'); }, a);
   await step('Eski mesajlar: 60 mesaj sonra ilk açılışta 50, yukarı kaydırınca hepsi', async () => {

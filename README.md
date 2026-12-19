@@ -14,7 +14,7 @@ Sunucusu da arayüzü de Rust ile yazılıyor.
 
 ![Bir sunucudaki genel kanalı, kanal listesi ve üyeler](docs/sunucu.png)
 
-> **Geliştirme aşamasında.** Mesajlaşma altyapısı çalışıyor. Düzen seçimi kaydediliyor, ama şimdilik sadece vurgu rengini değiştiriyor; üç düzenin kendi tasarımları sıradaki iş.
+> **Geliştirme aşamasında.** Mesajlaşma altyapısı çalışıyor. Üç düzenden ilki, Sunucu düzeni hazır. Diğer ikisi seçilebiliyor, ama kendi tasarımları gelene kadar Sunucu düzeninin farklı vurgu rengiyle görünüyor.
 
 ## Özellikler
 
@@ -25,11 +25,12 @@ Sunucusu da arayüzü de Rust ile yazılıyor.
 - Süreli ya da kullanım sınırlı davet bağlantıları
 - Gerçek zamanlı mesajlaşma ve mesaj geçmişi; bağlantı koparsa kendiliğinden yeniden bağlanma
 - Birebir mesajlar (DM), arkadaşlık istekleri, engelleme ve kullanıcı arama
+- Sunucu düzeni: sunucu şeridi, katlanan kategoriler, üye listesi ve tam ekran ayarlar
 - Açık ve koyu tema, yazı boyutu ve sıkışık görünüm
 
 **Sırada**
 
-- Üç düzenin kendi tasarımları
+- Sohbet düzeni ve Çalışma alanı düzeni
 - Mesaj düzenleme, yanıt, emoji tepkileri, mention, Markdown ve dosya gönderme
 - Roller, izinler ve moderasyon
 - Mesaj arama, bildirimler ve İngilizce arayüz
@@ -104,7 +105,7 @@ crates/
 | Sunucu | [Axum](https://github.com/tokio-rs/axum) 0.8, Tokio |
 | Veritabanı | PostgreSQL 17, [SQLx](https://github.com/launchbadge/sqlx) 0.9 |
 
-Arayüz verileri REST ile yükler, sonraki değişiklikleri WebSocket'ten alır. İki taraf da aynı Rust tiplerini kullandığı için biri değişip diğeri unutulursa proje derlenmez. Arayüzün verisi ve mantığı tek yerde durur; düzenler yalnızca görünümü değiştirecek.
+Arayüz verileri REST ile yükler, sonraki değişiklikleri WebSocket'ten alır. İki taraf da aynı Rust tiplerini kullandığı için biri değişip diğeri unutulursa proje derlenmez. Arayüzün verisi ve mantığı tek yerde durur; düzenler yalnızca görünümü değiştirir.
 
 ## Gizlilik
 

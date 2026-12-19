@@ -1,5 +1,6 @@
 mod api;
 mod components;
+mod layouts;
 mod pages;
 mod realtime;
 mod session;
@@ -9,11 +10,13 @@ use dioxus::prelude::*;
 use shared::{Density, Theme};
 use uuid::Uuid;
 
-use pages::{DmPage, FriendsPage, Home, HomeLayout, InvitePage, Login, Register, ServerPage, ServerSettingsPage, Settings, Shell};
+use layouts::{HomeLayout, Shell, Ui};
+use pages::{DmPage, FriendsPage, Home, InvitePage, Login, Register, ServerPage, ServerSettingsPage, Settings};
 use session::{ReturnTo, Session, use_return_to, use_session};
 use store::{Store, use_store};
 
 const MAIN_CSS: Asset = asset!("/assets/main.css");
+const SERVER_CSS: Asset = asset!("/assets/server.css");
 
 #[derive(Routable, Clone, PartialEq, Debug)]
 #[rustfmt::skip]
@@ -75,7 +78,7 @@ fn App() -> Element {
             let theme = match s.theme { Theme::Light => "light", Theme::Dark => "dark" };
             let density = match s.density { Density::Compact => "compact", Density::Cozy => "cozy" };
             (
-                format!("root theme-{theme} layout-{} density-{density}", s.layout.as_str()),
+                format!("root theme-{theme} layout-{} {} density-{density}", s.layout.as_str(), Ui::of(s.layout).class()),
                 s.font_scale * 100.0,
                 s.locale.clone(),
             )
@@ -85,6 +88,7 @@ fn App() -> Element {
 
     rsx! {
         document::Stylesheet { href: MAIN_CSS }
+        document::Stylesheet { href: SERVER_CSS }
         div { class: "{class}", style: "font-size: {font}%;", lang: "{lang}",
             Router::<Route> {}
         }
@@ -114,6 +118,14 @@ fn RequireAuth() -> Element {
         }
         _ => {}
     });
+    // Ayarlardan çıkınca dönülecek yeri hatırla.
+    let mut last_route = store.last_route;
+    let current = use_route::<Route>();
+    use_effect(use_reactive!(|current| {
+        if !matches!(current, Route::Settings {} | Route::ServerSettingsPage { .. } | Route::InvitePage { .. }) {
+            last_route.set(Some(current));
+        }
+    }));
     // Giriş yapılınca sunucuları, arkadaşları ve sohbetleri yükle.
     use_effect(move || {
         if matches!(*session.read(), Session::User(_)) {

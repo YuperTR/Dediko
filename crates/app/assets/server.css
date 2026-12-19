@@ -1,0 +1,168 @@
+/* Sunucu düzeni (Discord tarzı). Her şey .ui-server altında, diğer düzenleri etkilemez. */
+
+.ui-server.theme-dark {
+  --rail: #0e1216;
+  --bg: #1d232a;
+  --surface: #161b21;
+  --surface-2: #28303a;
+  --border: #2a323c;
+  --muted: #98a3b0;
+}
+.ui-server.theme-light {
+  --rail: #d5dce2;
+  --bg: #fbfcfd;
+  --surface: #eef2f5;
+  --surface-2: #e0e6eb;
+  --border: #d3dae1;
+  --muted: #566270;
+}
+.ui-server { --radius: 12px; }
+.ui-server .icon-button { display: inline-grid; place-items: center; padding: .35em; }
+
+/* ---------- Sunucu şeridi ---------- */
+.ui-server .shell { display: flex; height: 100vh; overflow: hidden; }
+.ui-server .server-rail {
+  width: 72px; flex-shrink: 0; background: var(--rail);
+  display: flex; flex-direction: column; align-items: center; gap: .5rem;
+  padding: .75rem 0; overflow-y: auto; scrollbar-width: none;
+}
+.ui-server .rail-item { position: relative; display: block; text-decoration: none; color: inherit; }
+/* Seçili sunucuyu gösteren çizgi */
+.ui-server .rail-item::before {
+  content: ""; position: absolute; left: -12px; top: 50%; translate: 0 -50%;
+  width: 4px; height: 0; border-radius: 0 4px 4px 0; background: var(--accent); transition: height .15s;
+}
+.ui-server .rail-item:hover::before { height: 18px; }
+.ui-server .rail-item.active::before { height: 36px; }
+.ui-server :is(.rail-home, .rail-action, .server-rail .server-icon) {
+  width: 48px; height: 48px; padding: 0; border: none; border-radius: 14px;
+  display: grid; place-items: center; overflow: hidden;
+  background: var(--surface-2); color: var(--fg); font-weight: 700;
+  transition: background .15s, color .15s;
+}
+.ui-server .rail-item:is(:hover, .active) :is(.rail-home, .server-icon) { background: var(--accent); color: var(--accent-fg); }
+.ui-server .server-rail .rail-action { background: transparent; border: 2px dashed var(--border); color: var(--muted); }
+.ui-server.theme-light .server-rail .rail-action { border-color: #aab5bf; }
+.ui-server .server-rail .rail-action:hover { border-color: var(--accent); color: var(--accent); }
+.ui-server .rail-separator { width: 32px; height: 2px; flex-shrink: 0; background: var(--border); border-radius: 1px; }
+.ui-server .rail-item, .ui-server .rail-action { flex-shrink: 0; }
+.ui-server .rail-badge { position: absolute; right: -5px; bottom: -4px; }
+
+/* ---------- Kenar çubuğu ---------- */
+.ui-server .shell-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ui-server .server-pane { flex: 1; min-height: 0; display: flex; }
+.ui-server .channel-sidebar { width: 250px; flex-shrink: 0; background: var(--surface); display: flex; flex-direction: column; }
+.ui-server .sidebar-header {
+  position: relative; display: flex; align-items: center; gap: .25rem; height: 52px; flex-shrink: 0;
+  padding: 0 .5rem; border-bottom: 1px solid var(--border);
+}
+.ui-server .server-menu-button {
+  flex: 1; min-width: 0; justify-content: space-between; background: none; border: none; font-weight: 700; padding: .5em;
+}
+.ui-server .server-menu-button:is(:hover, [aria-expanded=true]) { background: var(--surface-2); }
+.ui-server .server-menu-button .icon { transition: rotate .15s; }
+.ui-server .server-menu-button[aria-expanded=true] .icon { rotate: 180deg; }
+.ui-server .sidebar-header .menu { top: calc(100% + 4px); left: .5rem; right: .5rem; }
+
+.ui-server .channel-list { flex: 1; min-height: 0; overflow-y: auto; padding: .5rem; scrollbar-width: thin; }
+.ui-server .category { margin-top: .8rem; }
+.ui-server .category-header {
+  display: flex; align-items: center; justify-content: space-between; min-height: 1.9rem;
+  font-size: .75em; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em;
+}
+.ui-server .category-toggle {
+  flex: 1; min-width: 0; background: none; border: none; padding: .2em 0; gap: .3em;
+  text-transform: inherit; letter-spacing: inherit; font-weight: inherit; color: inherit;
+}
+.ui-server .category-toggle:hover { color: var(--fg); }
+.ui-server .category-toggle .icon { transition: rotate .15s; }
+.ui-server .category.collapsed .category-toggle .icon { rotate: -90deg; }
+.ui-server .channel-item { display: flex; align-items: center; border-radius: 8px; padding-right: .25rem; margin-bottom: 1px; }
+.ui-server .channel-item a {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: .5rem;
+  padding: .38rem .5rem; color: var(--muted); text-decoration: none;
+}
+.ui-server .channel-item:is(:hover, .active) { background: var(--surface-2); }
+.ui-server .channel-item:is(:hover, .active) a { color: var(--fg); }
+.ui-server .channel-item.active a { font-weight: 600; }
+.ui-server .channel-item.active .icon { color: var(--accent); }
+.ui-server .channel-item .icon { flex-shrink: 0; }
+.ui-server .channel-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* visibility değil opacity: klavyeyle de ulaşılabilsin */
+.ui-server .hover-actions { visibility: visible; display: inline-flex; opacity: 0; }
+.ui-server :is(.channel-item, .category-header):is(:hover, :focus-within) .hover-actions { opacity: 1; }
+
+.ui-server .home-links { padding: .5rem; border-bottom: 1px solid var(--border); }
+.ui-server .home-link { justify-content: flex-start; border-radius: 8px; }
+.ui-server .home-link .badge { margin-left: auto; }
+.ui-server .home-link.active .icon { color: var(--accent); }
+.ui-server .dm-heading { padding: .7rem .75rem 0 1rem; }
+.ui-server .dm-item { border-radius: 8px; }
+
+/* Kullanıcı paneli */
+.ui-server .user-panel {
+  position: relative; display: flex; align-items: center; gap: .25rem; flex-shrink: 0;
+  padding: .45rem; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 55%, var(--rail));
+}
+.ui-server .user-panel-main { flex: 1; min-width: 0; background: none; border: none; padding: .3em; gap: .6rem; text-align: left; }
+.ui-server .user-panel-main:hover { background: var(--surface-2); }
+.ui-server .user-panel-main .member-text { flex: 1; }
+.ui-server .user-panel .menu { bottom: calc(100% + 6px); left: .45rem; width: 280px; padding: .75rem; }
+.ui-server .user-panel .status-picker { flex-direction: column; gap: .15rem; margin-bottom: .6rem; }
+.ui-server .user-panel .status-picker button { background: none; border-color: transparent; }
+.ui-server .user-panel .status-picker button:is(:hover, .active) { background: var(--surface-2); }
+
+/* ---------- Orta alan ---------- */
+.ui-server .channel-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.ui-server .channel-header { height: 52px; flex-shrink: 0; min-height: 0; padding: 0 1rem; box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+.ui-server .channel-header > .icon { color: var(--muted); flex-shrink: 0; }
+.ui-server .channel-header h2 { white-space: nowrap; }
+.ui-server .friends-header { height: auto; min-height: 52px; padding-block: .5rem; }
+.ui-server .members-toggle { margin-left: auto; }
+.ui-server .members-toggle.active { color: var(--accent); background: var(--surface-2); }
+.ui-server .composer textarea { border-color: transparent; background: var(--surface-2); border-radius: 12px; }
+.ui-server .composer textarea:focus { border-color: var(--accent); }
+
+/* ---------- Üye listesi ---------- */
+.ui-server .member-list {
+  width: 240px; flex-shrink: 0; background: var(--surface); padding: .75rem .5rem; overflow-y: auto; scrollbar-width: thin;
+}
+.ui-server .member-list section + section { margin-top: 1rem; }
+.ui-server .member-list h3 { font-size: .75em; text-transform: uppercase; letter-spacing: .03em; padding: .2rem .5rem; margin: 0; }
+.ui-server .member { border-radius: 8px; }
+.ui-server .member .member-text { flex: 1; }
+.ui-server .member.offline { opacity: .5; }
+.ui-server .member.offline:is(:hover, :focus-visible) { opacity: 1; }
+.ui-server .owner-badge { color: var(--warn); margin-left: .35em; }
+.ui-server .owner-badge .icon { display: inline-block; vertical-align: -2px; }
+@media (max-width: 900px) { .ui-server :is(.member-list, .members-toggle) { display: none; } }
+
+/* ---------- Tam ekran ayarlar ---------- */
+.ui-server .settings-frame { display: flex; height: 100vh; outline: none; background: var(--bg); }
+.ui-server .settings-nav {
+  flex: 1 0 220px; display: flex; flex-direction: column; align-items: flex-end; gap: .15rem;
+  background: var(--surface); padding: 3.5rem 1rem 1rem; overflow-y: auto;
+}
+.ui-server .settings-nav > * { width: 190px; }
+.ui-server .settings-nav h2 {
+  font-size: .75em; text-transform: uppercase; letter-spacing: .03em; padding: 0 .75rem; overflow-wrap: anywhere;
+}
+.ui-server .settings-nav button { justify-content: flex-start; background: none; border-color: transparent; color: var(--muted); }
+.ui-server .settings-nav button:is(:hover, .active) { background: var(--surface-2); color: var(--fg); }
+.ui-server .settings-nav button.active { font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.ui-server .settings-main { flex: 3 1 700px; min-width: 0; display: flex; align-items: flex-start; gap: 1.25rem; padding: 3.5rem 2rem 4rem; overflow-y: auto; }
+.ui-server .settings-content { flex: 1; min-width: 0; max-width: 700px; }
+.ui-server .settings-content h1 { font-size: 1.3rem; }
+.ui-server .settings-close {
+  position: sticky; top: 0; flex-direction: column; gap: .2rem; background: none; border: none; color: var(--muted); padding: .2rem;
+}
+.ui-server .settings-close .icon { box-sizing: content-box; padding: 7px; border: 2px solid var(--border); border-radius: 50%; }
+.ui-server .settings-close:hover { color: var(--fg); }
+.ui-server .settings-close:hover .icon { border-color: var(--accent); }
+@media (max-width: 720px) {
+  .ui-server .settings-frame { flex-direction: column; }
+  .ui-server .settings-nav { flex: none; flex-direction: row; align-items: center; padding: .5rem; overflow-x: auto; }
+  .ui-server .settings-nav > * { width: auto; }
+  .ui-server .settings-nav h2 { display: none; }
+  .ui-server .settings-main { flex: 1; padding: 1rem; }
+}

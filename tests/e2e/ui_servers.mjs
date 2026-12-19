@@ -20,14 +20,14 @@ try {
     const rail = await a.js(`document.querySelectorAll('.server-rail .server-icon').length`); if (rail !== 1) throw new Error('şeritte ' + rail + ' sunucu');
     await a.shot('servers-01-sunucu'); }, a);
   await step('A kanal oluşturur: "Proje Fikirleri" → proje-fikirleri (önizleme dahil)', async () => {
-    await a.click('+ Kanal', 'button'); await a.waitFor('.modal');
-    await a.type('.modal input[placeholder="yeni-kanal"]', 'Proje Fikirleri'); await a.waitText('Şöyle kaydedilecek: # proje-fikirleri');
+    await a.serverMenu('Kanal oluştur'); await a.waitFor('.modal');
+    await a.type('.modal input[placeholder="yeni-kanal"]', 'Proje Fikirleri'); await a.waitText('Şöyle kaydedilecek: proje-fikirleri');
     await a.type('.modal input[maxlength="1024"]', 'Dönem projesi fikirleri');
     await a.shot('servers-02-kanal-olustur');
     await a.click('Oluştur', '.modal button'); await a.waitGone('Kanal oluştur');
     await a.waitText('Dönem projesi fikirleri'); }, a);
   await step('A kategori ve içinde sesli kanal oluşturur', async () => {
-    await a.click('+ Kategori', 'button'); await a.type('.modal input', 'Sesli Odalar'); await a.click('Oluştur', '.modal button');
+    await a.serverMenu('Kategori oluştur'); await a.type('.modal input', 'Sesli Odalar'); await a.click('Oluştur', '.modal button');
     for (let i = 0; i < 60 && !await a.js(`[...document.querySelectorAll('.category')].some(c => c.textContent.includes('Sesli Odalar'))`); i++) await sleep(150);
     await sleep(300); const up = await a.js(`[...document.querySelectorAll('.category-header span')].map(e => e.innerText).join('|')`);
     if (!up.includes('SESLİ ODALAR')) throw new Error('Türkçe büyük harf yanlış: ' + up);
@@ -38,7 +38,7 @@ try {
     if (!inCat) throw new Error('sesli kanal kategoride değil'); }, a);
   let link;
   await step('A davet bağlantısı oluşturur', async () => {
-    await a.click('Arkadaşlarını davet et', 'button'); await a.waitFor('.modal');
+    await a.clickSel('button[title="Arkadaşlarını davet et"]'); await a.waitFor('.modal');
     for (let i = 0; i < 50 && !(link = await a.js(`document.querySelector('.modal input[readonly]').value`)).includes('/invite/'); i++) await sleep(150);
     if (!link.includes('/invite/')) throw new Error('bağlantı yok: ' + link);
     await a.shot('servers-03-davet'); await a.clickSel('.modal button[aria-label="Kapat"]'); await a.waitGone('Davet bağlantısı'); }, a);
@@ -49,26 +49,27 @@ try {
     await b.shot('servers-04-davet-sayfasi'); }, b);
   await step('B katılır → sunucu açılır, şeritte görünür', async () => {
     await b.click('Sunucuya katıl', 'button'); await b.waitFor('.channel-header');
-    const owner = await b.js(`!!document.querySelector('.sidebar-footer')`); if (owner) throw new Error('B sahip kontrollerini görüyor');
-    await b.waitText('Üyeler — 2'); await b.shot('servers-05-b-sunucuda'); }, b);
+    const owner = await b.js(`!!document.querySelector('button[title="Kanal oluştur"], button[title="Kanalı düzenle"]')`); if (owner) throw new Error('B sahip kontrollerini görüyor');
+    await b.waitText('Çevrimiçi — 2'); await b.shot('servers-05-b-sunucuda'); }, b);
   await step('A kanalı düzenler: kategoriden çıkarır, konuyu siler', async () => {
     await a.goto(APP); await a.waitFor('.server-rail a[href^="/servers/"]'); await a.clickSel('.server-rail a[href^="/servers/"]'); await a.waitFor('.channel-item');
-    await a.waitText('Üyeler — 2');
+    await a.waitText('Çevrimiçi — 2');
     await a.js(`[...document.querySelectorAll('.channel-item')].find(c => c.innerText.includes('proje-fikirleri')).querySelector('button').click()`);
     await a.waitFor('.modal'); await a.type('.modal input', '', 1); await a.select('.modal select', '');
     await a.click('Kaydet', '.modal button'); await a.waitGone('Kanalı düzenle');
     const where = await a.js(`[...document.querySelectorAll('.channel-list > .channel-item')].map(c => c.innerText.trim()).join('|')`);
     if (!where.includes('proje-fikirleri')) throw new Error('kategorisiz değil: ' + where); }, a);
   await step('A sunucu ayarları: ad değiştirir, davet listede görünür', async () => {
-    await a.clickSel('a[title="Sunucu ayarları"]'); await a.waitText('Geçerli davetler');
-    await a.type('input[maxlength="100"]', 'Rust Kulübü 2026'); await a.click('Kaydet', 'button'); await a.waitText('Kaydedildi');
+    await a.serverMenu('Sunucu ayarları'); await a.waitFor('.settings-nav');
+    await a.type('input[maxlength="100"]', 'Rust Kulübü 2026'); await a.click('Kaydet', 'button'); await a.waitText('Kaydedildi'); await a.click('Davetler', '.settings-nav button');
     const code = link.split('/').pop(); await a.waitText(code); await a.waitText('1');
     await a.shot('servers-06-sunucu-ayarlari'); }, a);
   await step('B ayarlar → sadece "ayrıl" görür, ayrılır', async () => {
-    await b.clickSel('a[title="Sunucu ayarları"]'); await b.waitText('Sunucudan ayrıl');
+    await b.serverMenu('Sunucudan ayrıl'); await b.waitFor('.danger-zone');
     if (await b.js(`document.body.innerText.includes('Sunucuyu sil')`)) throw new Error('B silme seçeneğini görüyor');
-    await b.click('Sunucudan ayrıl', 'button'); await b.click('Emin misin?', 'button'); await b.waitText('Henüz bir sunucuda değilsin'); }, b);
+    await b.click('Sunucudan ayrıl', '.danger-zone button'); await b.click('Emin misin?', 'button'); await b.waitText('Henüz bir sunucuda değilsin'); }, b);
   await step('A sunucuyu siler (ad yazılmadan buton kapalı)', async () => {
+    await a.click('Sunucuyu sil', '.settings-nav button'); await a.waitFor('.danger-zone');
     const disabled = await a.js(`[...document.querySelectorAll('button')].find(e => e.innerText.includes('kalıcı olarak sil')).disabled`);
     if (!disabled) throw new Error('onaysız silme açık');
     const inputs = await a.js(`document.querySelectorAll('.danger-zone input').length`);
