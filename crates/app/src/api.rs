@@ -3,10 +3,10 @@
 use reqwest::{Method, RequestBuilder};
 use serde::{Serialize, de::DeserializeOwned};
 use shared::{
-    ApiError, Category, Channel, CreateCategory, CreateChannel, CreateInvite, CreateServer,
-    Invite, InvitePreview, LoginRequest, Me, Member, Message, MessageQuery, RegisterRequest,
+    ApiError, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateInvite, CreateServer,
+    Invite, InvitePreview, LoginRequest, Me, Member, Message, MessageQuery, OpenConversation, PublicUser, RegisterRequest, Relationship,
     SendMessage, ServerDetail, ServerSummary,
-    UpdateCategory, UpdateChannel, UpdateProfile, UpdateServer, UpdateSettings, UpdateStatus,
+    UpdateCategory, UpdateChannel, UpdateProfile, UpdateServer, UpdateSettings, UpdateStatus, UserSearchQuery,
 };
 use uuid::Uuid;
 
@@ -220,7 +220,42 @@ pub async fn accept_invite(code: &str) -> ApiResult<ServerDetail> {
     send(request(Method::POST, &format!("/invites/{code}/accept"))).await
 }
 
-// ---- Mesajlar ----
+// ---- Arkadaşlar ve DM ----
+
+pub async fn relationships() -> ApiResult<Vec<Relationship>> {
+    send(request(Method::GET, "/relationships")).await
+}
+
+/// İstek gönderir; karşıdan bekleyen istek varsa kabul eder.
+pub async fn add_friend(id: Uuid) -> ApiResult<Relationship> {
+    send(request(Method::PUT, &format!("/friends/{id}"))).await
+}
+
+pub async fn remove_friend(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/friends/{id}"))).await
+}
+
+pub async fn block(id: Uuid) -> ApiResult<Relationship> {
+    send(request(Method::PUT, &format!("/blocks/{id}"))).await
+}
+
+pub async fn unblock(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/blocks/{id}"))).await
+}
+
+pub async fn search_users(q: &str) -> ApiResult<Vec<PublicUser>> {
+    send(request(Method::GET, "/users/search").query(&UserSearchQuery { q: q.into() })).await
+}
+
+pub async fn conversations() -> ApiResult<Vec<Conversation>> {
+    send(request(Method::GET, "/conversations")).await
+}
+
+pub async fn open_conversation(user_id: Uuid) -> ApiResult<Conversation> {
+    send_json(Method::POST, "/conversations", &OpenConversation { user_id }).await
+}
+
+// ---- Mesajlar (kanal ya da sohbet) ----
 
 pub async fn messages(channel_id: Uuid, q: &MessageQuery) -> ApiResult<Vec<Message>> {
     send(request(Method::GET, &format!("/channels/{channel_id}/messages")).query(q)).await

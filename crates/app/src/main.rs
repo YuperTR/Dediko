@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use shared::{Density, Theme};
 use uuid::Uuid;
 
-use pages::{Home, InvitePage, Login, Register, ServerPage, ServerSettingsPage, Settings, Shell};
+use pages::{DmPage, FriendsPage, Home, HomeLayout, InvitePage, Login, Register, ServerPage, ServerSettingsPage, Settings, Shell};
 use session::{ReturnTo, Session, use_return_to, use_session};
 use store::{Store, use_store};
 
@@ -22,8 +22,15 @@ pub enum Route {
     #[layout(RequireAuth)]
         // Sunucu şeridi olan ana kabuk
         #[layout(Shell)]
-            #[route("/")]
-            Home {},
+            // Sunucu dışı sayfalar: solda DM listesi
+            #[layout(HomeLayout)]
+                #[route("/")]
+                Home {},
+                #[route("/friends")]
+                FriendsPage {},
+                #[route("/dm/:id")]
+                DmPage { id: Uuid },
+            #[end_layout]
             #[route("/servers/:id")]
             ServerPage { id: Uuid },
             #[route("/servers/:id/channels/:channel")]
@@ -107,10 +114,10 @@ fn RequireAuth() -> Element {
         }
         _ => {}
     });
-    // Giriş yapılınca sunucu listesini yükle.
+    // Giriş yapılınca sunucuları, arkadaşları ve sohbetleri yükle.
     use_effect(move || {
         if matches!(*session.read(), Session::User(_)) {
-            spawn(store.reload_servers());
+            spawn(store.reload_lists());
         }
     });
 

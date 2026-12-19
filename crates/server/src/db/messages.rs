@@ -6,6 +6,7 @@ use uuid::Uuid;
 #[derive(Debug, sqlx::FromRow)]
 pub struct MessageRow {
     pub id: Uuid,
+    /// Kanal ya da sohbet id'si.
     pub channel_id: Uuid,
     pub author_id: Uuid,
     pub content: String,
@@ -22,7 +23,7 @@ pub struct MessageRow {
 macro_rules! select_messages {
     ($rest:literal) => {
         concat!(
-            "SELECT m.id, m.channel_id, m.author_id, m.content, m.edited_at, m.created_at,
+            "SELECT m.id, COALESCE(m.channel_id, m.conversation_id) AS channel_id, m.author_id, m.content, m.edited_at, m.created_at,
                     u.username, u.display_name, u.avatar_url
              FROM messages m JOIN users u ON u.id = m.author_id ",
             $rest

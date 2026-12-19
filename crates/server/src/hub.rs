@@ -102,13 +102,20 @@ impl Hub {
         }
     }
 
-    /// Kullanıcıyı görebilen herkese (ortak sunucudaki üyeler, kendisi dahil) gönderir.
-    // TODO(5. gün): arkadaşlar ve DM'deki kişiler de eklenecek.
+    /// Kullanıcıyı görebilen herkese gönderir: ortak sunucudaki üyeler, arkadaşlar,
+    /// DM'deki kişiler (arada engel yoksa) ve kendisi.
     pub async fn send_to_related(&self, db: &PgPool, user_id: Uuid, event: &ServerEvent) {
         let ids: Result<Vec<Uuid>, _> = sqlx::query_scalar(
             "SELECT m2.user_id FROM server_members m1
              JOIN server_members m2 ON m2.server_id = m1.server_id
              WHERE m1.user_id = $1
+             UNION SELECT CASE WHEN user_a = $1 THEN user_b ELSE user_a END FROM friendships
+             WHERE state = 'accepted' AND (user_a = $1 OR user_b = $1)
+             UNION SELECT c2.user_id FROM conversation_members c1
+             JOIN conversation_members c2 ON c2.conversation_id = c1.conversation_id
+             WHERE c1.user_id = $1 AND NOT EXISTS (
+                SELECT 1 FROM blocks b WHERE (b.blocker_id = $1 AND b.blocked_id = c2.user_id)
+                                          OR (b.blocker_id = c2.user_id AND b.blocked_id = $1))
              UNION SELECT $1",
         )
         .bind(user_id)

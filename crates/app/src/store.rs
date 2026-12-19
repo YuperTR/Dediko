@@ -6,7 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 use shared::{
-    MESSAGE_PAGE, Member, Message, MessageQuery, ServerDetail, ServerEvent, ServerSummary,
+    Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, PublicUser, RelationKind, Relationship,
+    ServerDetail, ServerEvent, ServerSummary,
 };
 use uuid::Uuid;
 
@@ -28,7 +29,8 @@ pub enum Connection {
 pub struct PendingMessage {
     pub nonce: Uuid,
     pub content: String,
-    pub failed: bool,
+    /// Gönderilemediyse nedeni.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -58,6 +60,12 @@ pub struct Store {
     pub servers_loaded: Signal<bool>,
     pub details: Signal<HashMap<Uuid, ServerDetail>>,
     pub members: Signal<HashMap<Uuid, Vec<Member>>>,
+    /// Arkadaşlar, istekler ve engellenenler; ada göre sıralı.
+    pub relations: Signal<Vec<Relationship>>,
+    /// DM'ler; son yazışılan en üstte.
+    pub conversations: Signal<Vec<Conversation>>,
+    social_loaded: Signal<bool>,
+    /// Kanal ya da sohbet id → mesajlar.
     pub messages: Signal<HashMap<Uuid, ChannelMessages>>,
     /// Kanal id → gönderilmeyi bekleyen mesajlar. Önbellekten ayrı tutulur:
     /// bağlantı yeniden kurulunca önbellek boşaltılsa da kaybolmasınlar.
@@ -77,6 +85,9 @@ impl Store {
             servers_loaded: Signal::new(false),
             details: Signal::new(HashMap::new()),
             members: Signal::new(HashMap::new()),
+            relations: Signal::new(Vec::new()),
+            conversations: Signal::new(Vec::new()),
+            social_loaded: Signal::new(false),
             messages: Signal::new(HashMap::new()),
             pending: Signal::new(HashMap::new()),
             errors: Signal::new(HashMap::new()),
@@ -90,6 +101,9 @@ impl Store {
         self.servers.set(Vec::new());
         self.pending.set(HashMap::new());
         self.servers_loaded.set(false);
+        self.relations.set(Vec::new());
+        self.conversations.set(Vec::new());
+        self.social_loaded.set(false);
         self.invalidate();
     }
 
@@ -115,6 +129,82 @@ impl Store {
         if let Ok(list) = api::servers().await {
             self.servers.set(list);
             self.servers_loaded.set(true);
+        }
+    }
+
+    /// Sunucu listesi, arkadaşlar ve sohbetler: girişte ve her yeniden bağlanışta.
+    pub async fn reload_lists(mut self) {
+        let social = async move {
+            if let (Ok(relations), Ok(conversations)) = futures_join(api::relationships(), api::conversations()).await {
+                self.relations.set(relations);
+                // Sohbetler hiç silinmez; istek sürerken WebSocket'ten gelenleri ezme.
+                for c in conversations {
+                    self.upsert_conversation(c);
+                }
+                self.social_loaded.set(true);
+            }
+        };
+        futures_join(self.reload_servers(), social).await;
+    }
+
+    pub fn social_loaded(self) -> bool {
+        *self.social_loaded.read()
+    }
+
+    /// Bu kullanıcıyla ilişkim (arkadaş, istek, engel); yoksa `None`.
+    pub fn relation(self, user_id: Uuid) -> Option<RelationKind> {
+        self.relations.read().iter().find(|r| r.user.id == user_id).map(|r| r.kind)
+    }
+
+    /// Cevap bekleyen arkadaşlık istekleri.
+    pub fn incoming_count(self) -> usize {
+        self.relations.read().iter().filter(|r| r.kind == RelationKind::Incoming).count()
+    }
+
+    fn upsert_conversation(mut self, mut c: Conversation) {
+        let mut list = self.conversations.write();
+        if let Some(i) = list.iter().position(|x| x.id == c.id) {
+            let old = list.remove(i);
+            // Geç gelen yanıt, daha yeni son mesajı ezmesin.
+            if old.last_message.as_ref().map(|m| m.id) > c.last_message.as_ref().map(|m| m.id) {
+                c.last_message = old.last_message;
+            }
+        }
+        list.push(c);
+        sort_conversations(&mut list);
+    }
+
+    /// Yeni mesaj: yüklenmiş sohbete ekle, DM listesinde üste taşı.
+    fn add_message(mut self, message: Message) {
+        let is_dm = self.conversations.peek().iter().any(|c| c.id == message.channel_id);
+        if is_dm {
+            let mut list = self.conversations.write();
+            if let Some(c) = list.iter_mut().find(|c| c.id == message.channel_id) {
+                if c.last_message.as_ref().is_none_or(|m| m.id < message.id) {
+                    c.last_message = Some(message.clone());
+                }
+            }
+            sort_conversations(&mut list);
+        }
+        // Yüklenmemişse eklemeye gerek yok; açılınca zaten gelir.
+        if let Some(e) = self.messages.write().get_mut(&message.channel_id) {
+            e.insert(message);
+        }
+    }
+
+    /// Kullanıcının göründüğü her yerde (üyeler, arkadaşlar, DM'ler) bilgisini değiştirir.
+    fn with_user(mut self, user_id: Uuid, f: impl Fn(&mut PublicUser)) {
+        for list in self.members.write().values_mut() {
+            list.iter_mut().filter(|m| m.user.id == user_id).for_each(|m| f(&mut m.user));
+        }
+        // İstek ve engellerde çevrimiçi bilgisi tutulmaz.
+        self.relations
+            .write()
+            .iter_mut()
+            .filter(|r| r.user.id == user_id && r.kind == RelationKind::Friend)
+            .for_each(|r| f(&mut r.user));
+        for c in self.conversations.write().iter_mut() {
+            c.members.iter_mut().filter(|u| u.id == user_id).for_each(&f);
         }
     }
 
@@ -195,7 +285,7 @@ impl Store {
             .write()
             .entry(channel_id)
             .or_default()
-            .push(PendingMessage { nonce, content: content.clone(), failed: false });
+            .push(PendingMessage { nonce, content: content.clone(), error: None });
         self.deliver(channel_id, nonce, content);
     }
 
@@ -206,7 +296,7 @@ impl Store {
             let Some(p) = map.get_mut(&channel_id).and_then(|list| list.iter_mut().find(|p| p.nonce == nonce)) else {
                 return;
             };
-            p.failed = false;
+            p.error = None;
             p.content.clone()
         };
         self.deliver(channel_id, nonce, content);
@@ -226,14 +316,13 @@ impl Store {
             match result {
                 Ok(message) => {
                     list.retain(|p| p.nonce != nonce);
-                    // Kanal yüklenmemişse eklemeye gerek yok; açılınca zaten gelir.
-                    if let Some(e) = self.messages.write().get_mut(&channel_id) {
-                        e.insert(message);
-                    }
+                    drop(pending);
+                    self.add_message(message);
                 }
-                Err(_) => {
+                Err(e) => {
                     if let Some(p) = list.iter_mut().find(|p| p.nonce == nonce) {
-                        p.failed = true;
+                        // Ağ hatasının ayrıntısı kullanıcıya bir şey söylemez.
+                        p.error = Some(if e.code == "network" { "Gönderilemedi.".into() } else { e.message });
                     }
                 }
             }
@@ -250,32 +339,30 @@ impl Store {
             ServerEvent::Ready { me } => {
                 session.set(Session::User(me));
                 self.invalidate();
-                spawn(self.reload_servers());
+                spawn(self.reload_lists());
                 self.connection.set(Connection::Online);
             }
             ServerEvent::MeUpdated(me) => session.set(Session::User(me)),
 
-            ServerEvent::MessageCreated(message) => {
-                // Sadece yüklenmiş kanallara ekle; yüklenmemişler açılınca zaten gelir.
-                if let Some(e) = self.messages.write().get_mut(&message.channel_id) {
-                    e.insert(message);
-                }
+            ServerEvent::MessageCreated(message) => self.add_message(message),
+
+            ServerEvent::RelationUpdated(rel) => {
+                let mut list = self.relations.write();
+                list.retain(|r| r.user.id != rel.user.id);
+                list.push(rel);
+                list.sort_by_key(|r| r.user.name().to_lowercase());
             }
+            ServerEvent::RelationRemoved { user_id } => self.relations.write().retain(|r| r.user.id != user_id),
+            ServerEvent::ConversationUpdated(c) => self.upsert_conversation(c),
 
             ServerEvent::PresenceUpdated { user_id, presence, custom_status } => {
-                for list in self.members.write().values_mut() {
-                    for m in list.iter_mut().filter(|m| m.user.id == user_id) {
-                        m.user.presence = presence;
-                        m.user.custom_status = custom_status.clone();
-                    }
-                }
+                self.with_user(user_id, |u| {
+                    u.presence = presence;
+                    u.custom_status = custom_status.clone();
+                });
             }
             ServerEvent::UserUpdated(user) => {
-                for list in self.members.write().values_mut() {
-                    for m in list.iter_mut().filter(|m| m.user.id == user.id) {
-                        m.user = user.clone();
-                    }
-                }
+                self.with_user(user.id, |u| *u = user.clone());
                 // Eski mesajlardaki yazar adı ve avatarı da güncellensin.
                 for e in self.messages.write().values_mut() {
                     for m in e.items.iter_mut().filter(|m| m.author.id == user.id) {
@@ -371,6 +458,10 @@ impl Store {
             f(d);
         }
     }
+}
+
+fn sort_conversations(list: &mut [Conversation]) {
+    list.sort_by_key(|c| std::cmp::Reverse(c.last_message.as_ref().map(|m| m.id)));
 }
 
 pub fn use_store() -> Store {

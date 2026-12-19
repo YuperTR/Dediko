@@ -6,6 +6,7 @@ pub mod auth;
 mod double_option;
 pub mod message;
 pub mod server;
+pub mod social;
 pub mod user;
 pub mod ws;
 
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use auth::*;
 pub use message::*;
 pub use server::*;
+pub use social::*;
 pub use user::*;
 pub use ws::*;
 

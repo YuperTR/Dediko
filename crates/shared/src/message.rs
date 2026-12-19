@@ -27,6 +27,7 @@ impl MessageAuthor {
 pub struct Message {
     /// UUID v7: zamana göre sıralanır, sayfalamada imleç olarak kullanılır.
     pub id: Uuid,
+    /// Kanalın ya da sohbetin (DM) id'si.
     pub channel_id: Uuid,
     pub author: MessageAuthor,
     pub content: String,

@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{
     Route, api,
     components::{Avatar, ErrorBox, Modal, copy_to_clipboard},
-    pages::chat::ChannelChat,
+    pages::{chat::ChannelChat, social::ProfileModal},
     session::use_session,
     store::{Event, use_store},
 };
@@ -203,11 +203,15 @@ fn ChannelItem(channel: Channel, active: Option<Uuid>, is_owner: bool, dialog: S
 
 #[component]
 fn MemberList(members: Vec<Member>) -> Element {
+    // Id tutulur ki pencere açıkken profil değişirse güncel hali görünsün.
+    let mut profile = use_signal(|| None::<Uuid>);
+    let selected = members.iter().find(|m| Some(m.user.id) == profile()).map(|m| m.user.clone());
     rsx! {
         aside { class: "member-list",
             h3 { class: "muted", "Üyeler — {members.len()}" }
             for m in members {
-                div { key: "{m.user.id}", class: "member",
+                button { key: "{m.user.id}", class: "member", title: "Profili aç",
+                    onclick: move |_| profile.set(Some(m.user.id)),
                     Avatar { name: m.name().to_string(), url: m.user.avatar_url.clone(), size: 32, presence: m.user.presence }
                     div { class: "member-text",
                         span { class: "member-name",
@@ -218,6 +222,9 @@ fn MemberList(members: Vec<Member>) -> Element {
                     }
                 }
             }
+        }
+        if let Some(user) = selected {
+            ProfileModal { user, on_close: move |_| profile.set(None) }
         }
     }
 }

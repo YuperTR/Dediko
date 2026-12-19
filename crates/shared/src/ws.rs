@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Category, Channel, Me, Member, Message, Presence, PublicUser, ServerSummary};
+use crate::{Category, Channel, Conversation, Me, Member, Message, Presence, PublicUser, Relationship, ServerSummary};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
@@ -21,6 +21,12 @@ pub enum ServerEvent {
     UserUpdated(PublicUser),
     /// Kendi hesabım başka bir sekmede değişti (ayarlar, durum).
     MeUpdated(Me),
+
+    /// Arkadaşlık, istek ya da engel eklendi veya değişti.
+    RelationUpdated(Relationship),
+    RelationRemoved { user_id: Uuid },
+    /// Yeni sohbet ya da sohbetteki kişilerin bilgisi değişti.
+    ConversationUpdated(Conversation),
 
     /// Bu kullanıcı bir sunucuya katıldı ya da sunucu oluşturdu (diğer sekmeleri için).
     ServerAdded(ServerSummary),

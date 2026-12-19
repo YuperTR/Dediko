@@ -1,0 +1,62 @@
+// Küçük bir Chromium DevTools istemcisi: her Page ayrı bir tarayıcı bağlamı (ayrı çerezler).
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+export const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+export async function launch(out) {
+  const proc = spawn('chromium', ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${out}/chr-e2e`,
+    '--remote-debugging-port=9333', '--window-size=1280,800', 'about:blank'], { stdio: 'ignore' });
+  let ver;
+  for (let i = 0; i < 50 && !ver; i++) { await sleep(200); try { ver = await (await fetch('http://127.0.0.1:9333/json/version')).json(); } catch {} }
+  const browser = await Conn.open(ver.webSocketDebuggerUrl);
+  return { proc, browser, out };
+}
+
+class Conn {
+  static async open(url) { const c = new Conn(); c.ws = new WebSocket(url); c.id = 0; c.pending = new Map(); c.handlers = [];
+    await new Promise(r => c.ws.onopen = r);
+    c.ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && c.pending.has(m.id)) { c.pending.get(m.id)(m); c.pending.delete(m.id); } else c.handlers.forEach(h => h(m)); };
+    return c; }
+  cmd(method, params = {}) { return new Promise(r => { const i = ++this.id; this.pending.set(i, r); this.ws.send(JSON.stringify({ id: i, method, params })); }); }
+}
+
+export async function newPage(env, name) {
+  const ctx = (await env.browser.cmd('Target.createBrowserContext')).result.browserContextId;
+  const tid = (await env.browser.cmd('Target.createTarget', { url: 'about:blank', browserContextId: ctx })).result.targetId;
+  const c = await Conn.open(`ws://127.0.0.1:9333/devtools/page/${tid}`);
+  const p = new Page(c, env.out, name); await c.cmd('Page.enable'); await c.cmd('Runtime.enable');
+  await c.cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  c.handlers.push(m => {
+    if (m.method === 'Runtime.exceptionThrown') p.logs.push('EXC ' + m.params.exceptionDetails.text);
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') p.logs.push('err ' + m.params.args.map(a => a.value ?? a.description).join(' '));
+  });
+  return p;
+}
+
+class Page {
+  constructor(c, out, name) { this.c = c; this.out = out; this.name = name; this.logs = []; }
+  async js(expr) { const r = await this.c.cmd('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value; }
+  async goto(url) { await this.c.cmd('Page.navigate', { url }); }
+  async shot(file) { const r = await this.c.cmd('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${this.out}/${file}.png`, Buffer.from(r.result.data, 'base64')); }
+  async waitFor(sel, ms = 15000) { for (let t = 0; t < ms; t += 150) { if (await this.js(`!!document.querySelector(${JSON.stringify(sel)})`)) return; await sleep(150); } throw new Error(`[${this.name}] bulunamadı: ${sel}`); }
+  async waitText(txt, ms = 15000) { for (let t = 0; t < ms; t += 150) { if (await this.js(`document.body.textContent.includes(${JSON.stringify(txt)})`)) return; await sleep(150); } throw new Error(`[${this.name}] metin yok: ${txt}`); }
+  async waitGone(txt, ms = 15000) { for (let t = 0; t < ms; t += 150) { if (!await this.js(`document.body.textContent.includes(${JSON.stringify(txt)})`)) return; await sleep(150); } throw new Error(`[${this.name}] metin hâlâ var: ${txt}`); }
+  type(sel, val, n = 0) { return this.js(`(() => { const el = document.querySelectorAll(${JSON.stringify(sel)})[${n}]; if (!el) throw new Error('yok: ${sel}'); el.focus(); el.value = ${JSON.stringify(val)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`); }
+  select(sel, val) { return this.js(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); el.value = ${JSON.stringify(val)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`); }
+  async click(txt, sel = 'button, a', ms = 10000) {
+    const expr = `(() => { const els = [...document.querySelectorAll(${JSON.stringify(sel)})]; const el = els.find(e => e.innerText.trim() === ${JSON.stringify(txt)}) ?? els.find(e => e.innerText.trim().includes(${JSON.stringify(txt)})); if (!el || el.disabled) return false; el.click(); return true; })()`;
+    for (let t = 0; t < ms; t += 150) { if (await this.js(expr)) return; await sleep(150); }
+    throw new Error(`[${this.name}] tıklanamadı: ${txt}`);
+  }
+  async clickSel(sel, ms = 10000) {
+    const expr = `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; el.click(); return true; })()`;
+    for (let t = 0; t < ms; t += 150) { if (await this.js(expr)) return; await sleep(150); }
+    throw new Error(`[${this.name}] tıklanamadı: ${sel}`);
+  }
+  url() { return this.js('location.pathname'); }
+}
+
+export async function step(name, fn, page) {
+  try { await fn(); console.log('✓', name); }
+  catch (e) { console.log('✗', name, '-', e.message); if (page) await page.shot('HATA-' + name.replace(/[^\w]+/g, '_').slice(0, 40)); throw e; }
+}

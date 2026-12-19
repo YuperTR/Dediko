@@ -43,6 +43,15 @@ pub enum Presence {
 }
 
 impl Presence {
+    pub fn label(self) -> &'static str {
+        match self {
+            Presence::Online => "Çevrimiçi",
+            Presence::Idle => "Boşta",
+            Presence::Dnd => "Rahatsız etmeyin",
+            Presence::Offline => "Çevrimdışı",
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Presence::Online => "online",

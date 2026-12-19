@@ -4,6 +4,7 @@ mod health;
 mod invites;
 mod messages;
 mod servers;
+mod social;
 mod users;
 pub mod ws;
 
@@ -32,7 +33,13 @@ pub fn router(state: AppState) -> Router {
         .route("/users/me/status", put(users::update_status))
         .route("/users/me/settings", patch(users::update_settings))
         .route("/users/me/avatar", put(users::upload_avatar).delete(users::delete_avatar).layer(image_limit()))
+        .route("/users/search", get(social::search_users))
         .route("/users/{id}", get(users::get_user))
+        // Arkadaşlık, engelleme, DM
+        .route("/relationships", get(social::relationships))
+        .route("/friends/{id}", put(social::add_friend).delete(social::remove_friend))
+        .route("/blocks/{id}", put(social::block).delete(social::unblock))
+        .route("/conversations", get(social::conversations).post(social::open_conversation))
         // Sunucular
         .route("/servers", get(servers::list).post(servers::create))
         .route("/servers/{id}", get(servers::get).patch(servers::update).delete(servers::delete))
@@ -45,6 +52,7 @@ pub fn router(state: AppState) -> Router {
         // Kategoriler ve kanallar
         .route("/categories/{id}", patch(channels::update_category).delete(channels::delete_category))
         .route("/channels/{id}", patch(channels::update_channel).delete(channels::delete_channel))
+        // Mesajlar: id bir kanal ya da sohbet (DM) olabilir
         .route("/channels/{id}/messages", get(messages::list).post(messages::send))
         // Davetler
         .route("/invites/{code}", get(invites::preview).delete(invites::delete))

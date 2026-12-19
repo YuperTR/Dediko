@@ -296,7 +296,7 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 | 2 ✅ | Kayıt, giriş, oturum. Profil ve durum |
 | 3 ✅ | Sunucu, kategori ve kanal CRUD. Davet bağlantıları |
 | 4 ✅ | WebSocket altyapısı, gerçek zamanlı mesajlaşma, mesaj geçmişi |
-| 5 | DM, arkadaşlık sistemi, kullanıcı arama |
+| 5 ✅ | DM, arkadaşlık sistemi, engelleme, kullanıcı arama |
 | 6 | **Sunucu düzeni** (Discord tarzı): tüm P0 ekranları |
 | 7 | **Sohbet düzeni** (WhatsApp tarzı): tüm P0 ekranları |
 | 8 | **Çalışma alanı düzeni** (Slack tarzı): tüm P0 ekranları. Düzen geçişi, tema |

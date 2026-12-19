@@ -4,6 +4,7 @@
 use chrono::{DateTime, Duration, Local, Utc};
 use dioxus::prelude::*;
 use shared::{Channel, ChannelKind, Message};
+use uuid::Uuid;
 
 use crate::{
     components::Avatar,
@@ -14,10 +15,35 @@ use crate::{
 /// Aynı kişinin bu kadar süre içindeki ardışık mesajları tek grupta gösterilir.
 const GROUP_WINDOW_MINUTES: i64 = 7;
 
+/// Sunucu kanalındaki sohbet.
 #[component]
 pub fn ChannelChat(channel: Channel, can_write: bool) -> Element {
+    let disabled = if channel.kind == ChannelKind::Voice {
+        Some("Sesli kanallarda mesajlaşma yok. Sesli görüşme ilerleyen günlerde eklenecek.".to_string())
+    } else if !can_write {
+        Some("Bu kanala sadece yetkililer yazabilir.".to_string())
+    } else {
+        None
+    };
+    let mut intro_text = format!("Burası #{} kanalının başlangıcı.", channel.name);
+    if let Some(topic) = &channel.topic {
+        intro_text.push('\n');
+        intro_text.push_str(topic);
+    }
+    rsx! {
+        ChatView { id: channel.id,
+            intro_title: "#{channel.name} kanalına hoş geldin!",
+            intro_text,
+            placeholder: "#{channel.name} kanalına mesaj gönder",
+            disabled }
+    }
+}
+
+/// Mesajlaşma alanı. `id` bir kanal ya da DM sohbeti olabilir.
+/// `disabled`: yazma kutusu yerine gösterilecek açıklama.
+#[component]
+pub fn ChatView(id: Uuid, intro_title: String, intro_text: String, placeholder: String, disabled: Option<String>) -> Element {
     let store = use_store();
-    let id = channel.id;
     // Önbellekte yoksa yükle (ilk açılışta ve bağlantı yeniden kurulunca).
     use_effect(use_reactive!(|id| {
         if !store.messages.read().contains_key(&id) {
@@ -33,16 +59,13 @@ pub fn ChannelChat(channel: Channel, can_write: bool) -> Element {
             match entry {
                 None => rsx! { div { class: "pane-message muted", "Mesajlar yükleniyor..." } },
                 Some(entry) => rsx! {
-                    MessageList { channel: channel.clone(), items: entry.items, pending,
+                    MessageList { channel_id: id, intro_title, intro_text, items: entry.items, pending,
                         has_more: entry.has_more, loading_older: entry.loading_older }
                 },
             }
-            if channel.kind == ChannelKind::Voice {
-                div { class: "composer-disabled muted", "Sesli kanallarda mesajlaşma yok. Sesli görüşme ilerleyen günlerde eklenecek." }
-            } else if !can_write {
-                div { class: "composer-disabled muted", "Bu kanala sadece yetkililer yazabilir." }
-            } else {
-                Composer { channel: channel.clone() }
+            match disabled {
+                Some(reason) => rsx! { div { class: "composer-disabled muted", "{reason}" } },
+                None => rsx! { Composer { channel_id: id, placeholder } },
             }
         }
     }
@@ -50,7 +73,9 @@ pub fn ChannelChat(channel: Channel, can_write: bool) -> Element {
 
 #[component]
 fn MessageList(
-    channel: Channel,
+    channel_id: Uuid,
+    intro_title: String,
+    intro_text: String,
     items: Vec<Message>,
     pending: Vec<PendingMessage>,
     has_more: bool,
@@ -59,7 +84,6 @@ fn MessageList(
     let store = use_store();
     let session = use_session();
     let me = session.read().me().cloned();
-    let channel_id = channel.id;
 
     rsx! {
         // column-reverse: tarayıcı kaydırmayı en altta tutar; yeni mesaj gelince
@@ -82,9 +106,8 @@ fn MessageList(
                     }
                 } else {
                     div { class: "channel-intro",
-                        h2 { "#{channel.name} kanalına hoş geldin!" }
-                        p { class: "muted", "Burası #{channel.name} kanalının başlangıcı." }
-                        if let Some(topic) = &channel.topic { p { class: "muted", "{topic}" } }
+                        h2 { "{intro_title}" }
+                        p { class: "muted pre-wrap", "{intro_text}" }
                     }
                 }
                 for (i, m) in items.iter().enumerate() {
@@ -105,13 +128,13 @@ fn MessageList(
                         let nonce = p.nonce;
                         let name = me.as_ref().map(|m| m.name().to_string()).unwrap_or_default();
                         rsx! {
-                            div { key: "{nonce}", class: if p.failed { "message pending failed" } else { "message pending" },
+                            div { key: "{nonce}", class: if p.error.is_some() { "message pending failed" } else { "message pending" },
                                 div { class: "message-gutter" }
                                 div { class: "message-body",
                                     div { class: "message-content", "{p.content}" }
-                                    if p.failed {
+                                    if let Some(error) = &p.error {
                                         div { class: "message-failed",
-                                            span { "Gönderilemedi. " }
+                                            span { "{error}" }
                                             button { class: "link-button", onclick: move |_| store.retry_message(channel_id, nonce), "Tekrar dene" }
                                             button { class: "link-button", onclick: move |_| store.discard_message(channel_id, nonce), "Sil" }
                                         }
@@ -168,10 +191,9 @@ fn MessageItem(message: Message, grouped: bool, mine: bool, day: Option<String>)
 }
 
 #[component]
-fn Composer(channel: Channel) -> Element {
+fn Composer(channel_id: Uuid, placeholder: String) -> Element {
     let store = use_store();
     let mut text = use_signal(String::new);
-    let channel_id = channel.id;
 
     let mut send = move || {
         let content = text();
@@ -190,7 +212,7 @@ fn Composer(channel: Channel) -> Element {
             onsubmit: move |e: FormEvent| { e.prevent_default(); send() },
             textarea {
                 value: "{text}", rows: "{rows}", autofocus: true,
-                placeholder: "#{channel.name} kanalına mesaj gönder",
+                placeholder: "{placeholder}",
                 oninput: move |e| text.set(e.value()),
                 // Enter gönderir, Shift+Enter yeni satır.
                 onkeydown: move |e: KeyboardEvent| {

@@ -32,6 +32,9 @@ pub fn Shell() -> Element {
                 Link { class: if active_server.is_none() { "rail-item active" } else { "rail-item" },
                     to: Route::Home {}, title: "Ana sayfa",
                     div { class: "rail-home", "D" }
+                    if store.incoming_count() > 0 {
+                        span { class: "badge rail-badge", title: "Bekleyen arkadaşlık isteği", "{store.incoming_count()}" }
+                    }
                 }
                 div { class: "rail-separator" }
                 for s in servers.read().iter().cloned() {

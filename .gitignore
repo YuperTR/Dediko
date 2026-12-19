@@ -4,3 +4,4 @@
 dist/
 .vscode/
 graphify-out/
+/tests/e2e/out

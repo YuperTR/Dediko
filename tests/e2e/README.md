@@ -1,0 +1,23 @@
+# Uçtan uca testler
+
+Çalışan uygulamayı gerçek isteklerle (`api_*`) ve gerçek bir Chromium ile (`ui_*`) dener.
+
+Gerekenler: Node.js 22 ya da üstü, `curl`, `python3`, `chromium`. Veritabanı, sunucu ve arayüz açık olmalı (bkz. [kurulum](../../README.md#kurulum)).
+
+```bash
+tests/e2e/run.sh            # hepsi
+tests/e2e/run.sh --restart  # ayrıca sunucuyu kapatıp açar, yeniden bağlanmayı dener
+```
+
+- Çıktılar ve ekran görüntüleri `tests/e2e/out/` klasörüne yazılır.
+- `--restart`, çalışan `target/debug/server` sürecini kapatır ve yenisini arka planda başlatır.
+- Testler veritabanında rastgele adlı deneme kullanıcıları bırakır. Sadece yerel veritabanında çalıştır.
+
+| Dosya | Denediği |
+|---|---|
+| `api_auth.sh`, `ui_account.mjs` | Kayıt, giriş, profil, durum, ayarlar |
+| `api_servers.sh`, `ui_servers.mjs` | Sunucu, kanal, kategori, davet |
+| `api_ws.mjs`, `ui_realtime.mjs` | WebSocket olayları, mesajlaşma, geçmiş |
+| `api_social.mjs`, `ui_social.mjs` | Arkadaşlık, engelleme, arama, DM |
+
+`cdp.mjs`, Chromium'u yöneten küçük yardımcıdır.

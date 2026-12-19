@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 19 Aralık 2026, 4. günün sonu.
+> Son güncelleme: 5. günün sonu.
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -19,8 +19,9 @@
 | 2 | ✅ | Kayıt, giriş, oturum, profil, durum, ayarlar |
 | 3 | ✅ | Sunucular, kategoriler, kanallar, davet bağlantıları |
 | 4 | ✅ | WebSocket, gerçek zamanlı mesajlaşma, mesaj geçmişi, çevrimiçi bilgisi |
-| **5** | **sıradaki** | **DM, arkadaşlık sistemi, kullanıcı arama** |
-| 6-8 | | Üç düzenin kendi tasarımları (Sunucu, Sohbet, Çalışma alanı) |
+| 5 | ✅ | DM, arkadaşlık sistemi, engelleme, kullanıcı arama, profil penceresi |
+| **6** | **sıradaki** | **Sunucu düzeni (Discord tarzı): tüm P0 ekranları** |
+| 7-8 | | Sohbet düzeni (WhatsApp tarzı), Çalışma alanı düzeni (Slack tarzı), düzen geçişi ve tema |
 | 9 | | Mesaj düzenleme/silme/yanıt/tepki/mention/Markdown, dosya, okunmamış sayaçları |
 | 10 | | Roller, izinler, moderasyon |
 | 11 | | Arama, sabitleme, yer imleri, grup DM, iletme, anket, bağlantı önizlemesi |
@@ -40,6 +41,7 @@ cd crates/app && dx serve --platform web --port 8080     # http://localhost:8080
 
 - Docker'ı `sudo`'suz kullanmak için kullanıcı `docker` grubuna eklendi. Oturum yeniden açılmadıysa komutları `newgrp docker` içinde çalıştır.
 - Sunucu açılışta migration'ları kendisi uyguluyor. Ayarlar `.env`'de (örnek `.env.example`).
+- Deneme hesapları ve örnek veri: `node demo/seed.mjs` (bilgiler `demo/hesaplar.json`). README görseli: `docs/sunucu.png`.
 - Geliştirme veritabanında testlerden kalan deneme kullanıcıları var; 14. günde demo verisiyle temizlenecek.
 
 ## Mimari
@@ -60,6 +62,10 @@ crates/
 - **Olay biçimi:** `{"type": "...", "data": {...}}` ([crates/shared/src/ws.rs](crates/shared/src/ws.rs)).
 - **Arayüz durumu** ([crates/app/src/store.rs](crates/app/src/store.rs)): tek bir `Store`. Hem WebSocket olayları hem API sonuçları `Store::apply` ile işleniyor (aynı olay iki kez gelse de sorun olmuyor). Yeniden bağlanınca önbellek sıfırlanıyor; gönderilmeyi bekleyen mesajlar ayrı tutulduğu için kaybolmuyor.
 - **Yeniden bağlanma** ([crates/app/src/realtime.rs](crates/app/src/realtime.rs)): 500 ms'den 10 sn'ye kadar artan bekleme. Oturum bitmişse giriş ekranına dönüyor.
+- **DM'ler kanallarla aynı mesaj uç noktasını kullanıyor:** `/api/channels/{id}/messages` içindeki `id` bir kanal ya da sohbet olabilir (`Place` enum'u, [crates/server/src/routes/messages.rs](crates/server/src/routes/messages.rs)). 9. gündeki düzenleme, yanıt ve tepki DM'de de kendiliğinden çalışmalı. Arayüzde ikisi de `ChatView` bileşenini kullanıyor.
+- **Arkadaşlık:** Çift başına tek satır (`user_a < user_b`). Karşılıklı istek kabul sayılıyor. Çevrimiçi bilgisi sadece arkadaşlara, ortak sunucudakilere ve DM'deki kişilere gidiyor.
+- **Engelleme:** Arkadaşlığı siler, iki yönde de DM'i ve isteği kapatır. Karşı tarafa engellendiği söylenmez. Ortak sunucuda birbirlerini görmeye devam ederler.
+- **Boş DM** sadece onu açanın listesinde görünür; karşı taraf ilk mesajla birlikte görür.
 - **Yetki:** Üye olmayan kullanıcı sunucuyu hiç göremiyor (404). Yönetim işleri şimdilik sadece sunucu sahibinde (403); roller 10. günde.
 - **Türkçe:** Kök elemana `lang` atanıyor, böylece CSS büyük harf dönüşümü "SESLİ" doğru çıkıyor. Kanal adları "Genel Sohbet" → "genel-sohbet" (I→ı, İ→i kuralıyla).
 
@@ -70,10 +76,10 @@ crates/
 | `0001_users.sql` | `users` (düzen, tema, gizlilik ayarları dahil), `sessions` |
 | `0002_servers.sql` | `servers`, `server_members`, `categories`, `channels`, `invites` |
 | `0003_messages.sql` | `messages` |
+| `0004_social.sql` | `friendships`, `blocks`, `conversations`, `conversation_members`; `messages.conversation_id` |
 
 ### Kodda bırakılan TODO'lar
 
-- `hub.rs`: 5. günde arkadaşlar ve DM'deki kişiler de çevrimiçi bilgisini alacak (`send_to_related`).
 - 10. gün (roller): `db/servers.rs` (yönetim izni), `routes/invites.rs` (davet izni, yasaklı kullanıcılar), `routes/messages.rs` (özel kanallar, duyuru izni), `app/src/pages/server.rs` (arayüzde rol izinleri).
 
 ## Bilinen tuzaklar
@@ -87,13 +93,14 @@ crates/
 
 ## Testler
 
-Şimdilik depoda değil, geçici klasörde (`/tmp/claude-1000/s/146735133823/scratchpad/`, bilgisayar yeniden başlayınca silinebilir):
+[tests/e2e/](tests/e2e/README.md) altında. Veritabanı, sunucu ve arayüz açıkken:
 
-- `test_auth.sh`, `test_servers.sh`: API testleri (curl)
-- `test_ws.mjs`: WebSocket testleri (Node)
-- `e2e.mjs`, `e2e_day3.mjs`, `e2e_day4.mjs` + `cdp.mjs`: Chromium üzerinde uçtan uca testler
+```bash
+tests/e2e/run.sh            # hepsi
+tests/e2e/run.sh --restart  # ayrıca sunucuyu kapatıp açar (kendi terminalindeki sunucu da kapanır)
+```
 
-4. günün sonunda hepsi geçti. **Açık öneri:** testleri depoya `tests/e2e/` altına taşımak. Kullanıcı henüz cevap vermedi; onaysız yapma.
+Yeni bir gün bitince o günün testi buraya eklenir.
 
 ## Bilgi grafı (graphify)
 
