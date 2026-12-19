@@ -38,7 +38,11 @@ try {
     await c.shot('ses-04-calisma');
     await c.js(`void ${last}.querySelector('.voice-play').click()`); await c.until(`document.querySelector('.message audio').paused && !${last}.querySelector('audio').paused`, 'tek ses');
     await c.until(`${last}.querySelector('audio').paused && !${last}.querySelector('.played')`, 'bitince başa döner');
-    await c.js(`void ${last}.querySelectorAll('.voice-wave span')[30].click()`); await c.until(`${last}.querySelectorAll('.played').length >= 29 && ${last}.querySelector('audio').currentTime > 0.3`, 'ileri sarma'); }, c);
+    await c.js(`void ${last}.querySelectorAll('.voice-wave span')[30].click()`); await c.until(`${last}.querySelectorAll('.played').length >= 29 && ${last}.querySelector('audio').currentTime > 0.3`, 'ileri sarma');
+    // Firefox sadece süresi belli olan sesi sarabilir; bu testler Chromium'da çalıştığı için özelliğin kendisi denetlenir.
+    await c.until(`(() => { const a = ${last}.querySelector('audio'); return isFinite(a.duration) && a.seekable.length === 1 && a.seekable.end(0) > 1; })()`, 'sarılabilir ses');
+    await c.until(`${last}.querySelector('audio').paused`, 'biter'); await c.js(`void ${last}.querySelectorAll('.voice-wave span')[20].click()`);
+    await c.until(`(() => { const a = ${last}.querySelector('audio'); return !a.paused && a.currentTime > 0.3; })()`, 'bittikten sonra ortasından çalar'); }, c);
   await step('Vazgeçince gönderilmez; mikrofon bırakılır', async () => {
     await c.js(`void (window.streams = [], navigator.mediaDevices.getUserMedia = (g => async o => { const s = await g.call(navigator.mediaDevices, o); window.streams.push(s); return s; })(navigator.mediaDevices.getUserMedia))`);
     await c.clickSel('.composer [title="Sesli mesaj"]'); await c.until(`document.querySelectorAll('.voice-live span').length > 5`, 'kayıt'); await c.shot('ses-05-kayit-calisma'); await c.clickSel('[title="Kaydı sil"]');

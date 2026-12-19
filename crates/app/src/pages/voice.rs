@@ -11,6 +11,7 @@ use crate::{
 };
 
 const RECORDER_JS: &str = include_str!("../../assets/voice.js");
+const PLAYER_JS: &str = include_str!("../../assets/voice-player.js");
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -141,10 +142,9 @@ pub fn VoicePlayer(src: String, note: VoiceNote) -> Element {
         let id = id.clone();
         move |_| {
             document::eval(&format!(
-                "const a = document.getElementById('{id}'); if (!a) return;
+                "{PLAYER_JS} const a = document.getElementById('{id}'); if (!a) return;
                  if (!a.paused) return a.pause();
-                 document.querySelectorAll('audio.voice').forEach(x => x !== a && x.pause());
-                 a.playbackRate = {}; a.play().catch(() => {{}});",
+                 await start(a, {});",
                 speed()
             ));
         }
@@ -154,9 +154,23 @@ pub fn VoicePlayer(src: String, note: VoiceNote) -> Element {
         use_callback(move |to: f64| {
             let to = to.clamp(0.0, 1.0);
             at.set(to);
-            document::eval(&format!("const a = document.getElementById('{id}'); if (a) a.currentTime = {};", to * seconds));
+            document::eval(&format!("{PLAYER_JS} const a = document.getElementById('{id}'); if (a) {{ await ready(a); a.currentTime = {}; }}", to * seconds));
         })
     };
+    // Dalgaya tıklanınca oradan çalar.
+    let play_from = {
+        let id = id.clone();
+        use_callback(move |to: f64| {
+            at.set(to);
+            document::eval(&format!("{PLAYER_JS} const a = document.getElementById('{id}'); if (a) await start(a, {}, {});", speed(), to * seconds));
+        })
+    };
+    use_drop({
+        let id = id.clone();
+        move || {
+            document::eval(&format!("const all = window.__dedikoVoices ?? {{}}; if (all['{id}']) {{ URL.revokeObjectURL(all['{id}']); delete all['{id}']; }}"));
+        }
+    });
     let next_speed = {
         let id = id.clone();
         move |_| {
@@ -171,7 +185,7 @@ pub fn VoicePlayer(src: String, note: VoiceNote) -> Element {
     let count = bars.len().max(1) as f64;
     rsx! {
         div { class: "voice-player",
-            audio { id: "{id}", class: "voice", src: "{src}", preload: "none",
+            audio { id: "{id}", class: "voice", "data-src": "{src}", preload: "none",
                 onplay: move |_| playing.set(true), onpause: move |_| playing.set(false),
                 onended: move |_| { playing.set(false); at.set(0.0) },
                 ontimeupdate: move |_| if playing() { refresh() } }
@@ -185,7 +199,7 @@ pub fn VoicePlayer(src: String, note: VoiceNote) -> Element {
                     _ => {}
                 },
                 for (i, h) in bars.into_iter().enumerate() {
-                    span { key: "{i}", class: if (i as f64 + 0.5) / count <= at() { "played" }, onclick: move |_| seek(i as f64 / count),
+                    span { key: "{i}", class: if (i as f64 + 0.5) / count <= at() { "played" }, onclick: move |_| play_from(i as f64 / count),
                         i { style: "height: {(h * 100.0).max(10.0):.0}%" } }
                 }
             }
