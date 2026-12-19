@@ -1,29 +1,37 @@
 //! Üç düzen. Veri yükleme, yönlendirme ve pencereler `pages/` içinde bir kez
 //! yazılır; buradaki bileşenler sadece seçili düzenin görünümünü çizer.
 //!
-//! Yeni düzen eklerken (7-8. günler): klasörünü oluştur, `Ui`'a ekle,
+//! Yeni düzen eklerken (8. gün): klasörünü oluştur, `Ui`'a ekle,
 //! aşağıdaki `match`'lerde karşılığını ver. Derleyici eksik ekranı söyler.
 
+pub mod chat;
+mod parts;
 pub mod server;
+mod words;
 
 use dioxus::prelude::*;
-use shared::{Channel, Layout, Member, ServerDetail};
+use shared::{Channel, Layout, Member, Message, ServerDetail};
 use uuid::Uuid;
 
-use crate::{pages::Dialog, session::use_session};
+use crate::{components::Glyph, pages::Dialog, session::use_session};
+
+pub use parts::{MemberGroups, ServerMenu};
+pub use words::{cap, use_words};
 
 /// Çizimi hazır olan düzenler.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Ui {
     Server,
+    Chat,
 }
 
 impl Ui {
     pub fn of(layout: Layout) -> Self {
         match layout {
             Layout::Server => Ui::Server,
-            // Kendi tasarımları gelene kadar Sunucu düzeniyle çizilir (7. ve 8. gün).
-            Layout::Chat | Layout::Workspace => Ui::Server,
+            Layout::Chat => Ui::Chat,
+            // Kendi tasarımı gelene kadar Sunucu düzeniyle çizilir (8. gün).
+            Layout::Workspace => Ui::Server,
         }
     }
 
@@ -31,11 +39,21 @@ impl Ui {
     pub fn class(self) -> &'static str {
         match self {
             Ui::Server => "ui-server",
+            Ui::Chat => "ui-chat",
+        }
+    }
+
+    /// Sunucuya girince ilk kanal kendiliğinden açılsın mı? Sohbet düzeninde
+    /// önce kanal listesi görünür (dar ekranda geri dönülebilsin diye).
+    pub fn opens_first_channel(self) -> bool {
+        match self {
+            Ui::Server => true,
+            Ui::Chat => false,
         }
     }
 }
 
-fn use_ui() -> Ui {
+pub fn use_ui() -> Ui {
     let session = use_session();
     let layout = session.read().me().map(|m| m.settings.layout).unwrap_or_default();
     Ui::of(layout)
@@ -46,6 +64,7 @@ fn use_ui() -> Ui {
 pub fn Shell() -> Element {
     match use_ui() {
         Ui::Server => rsx! { server::Shell {} },
+        Ui::Chat => rsx! { chat::Shell {} },
     }
 }
 
@@ -54,6 +73,7 @@ pub fn Shell() -> Element {
 pub fn HomeLayout() -> Element {
     match use_ui() {
         Ui::Server => rsx! { server::HomeLayout {} },
+        Ui::Chat => rsx! { chat::HomeLayout {} },
     }
 }
 
@@ -68,15 +88,42 @@ pub fn ServerView(
 ) -> Element {
     match use_ui() {
         Ui::Server => rsx! { server::ServerView { server, members, active, is_owner, dialog } },
+        Ui::Chat => rsx! { chat::ServerView { server, members, active, is_owner, dialog } },
+    }
+}
+
+/// Bir mesaj. `grouped`: öncekiyle aynı kişiden ve yakın zamanda.
+/// `show_author`: birebir sohbette yanlış; kimin yazdığı zaten belli.
+#[component]
+pub fn MessageRow(message: Message, grouped: bool, mine: bool, show_author: bool) -> Element {
+    match use_ui() {
+        Ui::Server => rsx! { server::MessageRow { message, grouped, mine } },
+        Ui::Chat => rsx! { chat::MessageRow { message, grouped, mine, show_author } },
+    }
+}
+
+/// Ayarlardaki bir bölüm. Her düzen gösterebildiği kadarını kullanır.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingsTab {
+    pub label: String,
+    pub detail: &'static str,
+    pub glyph: Glyph,
+}
+
+impl SettingsTab {
+    pub fn new(label: impl Into<String>, detail: &'static str, glyph: Glyph) -> Self {
+        Self { label: label.into(), detail, glyph }
     }
 }
 
 /// Kullanıcı ve sunucu ayarlarının çerçevesi: solda bölümler, sağda içerik.
+/// `hero`: kimin ya da neyin ayarları olduğu (avatar ve ad).
 /// Seçili bölüm sayfada tutulur ki düzen değişince kaybolmasın.
 #[component]
 pub fn SettingsFrame(
     title: String,
-    tabs: Vec<&'static str>,
+    hero: Element,
+    tabs: Vec<SettingsTab>,
     active: usize,
     on_select: EventHandler<usize>,
     on_close: EventHandler<()>,
@@ -84,6 +131,7 @@ pub fn SettingsFrame(
 ) -> Element {
     match use_ui() {
         Ui::Server => rsx! { server::SettingsFrame { title, tabs, active, on_select, on_close, {children} } },
+        Ui::Chat => rsx! { chat::SettingsFrame { title, hero, tabs, active, on_select, on_close, {children} } },
     }
 }
 

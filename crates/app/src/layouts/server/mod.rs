@@ -1,20 +1,22 @@
 //! Sunucu düzeni (Discord tarzı): solda sunucu şeridi, yanında kanal ya da
 //! sohbet listesi, ortada mesajlar, sağda üyeler. Stiller: `assets/server.css`.
 
+mod message;
 mod sidebar;
 
 use dioxus::prelude::*;
-use shared::{Channel, ChannelKind, Member, Presence, ServerDetail};
-use uuid::Uuid;
+use shared::{Channel, ChannelKind, Member, ServerDetail};
 
+use super::{MemberGroups, SettingsTab};
 use crate::{
     Route,
-    components::{Avatar, Glyph, Icon, ServerIcon},
-    pages::{ChannelChat, CreateServerModal, Dialog, JoinServerModal, ProfileModal, channel_glyph},
+    components::{Glyph, Icon, ServerIcon},
+    pages::{ChannelChat, CreateServerModal, Dialog, JoinServerModal, channel_glyph},
     session::use_servers,
     store::{Connection, use_store},
 };
 
+pub use message::MessageRow;
 pub use sidebar::HomeLayout;
 use sidebar::ChannelSidebar;
 
@@ -104,46 +106,9 @@ pub fn ServerView(
                     None => rsx! { div { class: "pane-message muted", "Bir kanal seç." } },
                 }
             }
-            if show_members() { MemberList { members } }
-        }
-    }
-}
-
-#[component]
-fn MemberList(members: Vec<Member>) -> Element {
-    // Id tutulur ki pencere açıkken profil değişirse güncel hali görünsün.
-    let mut profile = use_signal(|| None::<Uuid>);
-    let selected = members.iter().find(|m| Some(m.user.id) == profile()).map(|m| m.user.clone());
-    let (online, offline): (Vec<_>, Vec<_>) = members.into_iter().partition(|m| m.user.presence != Presence::Offline);
-
-    rsx! {
-        aside { class: "member-list", aria_label: "Üyeler",
-            for (label, group) in [("Çevrimiçi", online), ("Çevrimdışı", offline)] {
-                if !group.is_empty() {
-                    section { key: "{label}",
-                        h3 { class: "muted", "{label} — {group.len()}" }
-                        for m in group {
-                            button { key: "{m.user.id}", title: "Profili aç",
-                                class: if m.user.presence == Presence::Offline { "member offline" } else { "member" },
-                                onclick: move |_| profile.set(Some(m.user.id)),
-                                Avatar { name: m.name().to_string(), url: m.user.avatar_url.clone(), size: 32, presence: m.user.presence }
-                                div { class: "member-text",
-                                    span { class: "member-name",
-                                        "{m.name()}"
-                                        if m.is_owner {
-                                            span { class: "owner-badge", title: "Sunucu sahibi", Icon { glyph: Glyph::Crown, size: 14 } }
-                                        }
-                                    }
-                                    if let Some(cs) = &m.user.custom_status { small { class: "muted ellipsis", "{cs}" } }
-                                }
-                            }
-                        }
-                    }
-                }
+            if show_members() {
+                aside { class: "member-list", aria_label: "Üyeler", MemberGroups { members } }
             }
-        }
-        if let Some(user) = selected {
-            ProfileModal { user, on_close: move |_| profile.set(None) }
         }
     }
 }
@@ -152,7 +117,7 @@ fn MemberList(members: Vec<Member>) -> Element {
 #[component]
 pub fn SettingsFrame(
     title: String,
-    tabs: Vec<&'static str>,
+    tabs: Vec<SettingsTab>,
     active: usize,
     on_select: EventHandler<usize>,
     on_close: EventHandler<()>,
@@ -165,14 +130,14 @@ pub fn SettingsFrame(
             onkeydown: move |e| if e.key() == Key::Escape { on_close.call(()) },
             nav { class: "settings-nav", aria_label: "{title}",
                 h2 { class: "muted", "{title}" }
-                for (i, label) in tabs.iter().enumerate() {
-                    button { key: "{label}", class: if i == active { "active" },
-                        onclick: move |_| on_select.call(i), "{label}" }
+                for (i, t) in tabs.iter().enumerate() {
+                    button { key: "{t.label}", class: if i == active { "active" },
+                        onclick: move |_| on_select.call(i), "{t.label}" }
                 }
             }
             main { class: "settings-main",
                 div { class: "settings-content",
-                    h1 { "{tabs.get(active).copied().unwrap_or_default()}" }
+                    h1 { {tabs.get(active).map(|t| t.label.clone())} }
                     {children}
                 }
                 button { class: "settings-close", title: "Kapat (Esc)", onclick: move |_| on_close.call(()),

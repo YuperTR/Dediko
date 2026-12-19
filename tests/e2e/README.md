@@ -20,5 +20,6 @@ tests/e2e/run.sh --restart  # ayrıca sunucuyu kapatıp açar, yeniden bağlanma
 | `api_ws.mjs`, `ui_realtime.mjs` | WebSocket olayları, mesajlaşma, geçmiş |
 | `api_social.mjs`, `ui_social.mjs` | Arkadaşlık, engelleme, arama, DM |
 | `ui_layout_server.mjs` | Sunucu düzeninin kendi parçaları |
+| `ui_layout_chat.mjs` | Sohbet düzeni: liste, balonlar, topluluk, ayarlar, dar ekran |
 
 `cdp.mjs`, Chromium'u yöneten küçük yardımcıdır.

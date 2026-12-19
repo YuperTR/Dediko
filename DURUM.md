@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 6. günün sonu.
+> Son güncelleme: 7. günün sonu.
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -21,8 +21,8 @@
 | 4 | ✅ | WebSocket, gerçek zamanlı mesajlaşma, mesaj geçmişi, çevrimiçi bilgisi |
 | 5 | ✅ | DM, arkadaşlık sistemi, engelleme, kullanıcı arama, profil penceresi |
 | 6 | ✅ | Sunucu düzeni (Discord tarzı): tüm P0 ekranları |
-| **7** | **sıradaki** | **Sohbet düzeni (WhatsApp tarzı): tüm P0 ekranları** |
-| 8 | | Çalışma alanı düzeni (Slack tarzı), düzen geçişi ve tema |
+| 7 | ✅ | Sohbet düzeni (WhatsApp tarzı): tüm P0 ekranları |
+| **8** | **sıradaki** | Çalışma alanı düzeni (Slack tarzı), düzen geçişi ve tema |
 | 9 | | Mesaj düzenleme/silme/yanıt/tepki/mention/Markdown, dosya, okunmamış sayaçları |
 | 10 | | Roller, izinler, moderasyon |
 | 11 | | Arama, sabitleme, yer imleri, grup DM, iletme, anket, bağlantı önizlemesi |
@@ -42,7 +42,7 @@ cd crates/app && dx serve --platform web --port 8080     # http://localhost:8080
 
 - Docker'ı `sudo`'suz kullanmak için kullanıcı `docker` grubuna eklendi. Oturum yeniden açılmadıysa komutları `newgrp docker` içinde çalıştır.
 - Sunucu açılışta migration'ları kendisi uyguluyor. Ayarlar `.env`'de (örnek `.env.example`).
-- Deneme hesapları ve örnek veri: `node demo/seed.mjs` (bilgiler `demo/hesaplar.json`). README görseli: `docs/sunucu.png`.
+- Deneme hesapları ve örnek veri: `node demo/seed.mjs` (bilgiler `demo/hesaplar.json`). README görselleri: `docs/sunucu.png`, `docs/sohbet.png`.
 - Windows, macOS ve Linux kurulumu `docs/kurulum/` altında, çalıştırma adımları `docs/calistirma.md`'de. README kısa tutuluyor ve bunlara bağlantı veriyor.
 - Geliştirme veritabanında testlerden kalan deneme kullanıcıları var; 14. günde demo verisiyle temizlenecek.
 
@@ -63,8 +63,10 @@ crates/
 - **WebSocket hub'ı** ([crates/server/src/hub.rs](crates/server/src/hub.rs)): bellek içinde `kullanıcı → bağlantılar`. Bağlantı açılınca önce `Ready` gönderiliyor. Bir kullanıcının ilk bağlantısı açılınca / son bağlantısı kapanınca çevrimiçi bilgisi yayınlanıyor. Görünmez kullanıcı çevrimdışı görünüyor. Çıkış yapınca o oturumun bütün bağlantıları sunucu tarafından kapatılıyor.
 - **Olay biçimi:** `{"type": "...", "data": {...}}` ([crates/shared/src/ws.rs](crates/shared/src/ws.rs)).
 - **Arayüz durumu** ([crates/app/src/store.rs](crates/app/src/store.rs)): tek bir `Store`. Hem WebSocket olayları hem API sonuçları `Store::apply` ile işleniyor (aynı olay iki kez gelse de sorun olmuyor). Yeniden bağlanınca önbellek sıfırlanıyor; gönderilmeyi bekleyen mesajlar ayrı tutulduğu için kaybolmuyor.
-- **Düzenler** ([crates/app/src/layouts/](crates/app/src/layouts/mod.rs)): `pages/` veriyi, mantığı ve pencereleri tutar; `layouts/` sadece çizer. Seçimi `Ui::of` yapar. Düzene göre değişen dört parça var: `Shell`, `HomeLayout`, `ServerView`, `SettingsFrame`. Sohbet ve Çalışma alanı düzenleri şimdilik Sunucu düzeniyle çizilir.
-- **Yeni düzen eklemek:** `layouts/<ad>/` klasörünü aç, `Ui`'a ekle, derleyicinin gösterdiği `match`'leri doldur. Stiller `assets/<ad>.css` içinde ve tamamı `.ui-<ad>` altında olmalı. Pencereler, giriş ve davet ekranları ortak bileşendir, düzene göre CSS ile değişir. "Sunucu" sözcüğü diğer düzenlerde "topluluk" / "çalışma alanı" olacak; bu metinler henüz ayrılmadı.
+- **Düzenler** ([crates/app/src/layouts/](crates/app/src/layouts/mod.rs)): `pages/` veriyi, mantığı ve pencereleri tutar; `layouts/` sadece çizer. Seçimi `Ui::of` yapar. Düzene göre değişen beş parça var: `Shell`, `HomeLayout`, `ServerView`, `MessageRow`, `SettingsFrame`. Ortak parçalar (sunucu menüsü, üye grupları) `layouts/parts.rs`'de. Çalışma alanı düzeni şimdilik Sunucu düzeniyle çizilir.
+- **Sözcükler** ([crates/app/src/layouts/words.rs](crates/app/src/layouts/words.rs)): "sunucu" Sohbet düzeninde "topluluk" diye görünür. Ekler sözcüğe göre değiştiği için her hali ayrı yazılı; kullanıcıya görünen metinde "sunucu" yerine `use_words()` kullan. Sunucudan gelen hata mesajları hâlâ "sunucu" der.
+- **Sohbet düzeninde topluluğa girince kanal kendiliğinden açılmaz** (`Ui::opens_first_channel`); dar ekranda kanal listesine dönülebilsin diye.
+- **Yeni düzen eklemek:** `layouts/<ad>/` klasörünü aç, `Ui`'a ekle, derleyicinin gösterdiği `match`'leri doldur. Stiller `assets/<ad>.css` içinde ve tamamı `.ui-<ad>` altında olmalı. Pencereler, giriş ve davet ekranları ortak bileşendir, düzene göre CSS ile değişir. Yeni düzenin sözcükleri `words.rs`'e eklenir.
 - **Yeniden bağlanma** ([crates/app/src/realtime.rs](crates/app/src/realtime.rs)): 500 ms'den 10 sn'ye kadar artan bekleme. Oturum bitmişse giriş ekranına dönüyor.
 - **DM'ler kanallarla aynı mesaj uç noktasını kullanıyor:** `/api/channels/{id}/messages` içindeki `id` bir kanal ya da sohbet olabilir (`Place` enum'u, [crates/server/src/routes/messages.rs](crates/server/src/routes/messages.rs)). 9. gündeki düzenleme, yanıt ve tepki DM'de de kendiliğinden çalışmalı. Arayüzde ikisi de `ChatView` bileşenini kullanıyor.
 - **Arkadaşlık:** Çift başına tek satır (`user_a < user_b`). Karşılıklı istek kabul sayılıyor. Çevrimiçi bilgisi sadece arkadaşlara, ortak sunucudakilere ve DM'deki kişilere gidiyor.

@@ -1,0 +1,75 @@
+//! Birden fazla düzenin kullandığı parçalar.
+
+use dioxus::prelude::*;
+use shared::{Member, Presence};
+use uuid::Uuid;
+
+use super::{cap, use_words};
+use crate::{
+    Route,
+    components::{Avatar, Glyph, Icon, Menu},
+    pages::{Dialog, ProfileModal},
+};
+
+/// Sunucu adına tıklayınca açılan menü.
+#[component]
+pub fn ServerMenu(server_id: Uuid, is_owner: bool, dialog: Signal<Option<Dialog>>, on_close: EventHandler<()>) -> Element {
+    let w = use_words();
+    let nav = navigator();
+    let mut open = move |d: Dialog| {
+        on_close.call(());
+        dialog.set(Some(d));
+    };
+    rsx! {
+        Menu { label: "{cap(w.base)} menüsü", on_close,
+            button { onclick: move |_| open(Dialog::Invite), Icon { glyph: Glyph::Invite, size: 18 } "Davet et" }
+            if is_owner {
+                button { onclick: move |_| open(Dialog::CreateChannel(None)), Icon { glyph: Glyph::Plus, size: 18 } "Kanal oluştur" }
+                button { onclick: move |_| open(Dialog::CreateCategory), Icon { glyph: Glyph::Folder, size: 18 } "Kategori oluştur" }
+            }
+            button { onclick: move |_| { nav.push(Route::ServerSettingsPage { id: server_id }); },
+                Icon { glyph: if is_owner { Glyph::Gear } else { Glyph::Door }, size: 18 }
+                if is_owner { "{cap(w.base)} ayarları" } else { "{cap(w.abl)} ayrıl" }
+            }
+        }
+    }
+}
+
+/// Çevrimiçi ve çevrimdışı diye ayrılmış üyeler. Tıklayınca profil açılır.
+#[component]
+pub fn MemberGroups(members: Vec<Member>) -> Element {
+    let w = use_words();
+    // Id tutulur ki pencere açıkken profil değişirse güncel hali görünsün.
+    let mut profile = use_signal(|| None::<Uuid>);
+    let selected = members.iter().find(|m| Some(m.user.id) == profile()).map(|m| m.user.clone());
+    let (online, offline): (Vec<_>, Vec<_>) = members.into_iter().partition(|m| m.user.presence != Presence::Offline);
+
+    rsx! {
+        for (label, group) in [("Çevrimiçi", online), ("Çevrimdışı", offline)] {
+            if !group.is_empty() {
+                section { key: "{label}", class: "member-group",
+                    h3 { class: "muted", "{label} — {group.len()}" }
+                    for m in group {
+                        button { key: "{m.user.id}", title: "Profili aç",
+                            class: if m.user.presence == Presence::Offline { "member offline" } else { "member" },
+                            onclick: move |_| profile.set(Some(m.user.id)),
+                            Avatar { name: m.name().to_string(), url: m.user.avatar_url.clone(), size: 32, presence: m.user.presence }
+                            div { class: "member-text",
+                                span { class: "member-name",
+                                    "{m.name()}"
+                                    if m.is_owner {
+                                        span { class: "owner-badge", title: "{cap(w.base)} sahibi", Icon { glyph: Glyph::Crown, size: 14 } }
+                                    }
+                                }
+                                if let Some(cs) = &m.user.custom_status { small { class: "muted ellipsis", "{cs}" } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(user) = selected {
+            ProfileModal { user, on_close: move |_| profile.set(None) }
+        }
+    }
+}

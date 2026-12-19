@@ -9,8 +9,8 @@ use shared::{
 use crate::{
     Route, api,
     api::ApiResult,
-    components::{Avatar, ErrorBox, local_time, presence_of},
-    layouts::SettingsFrame,
+    components::{Avatar, ErrorBox, Glyph, local_time, presence_of},
+    layouts::{SettingsFrame, SettingsTab},
     session::{Session, use_session},
     store::use_store,
 };
@@ -25,12 +25,12 @@ enum Tab {
 
 impl Tab {
     const ALL: [Tab; 4] = [Tab::Profile, Tab::Appearance, Tab::Privacy, Tab::Account];
-    fn label(self) -> &'static str {
+    fn info(self) -> SettingsTab {
         match self {
-            Tab::Profile => "Profil",
-            Tab::Appearance => "Görünüm",
-            Tab::Privacy => "Gizlilik",
-            Tab::Account => "Hesap",
+            Tab::Profile => SettingsTab::new("Profil", "Ad, fotoğraf ve durum", Glyph::User),
+            Tab::Appearance => SettingsTab::new("Görünüm", "Düzen, tema ve yazı boyutu", Glyph::Palette),
+            Tab::Privacy => SettingsTab::new("Gizlilik", "Yazıyor ve okundu bilgisi", Glyph::Lock),
+            Tab::Account => SettingsTab::new("Hesap", "Hesap bilgileri ve çıkış", Glyph::Gear),
         }
     }
 }
@@ -52,13 +52,15 @@ pub fn Settings() -> Element {
     let store = use_store();
     let nav = navigator();
     let mut tab = use_signal(|| Tab::Profile);
-    if session.read().me().is_none() {
-        return rsx! {};
-    }
+    let Some(me) = session.read().me().cloned() else { return rsx! {} };
 
     rsx! {
         SettingsFrame { title: "Kullanıcı ayarları",
-            tabs: Tab::ALL.map(Tab::label).to_vec(),
+            hero: rsx! {
+                Avatar { name: me.name().to_string(), url: me.avatar_url.clone(), size: 56, presence: presence_of(me.status) }
+                div { h2 { "{me.name()}" } p { class: "muted", "@{me.username}" } }
+            },
+            tabs: Tab::ALL.map(Tab::info).to_vec(),
             active: Tab::ALL.iter().position(|t| *t == tab()).unwrap_or(0),
             on_select: move |i: usize| tab.set(Tab::ALL[i]),
             on_close: move |_| { nav.push(store.last_route.peek().clone().unwrap_or(Route::Home {})); },

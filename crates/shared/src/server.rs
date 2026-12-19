@@ -211,9 +211,26 @@ pub fn normalize_channel_name(name: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
+/// Aramada karşılaştırmak için: küçük harf, ı/I/İ/i aynı sayılır
+/// ("irem" yazınca "Irem" de "İrem" de bulunur).
+pub fn search_key(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| match c {
+            'I' | 'ı' | 'İ' => 'i'.to_lowercase(),
+            _ => c.to_lowercase(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_ignores_case_and_dots() {
+        assert_eq!(search_key("İREM Işık"), "irem işik");
+        assert!(search_key("Irem").contains(&search_key("irem")));
+    }
 
     #[test]
     fn channel_names() {

@@ -19,6 +19,14 @@ pub enum Glyph {
     Invite,
     Folder,
     Crown,
+    Chat,
+    Back,
+    Forward,
+    Check,
+    Send,
+    User,
+    Palette,
+    Trash,
 }
 
 impl Glyph {
@@ -38,6 +46,14 @@ impl Glyph {
             Glyph::Pencil => "M4 20l1-4.5L16.5 4 20 7.5 8.5 19zM14 6.5l3.5 3.5",
             Glyph::Invite => "M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 20c0-3.6 2.9-6 6.5-6 1.7 0 3.2.5 4.3 1.4M18.5 14v7M15 17.5h7",
             Glyph::Folder => "M3.5 6h6l2 2.5h9V19h-17z",
+            Glyph::Chat => "M4 5h16v11H10l-4.5 4v-4H4zM8 9.5h8M8 12.5h5",
+            Glyph::Back => "M19 12H5M11 6l-6 6 6 6",
+            Glyph::Forward => "M9.5 6l6 6-6 6",
+            Glyph::Check => "M5 12.5l4.5 4.5L19 7.5",
+            Glyph::Send => "M5 12h13M12.5 6l6 6-6 6",
+            Glyph::User => "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20c0-3.9 3.3-6 7.5-6s7.5 2.1 7.5 6",
+            Glyph::Palette => "M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 2-.9 2-1.8 0-1.4-.9-1.6-.9-2.7 0-.9.7-1.5 1.7-1.5h2.2c2 0 3.5-1.5 3.5-3.6 0-4.2-3.8-7.4-8.5-7.4zM8 11h.01M11 7.5h.01M15.5 8.5h.01",
+            Glyph::Trash => "M5 7h14M9.5 7V4.5h5V7M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
             Glyph::Crown => "M4 18h16M4.5 15L3.5 7l5 3.5L12 5l3.5 5.5 5-3.5-1 8z",
         }
     }

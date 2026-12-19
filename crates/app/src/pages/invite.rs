@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use crate::{
     Route, api,
     components::{ErrorBox, ServerIcon},
+    layouts::{cap, use_words},
     store::{Event, use_store},
 };
 
@@ -12,6 +13,7 @@ use crate::{
 pub fn InvitePage(code: String) -> Element {
     let store = use_store();
     let nav = navigator();
+    let w = use_words();
     let preview = use_resource(use_reactive!(|code| async move { api::invite_preview(&code).await }));
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
@@ -29,12 +31,12 @@ pub fn InvitePage(code: String) -> Element {
             let code = p.code.clone();
             rsx! {
                 ServerIcon { name: p.server.name.clone(), url: p.server.icon_url.clone(), size: 80 }
-                p { class: "muted", "Seni şu sunucuya davet ettiler:" }
+                p { class: "muted", "Seni şu {w.dat} davet ettiler:" }
                 h1 { "{p.server.name}" }
                 p { class: "muted", "{p.member_count} üye" }
                 ErrorBox { message: error() }
                 if p.already_member {
-                    Link { class: "button primary", to: Route::ServerPage { id: server_id }, "Zaten üyesin, sunucuya git" }
+                    Link { class: "button primary", to: Route::ServerPage { id: server_id }, "Zaten üyesin, {w.dat} git" }
                 } else {
                     button { class: "primary", disabled: busy(),
                         onclick: move |_| {
@@ -51,7 +53,7 @@ pub fn InvitePage(code: String) -> Element {
                                 busy.set(false);
                             });
                         },
-                        if busy() { "Katılınıyor..." } else { "Sunucuya katıl" }
+                        if busy() { "Katılınıyor..." } else { "{cap(w.dat)} katıl" }
                     }
                 }
             }

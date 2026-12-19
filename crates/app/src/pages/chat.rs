@@ -1,5 +1,5 @@
-//! Mesaj listesi ve mesaj yazma kutusu. Bütün düzenler (6-8. günler)
-//! aynı mantığı kullanacak; sadece görünüm (balon, düz liste) değişecek.
+//! Mesaj listesi ve mesaj yazma kutusu. Tek tek mesajları (balon, düz satır)
+//! seçili düzen çizer (`layouts::MessageRow`).
 
 use chrono::{DateTime, Duration, Local, Utc};
 use dioxus::prelude::*;
@@ -7,7 +7,8 @@ use shared::{Channel, ChannelKind, Message};
 use uuid::Uuid;
 
 use crate::{
-    components::Avatar,
+    components::{Glyph, Icon},
+    layouts::MessageRow,
     session::use_session,
     store::{PendingMessage, use_store},
 };
@@ -35,14 +36,22 @@ pub fn ChannelChat(channel: Channel, can_write: bool) -> Element {
             intro_title: "#{channel.name} kanalına hoş geldin!",
             intro_text,
             placeholder: "#{channel.name} kanalına mesaj gönder",
-            disabled }
+            disabled, show_author: true }
     }
 }
 
 /// Mesajlaşma alanı. `id` bir kanal ya da DM sohbeti olabilir.
 /// `disabled`: yazma kutusu yerine gösterilecek açıklama.
+/// `show_author`: birden fazla kişinin yazdığı yerlerde doğru.
 #[component]
-pub fn ChatView(id: Uuid, intro_title: String, intro_text: String, placeholder: String, disabled: Option<String>) -> Element {
+pub fn ChatView(
+    id: Uuid,
+    intro_title: String,
+    intro_text: String,
+    placeholder: String,
+    disabled: Option<String>,
+    show_author: bool,
+) -> Element {
     let store = use_store();
     // Önbellekte yoksa yükle (ilk açılışta ve bağlantı yeniden kurulunca).
     use_effect(use_reactive!(|id| {
@@ -59,7 +68,7 @@ pub fn ChatView(id: Uuid, intro_title: String, intro_text: String, placeholder: 
             match entry {
                 None => rsx! { div { class: "pane-message muted", "Mesajlar yükleniyor..." } },
                 Some(entry) => rsx! {
-                    MessageList { channel_id: id, intro_title, intro_text, items: entry.items, pending,
+                    MessageList { channel_id: id, intro_title, intro_text, items: entry.items, pending, show_author,
                         has_more: entry.has_more, loading_older: entry.loading_older }
                 },
             }
@@ -78,6 +87,7 @@ fn MessageList(
     intro_text: String,
     items: Vec<Message>,
     pending: Vec<PendingMessage>,
+    show_author: bool,
     has_more: bool,
     loading_older: bool,
 ) -> Element {
@@ -120,7 +130,7 @@ fn MessageList(
                         });
                         let mine = me.as_ref().is_some_and(|me| me.id == m.author.id);
                         let day = new_day.then(|| day_label(m.created_at));
-                        rsx! { MessageItem { key: "{m.id}", message: m.clone(), grouped, mine, day } }
+                        rsx! { MessageItem { key: "{m.id}", message: m.clone(), grouped, mine, show_author, day } }
                     }
                 }
                 for p in pending {
@@ -153,40 +163,12 @@ fn MessageList(
 
 /// `day`: bu mesajdan önce gösterilecek gün ayracı ("Bugün", "12 Aralık 2026").
 #[component]
-fn MessageItem(message: Message, grouped: bool, mine: bool, day: Option<String>) -> Element {
-    let time = message.created_at.with_timezone(&Local).format("%H:%M").to_string();
-    let full_time = message.created_at.with_timezone(&Local).format("%d.%m.%Y %H:%M").to_string();
-    let name = message.author.name().to_string();
-    let class = match (grouped, mine) {
-        (true, true) => "message grouped mine",
-        (true, false) => "message grouped",
-        (false, true) => "message mine",
-        (false, false) => "message",
-    };
-
+fn MessageItem(message: Message, grouped: bool, mine: bool, show_author: bool, day: Option<String>) -> Element {
     rsx! {
         if let Some(day) = day {
             div { class: "day-separator", span { "{day}" } }
         }
-        article { class, "data-author": "{message.author.id}",
-            div { class: "message-gutter",
-                if grouped {
-                    span { class: "hover-time muted", title: "{full_time}", "{time}" }
-                } else {
-                    Avatar { name: name.clone(), url: message.author.avatar_url.clone(), size: 40 }
-                }
-            }
-            div { class: "message-body",
-                if !grouped {
-                    header { class: "message-header",
-                        span { class: "message-author", "{name}" }
-                        time { class: "muted", title: "{full_time}", "{time}" }
-                    }
-                }
-                // Markdown 9. günde; şimdilik düz metin, satır sonları korunur.
-                div { class: "message-content", "{message.content}" }
-            }
-        }
+        MessageRow { message, grouped, mine, show_author }
     }
 }
 
@@ -221,6 +203,11 @@ fn Composer(channel_id: Uuid, placeholder: String) -> Element {
                         send();
                     }
                 },
+            }
+            button { class: "primary send-button", r#type: "submit", title: "Gönder", disabled: over || text().trim().is_empty(),
+                // Odak yazma kutusunda kalsın.
+                onmousedown: move |e| e.prevent_default(),
+                Icon { glyph: Glyph::Send }
             }
             if over { small { class: "err", "{text().chars().count()} / {shared::MESSAGE_MAX}" } }
         }

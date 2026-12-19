@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use crate::{
     Route, api,
-    components::{ErrorBox, ServerIcon, copy_to_clipboard, local_time, read_image},
-    layouts::SettingsFrame,
+    components::{ErrorBox, Glyph, ServerIcon, copy_to_clipboard, local_time, read_image},
+    layouts::{SettingsFrame, SettingsTab, cap, use_words},
     session::use_session,
     store::{Event, use_store},
 };
@@ -17,6 +17,7 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
     let session = use_session();
     let store = use_store();
     let nav = navigator();
+    let w = use_words();
     let mut tab = use_signal(|| 0usize);
     let my_id = session.read().me().map(|m| m.id);
     use_effect(use_reactive!(|id| {
@@ -39,14 +40,27 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
     };
     let is_owner = my_id == Some(server.owner_id);
 
-    let tabs = if is_owner { vec!["Genel", "Davetler", "Sunucuyu sil"] } else { vec!["Sunucudan ayrıl"] };
+    let tabs = if is_owner {
+        vec![
+            SettingsTab::new("Genel", "Ad ve ikon", Glyph::Gear),
+            SettingsTab::new("Davetler", "Geçerli davet bağlantıları", Glyph::Invite),
+            SettingsTab::new(format!("{} sil", cap(w.acc)), "Geri alınamaz", Glyph::Trash),
+        ]
+    } else {
+        vec![SettingsTab::new(format!("{} ayrıl", cap(w.abl)), "Üyeliğini sonlandır", Glyph::Door)]
+    };
     rsx! {
-        SettingsFrame { title: "{server.name}", tabs, active: if is_owner { tab() } else { 0 },
+        SettingsFrame { title: "{cap(w.base)} ayarları", tabs,
+            hero: rsx! {
+                ServerIcon { name: server.name.clone(), url: server.icon_url.clone(), size: 56 }
+                h2 { "{server.name}" }
+            },
+            active: if is_owner { tab() } else { 0 },
             on_select: move |i| tab.set(i),
             on_close: move |_| { nav.push(store.last_route.peek().clone().unwrap_or(Route::ServerPage { id })); },
             match (is_owner, tab()) {
                 (false, _) => rsx! {
-                    p { class: "muted", "Sunucu ayarlarını sadece sunucu sahibi değiştirebilir. Roller ve izinler 10. günde eklenecek." }
+                    p { class: "muted", "{cap(w.base)} ayarlarını sadece {w.base} sahibi değiştirebilir. Roller ve izinler 10. günde eklenecek." }
                     LeaveServer { server: server.clone() }
                 },
                 (true, 1) => rsx! { InviteList { server_id: id } },
@@ -59,6 +73,7 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
 
 #[component]
 fn GeneralSettings(server: ServerDetail) -> Element {
+    let w = use_words();
     let mut store = use_store();
     // Sunucudan dönen güncel hali store'a yaz.
     let mut saved_detail = move |d: ServerDetail| {
@@ -121,7 +136,7 @@ fn GeneralSettings(server: ServerDetail) -> Element {
                     button { r#type: "button", onclick: remove_icon, "Kaldır" }
                 }
             }
-            label { "Sunucu adı"
+            label { "{cap(w.base)} adı"
                 input { value: "{name}", maxlength: 100, oninput: move |e| { name.set(e.value()); saved.set(false) } }
             }
             p { class: "muted", "{server.member_count} üye · Oluşturma: {local_time(server.created_at, \"%d.%m.%Y\")}" }
@@ -136,6 +151,7 @@ fn GeneralSettings(server: ServerDetail) -> Element {
 
 #[component]
 fn InviteList(server_id: Uuid) -> Element {
+    let w = use_words();
     let mut invites = use_resource(use_reactive!(|server_id| async move { api::invites(server_id).await }));
     rsx! {
         section { class: "card",
@@ -144,7 +160,7 @@ fn InviteList(server_id: Uuid) -> Element {
                 None => rsx! { p { class: "muted", "Yükleniyor..." } },
                 Some(Err(e)) => rsx! { ErrorBox { message: Some(e.message.clone()) } },
                 Some(Ok(list)) if list.is_empty() => rsx! {
-                    p { class: "muted", "Geçerli davet yok. Sunucu menüsündeki \"Davet et\" ile oluşturabilirsin." }
+                    p { class: "muted", "Geçerli davet yok. {cap(w.base)} menüsündeki \"Davet et\" ile oluşturabilirsin." }
                 },
                 Some(Ok(list)) => rsx! {
                     table { class: "table",
@@ -181,6 +197,7 @@ fn InviteList(server_id: Uuid) -> Element {
 
 #[component]
 fn DeleteServer(server: ServerDetail) -> Element {
+    let w = use_words();
     let store = use_store();
     let nav = navigator();
     let mut confirm = use_signal(String::new);
@@ -190,9 +207,9 @@ fn DeleteServer(server: ServerDetail) -> Element {
 
     rsx! {
         section { class: "card danger-zone",
-            h3 { "Sunucuyu sil" }
+            h3 { "{cap(w.acc)} sil" }
             p { class: "muted", "Tüm kanallar, mesajlar ve davetler kalıcı olarak silinir. Bu işlem geri alınamaz." }
-            label { "Onaylamak için sunucunun adını yaz: " strong { "{server.name}" }
+            label { "Onaylamak için {w.gen_} adını yaz: " strong { "{server.name}" }
                 input { value: "{confirm}", oninput: move |e| confirm.set(e.value()) }
             }
             ErrorBox { message: error() }
@@ -209,7 +226,7 @@ fn DeleteServer(server: ServerDetail) -> Element {
                             }
                         });
                     },
-                    "Sunucuyu kalıcı olarak sil"
+                    "{cap(w.acc)} kalıcı olarak sil"
                 }
             }
         }
@@ -218,6 +235,7 @@ fn DeleteServer(server: ServerDetail) -> Element {
 
 #[component]
 fn LeaveServer(server: ServerDetail) -> Element {
+    let w = use_words();
     let store = use_store();
     let nav = navigator();
     let mut confirm = use_signal(|| false);
@@ -226,7 +244,7 @@ fn LeaveServer(server: ServerDetail) -> Element {
 
     rsx! {
         section { class: "card danger-zone",
-            h3 { "Sunucudan ayrıl" }
+            h3 { "{cap(w.abl)} ayrıl" }
             p { class: "muted", "Tekrar katılmak için yeni bir davet bağlantısı gerekir." }
             ErrorBox { message: error() }
             div { class: "row",
@@ -243,7 +261,7 @@ fn LeaveServer(server: ServerDetail) -> Element {
                             }
                         });
                     },
-                    if confirm() { "Emin misin? {server.name} sunucusundan ayrıl" } else { "Sunucudan ayrıl" }
+                    if confirm() { "Emin misin? {server.name} {w.own_abl} ayrıl" } else { "{cap(w.abl)} ayrıl" }
                 }
             }
         }

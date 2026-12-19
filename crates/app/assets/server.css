@@ -127,14 +127,7 @@
 .ui-server .member-list {
   width: 240px; flex-shrink: 0; background: var(--surface); padding: .75rem .5rem; overflow-y: auto; scrollbar-width: thin;
 }
-.ui-server .member-list section + section { margin-top: 1rem; }
-.ui-server .member-list h3 { font-size: .75em; text-transform: uppercase; letter-spacing: .03em; padding: .2rem .5rem; margin: 0; }
 .ui-server .member { border-radius: 8px; }
-.ui-server .member .member-text { flex: 1; }
-.ui-server .member.offline { opacity: .5; }
-.ui-server .member.offline:is(:hover, :focus-visible) { opacity: 1; }
-.ui-server .owner-badge { color: var(--warn); margin-left: .35em; }
-.ui-server .owner-badge .icon { display: inline-block; vertical-align: -2px; }
 @media (max-width: 900px) { .ui-server :is(.member-list, .members-toggle) { display: none; } }
 
 /* ---------- Tam ekran ayarlar ---------- */
@@ -166,3 +159,5 @@
   .ui-server .settings-nav h2 { display: none; }
   .ui-server .settings-main { flex: 1; padding: 1rem; }
 }
+/* .icon-button'dan sonra gelmeli */
+.ui-server .back-link { display: none; }

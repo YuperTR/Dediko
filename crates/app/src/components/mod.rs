@@ -136,3 +136,16 @@ pub fn copy_to_clipboard(text: &str) {
 pub fn local_time(t: chrono::DateTime<chrono::Utc>, fmt: &str) -> String {
     t.with_timezone(&chrono::Local).format(fmt).to_string()
 }
+
+/// Sohbet listesindeki kısa tarih: bugünse saat, dünse "Dün", daha eskiyse gün.
+pub fn short_date(t: chrono::DateTime<chrono::Utc>) -> String {
+    let day = t.with_timezone(&chrono::Local).date_naive();
+    let today = chrono::Local::now().date_naive();
+    if day == today {
+        local_time(t, "%H:%M")
+    } else if Some(day) == today.pred_opt() {
+        "Dün".into()
+    } else {
+        local_time(t, "%d.%m.%Y")
+    }
+}

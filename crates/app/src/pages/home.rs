@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 
 use crate::{
     components::{Avatar, presence_of},
+    layouts::{cap, use_words},
     pages::{CreateServerModal, JoinServerModal},
     session::{use_servers, use_session},
 };
@@ -12,6 +13,7 @@ use crate::{
 pub fn Home() -> Element {
     let session = use_session();
     let servers = use_servers();
+    let w = use_words();
     let mut show_create = use_signal(|| false);
     let mut show_join = use_signal(|| false);
     let Some(me) = session.read().me().cloned() else { return rsx! {} };
@@ -28,14 +30,14 @@ pub fn Home() -> Element {
                 }
             }
             section { class: "card",
-                h3 { "Sunucular" }
+                h3 { "{cap(w.plural)}" }
                 if servers.read().is_empty() {
-                    p { class: "muted", "Henüz bir sunucuda değilsin. Yeni bir sunucu oluştur ya da bir davet bağlantısıyla katıl." }
+                    p { class: "muted", "Henüz bir {w.loc} değilsin. Yeni bir {w.base} oluştur ya da bir davet bağlantısıyla katıl." }
                 } else {
-                    p { class: "muted", "{servers.read().len()} sunucudasın. Listeden birini seç." }
+                    p { class: "muted", "{servers.read().len()} {w.loc}sın. Listeden birini seç." }
                 }
                 div { class: "row",
-                    button { class: "primary", onclick: move |_| show_create.set(true), "Sunucu oluştur" }
+                    button { class: "primary", onclick: move |_| show_create.set(true), "{cap(w.base)} oluştur" }
                     button { onclick: move |_| show_join.set(true), "Davetle katıl" }
                 }
             }

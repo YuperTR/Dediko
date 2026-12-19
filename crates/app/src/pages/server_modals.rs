@@ -6,6 +6,7 @@ use shared::CreateServer;
 use crate::{
     Route, api,
     components::{ErrorBox, Modal},
+    layouts::{cap, use_words},
     session::use_session,
     store::{Event, use_store},
 };
@@ -15,7 +16,8 @@ pub fn CreateServerModal(on_close: EventHandler<()>) -> Element {
     let session = use_session();
     let store = use_store();
     let nav = navigator();
-    let default_name = session.read().me().map(|m| format!("{} sunucusu", m.name())).unwrap_or_default();
+    let w = use_words();
+    let default_name = session.read().me().map(|m| format!("{} {}", m.name(), w.own)).unwrap_or_default();
     let mut name = use_signal(|| default_name);
     let mut error = use_signal(|| None::<String>);
 
@@ -34,10 +36,10 @@ pub fn CreateServerModal(on_close: EventHandler<()>) -> Element {
     };
 
     rsx! {
-        Modal { title: "Sunucu oluştur", on_close,
+        Modal { title: "{cap(w.base)} oluştur", on_close,
             form { class: "stack", onsubmit: submit,
-                p { class: "muted", "Sunucun arkadaşlarınla ya da ekibinle konuştuğun yer. Sonradan adını ve ikonunu değiştirebilirsin." }
-                label { "Sunucu adı"
+                p { class: "muted", "Arkadaşlarınla ya da ekibinle konuşacağınız yer. Adını ve ikonunu sonradan değiştirebilirsin." }
+                label { "{cap(w.base)} adı"
                     input { value: "{name}", autofocus: true, maxlength: 100, oninput: move |e| name.set(e.value()) }
                 }
                 ErrorBox { message: error() }
@@ -50,6 +52,7 @@ pub fn CreateServerModal(on_close: EventHandler<()>) -> Element {
 #[component]
 pub fn JoinServerModal(on_close: EventHandler<()>) -> Element {
     let nav = navigator();
+    let w = use_words();
     let mut input = use_signal(String::new);
     let mut error = use_signal(|| None::<String>);
 
@@ -65,7 +68,7 @@ pub fn JoinServerModal(on_close: EventHandler<()>) -> Element {
     };
 
     rsx! {
-        Modal { title: "Sunucuya katıl", on_close,
+        Modal { title: "{cap(w.dat)} katıl", on_close,
             form { class: "stack", onsubmit: submit,
                 label { "Davet bağlantısı ya da kodu"
                     input { value: "{input}", autofocus: true,

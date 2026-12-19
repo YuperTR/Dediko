@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::{
     Route, api,
-    components::{Avatar, ErrorBox, Modal, name_hue},
+    components::{Avatar, ErrorBox, Glyph, Icon, Modal, name_hue},
     pages::chat::ChatView,
     session::use_session,
     store::{Event, Store, use_store},
@@ -34,10 +34,16 @@ pub fn DmPage(id: Uuid) -> Element {
     rsx! {
         div { key: "{c.id}", class: "channel-content",
             header { class: "channel-header",
+                // Sadece Sohbet düzeninin dar ekranında görünür.
+                Link { class: "icon-button back-link", to: Route::Home {}, title: "Sohbetlere dön", Icon { glyph: Glyph::Back } }
                 if let Some(p) = &peer {
                     button { class: "header-person", title: "Profili aç", onclick: move |_| profile.set(true),
                         Avatar { name: title.clone(), url: p.avatar_url.clone(), size: 30, presence: p.presence }
-                        h2 { "{title}" }
+                        div { class: "member-text",
+                            h2 { "{title}" }
+                            small { class: "muted ellipsis header-presence",
+                                {p.custom_status.clone().unwrap_or_else(|| p.presence.label().into())} }
+                        }
                     }
                     if let Some(cs) = &p.custom_status { span { class: "muted topic", "{cs}" } }
                 } else {
@@ -48,6 +54,7 @@ pub fn DmPage(id: Uuid) -> Element {
                 intro_title: "{title}",
                 intro_text: "{title} ile mesajlaşmanın başlangıcı.",
                 placeholder: "{title} kişisine mesaj gönder",
+                show_author: false,
                 disabled: blocked.then(|| "Bu kişiyi engelledin. Mesajlaşmak için profilinden engeli kaldır.".to_string()) }
         }
         if let (true, Some(p)) = (profile(), peer) {

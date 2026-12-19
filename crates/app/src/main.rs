@@ -17,6 +17,7 @@ use store::{Store, use_store};
 
 const MAIN_CSS: Asset = asset!("/assets/main.css");
 const SERVER_CSS: Asset = asset!("/assets/server.css");
+const CHAT_CSS: Asset = asset!("/assets/chat.css");
 
 #[derive(Routable, Clone, PartialEq, Debug)]
 #[rustfmt::skip]
@@ -89,6 +90,7 @@ fn App() -> Element {
     rsx! {
         document::Stylesheet { href: MAIN_CSS }
         document::Stylesheet { href: SERVER_CSS }
+        document::Stylesheet { href: CHAT_CSS }
         div { class: "{class}", style: "font-size: {font}%;", lang: "{lang}",
             Router::<Route> {}
         }

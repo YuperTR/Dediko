@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use shared::{Category, Channel, Conversation, ServerDetail};
 use uuid::Uuid;
 
+use super::super::ServerMenu;
 use crate::{
     Route,
     components::{Avatar, Glyph, Icon, Menu, presence_of},
@@ -77,12 +78,6 @@ fn ConversationItem(conversation: Conversation, active: bool, my_id: Option<Uuid
 #[component]
 pub fn ChannelSidebar(server: ServerDetail, active: Option<Uuid>, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
     let mut menu = use_signal(|| false);
-    let nav = navigator();
-    let id = server.id;
-    let mut open = move |d: Dialog| {
-        menu.set(false);
-        dialog.set(Some(d));
-    };
 
     rsx! {
         aside { class: "channel-sidebar",
@@ -92,21 +87,11 @@ pub fn ChannelSidebar(server: ServerDetail, active: Option<Uuid>, is_owner: bool
                     span { class: "ellipsis", "{server.name}" }
                     Icon { glyph: Glyph::Chevron, size: 16 }
                 }
-                button { class: "icon-button", title: "Arkadaşlarını davet et", onclick: move |_| open(Dialog::Invite),
+                button { class: "icon-button", title: "Arkadaşlarını davet et", onclick: move |_| dialog.set(Some(Dialog::Invite)),
                     Icon { glyph: Glyph::Invite }
                 }
                 if menu() {
-                    Menu { label: "Sunucu menüsü", on_close: move |_| menu.set(false),
-                        button { onclick: move |_| open(Dialog::Invite), Icon { glyph: Glyph::Invite, size: 18 } "Davet et" }
-                        if is_owner {
-                            button { onclick: move |_| open(Dialog::CreateChannel(None)), Icon { glyph: Glyph::Plus, size: 18 } "Kanal oluştur" }
-                            button { onclick: move |_| open(Dialog::CreateCategory), Icon { glyph: Glyph::Folder, size: 18 } "Kategori oluştur" }
-                        }
-                        button { onclick: move |_| { nav.push(Route::ServerSettingsPage { id }); },
-                            Icon { glyph: if is_owner { Glyph::Gear } else { Glyph::Door }, size: 18 }
-                            if is_owner { "Sunucu ayarları" } else { "Sunucudan ayrıl" }
-                        }
-                    }
+                    ServerMenu { server_id: server.id, is_owner, dialog, on_close: move |_| menu.set(false) }
                 }
             }
             nav { class: "channel-list", aria_label: "Kanallar",

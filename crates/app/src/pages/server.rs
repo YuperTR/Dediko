@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::{
     Route, api,
     components::{ErrorBox, Glyph, Icon, Modal, copy_to_clipboard},
-    layouts::ServerView,
+    layouts::{ServerView, use_ui, use_words},
     session::use_session,
     store::{Event, use_store},
 };
@@ -47,6 +47,7 @@ pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
     let my_id = session.read().me().map(|m| m.id);
     let mut dialog = use_signal(|| None::<Dialog>);
     let nav = navigator();
+    let open_first = use_ui().opens_first_channel();
 
     // Önbellekte yoksa yükle (ilk açılış, bağlantı yeniden kurulunca, sunucu değişince).
     use_effect(use_reactive!(|id| {
@@ -60,11 +61,16 @@ pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
             nav.replace(Route::Home {});
         }
     }));
-    // Kanal seçilmemişse ya da seçili kanal silindiyse ilk metin kanalına geç.
-    use_effect(use_reactive!(|id, channel| {
+    // Kanal seçilmemişse ya da seçili kanal silindiyse ilk metin kanalına
+    // (Sohbet düzeninde kanal listesine) geç.
+    use_effect(use_reactive!(|id, channel, open_first| {
         if let Some(d) = store.details.read().get(&id) {
             let valid = channel.is_some_and(|c| d.channels.iter().any(|x| x.id == c));
-            if !valid {
+            if !valid && !open_first {
+                if channel.is_some() {
+                    nav.replace(Route::ServerPage { id });
+                }
+            } else if !valid {
                 if let Some(first) = d.channels.iter().find(|c| c.kind != ChannelKind::Voice) {
                     nav.replace(Route::ChannelPage { id, channel: first.id });
                 }
@@ -375,6 +381,7 @@ fn EditCategoryModal(category: Category, on_close: EventHandler<()>, on_done: Ev
 
 #[component]
 fn InviteModal(server_id: Uuid, server_name: String, on_close: EventHandler<()>) -> Element {
+    let w = use_words();
     // Seçenekler: "" = sınırsız / süresiz
     let mut max_uses = use_signal(String::new);
     let mut expires = use_signal(|| "168".to_string());
@@ -399,7 +406,7 @@ fn InviteModal(server_id: Uuid, server_name: String, on_close: EventHandler<()>)
     use_hook(|| generate());
 
     rsx! {
-        Modal { title: "{server_name} sunucusuna davet et", on_close,
+        Modal { title: "{server_name} {w.own_dat} davet et", on_close,
             div { class: "stack",
                 label { "Davet bağlantısı"
                     div { class: "row",
