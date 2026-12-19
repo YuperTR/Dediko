@@ -628,3 +628,50 @@ kbd { padding: .1em .5em; font: inherit; font-size: .85em; background: var(--sur
 .switch-list button:is(:hover, .active) { background: var(--surface-2); }
 .switch-list small { margin-left: auto; }
 .switch-icon { width: 26px; display: grid; place-items: center; color: var(--muted); }
+
+/* ---- Sesli ve görüntülü arama (13. gün) ---- */
+.call-button {
+  width: 44px; height: 44px; padding: 0; flex-shrink: 0; display: grid; place-items: center; border-radius: 50%;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--fg);
+}
+.call-button.off { background: var(--fg); color: var(--bg); }
+.call-button.hang { background: var(--err); border-color: var(--err); color: #fff; }
+.call-button.answer { background: #2b9a63; border-color: #2b9a63; color: #fff; }
+.call-incoming {
+  position: fixed; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 70; width: min(440px, calc(100vw - 1.5rem));
+  display: flex; align-items: center; gap: .8rem; padding: .9rem 1rem; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; box-shadow: 0 12px 40px rgb(0 0 0 / .45);
+}
+.call-incoming .member-text { flex: 1; }
+.call-window {
+  position: fixed; z-index: 45; display: flex; flex-direction: column; overflow: hidden; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 40px rgb(0 0 0 / .45);
+}
+.call-window header { display: flex; align-items: center; gap: .6rem; padding: .6rem .8rem; }
+.call-window header .member-text { flex: 1; }
+.call-stage { flex: 1; min-height: 0; display: flex; gap: .6rem; padding: 0 .8rem; position: relative; }
+.call-tile { flex: 1; min-width: 0; position: relative; display: grid; place-items: center; overflow: hidden; border-radius: 10px; background: var(--surface-2); }
+.call-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+.call-tile video.off { opacity: 0; pointer-events: none; }
+.call-tile.own video { transform: scaleX(-1); }
+.call-name { position: absolute; left: .5rem; bottom: .5rem; display: inline-flex; align-items: center; gap: .3rem; padding: .15em .6em; font-size: .8em; border-radius: 6px; background: rgb(0 0 0 / .6); color: #fff; }
+.call-controls { display: flex; justify-content: center; gap: .8rem; padding: .7rem; }
+/* Sunucu düzeni: yan yana iki geniş kutu, sohbetin üstünde. */
+.call-server { top: 56px; left: 50%; transform: translateX(-50%); width: min(760px, calc(100vw - 2rem)); height: 340px; }
+.call-server.with-video { height: 420px; }
+@media (min-width: 1100px) { .call-server:not(.minimized) { left: calc(50% + 160px); } }
+/* Sohbet düzeni: telefondaki gibi; karşı taraf büyük, kendin köşede. */
+.call-chat { inset: 0; margin: auto; width: min(460px, 100vw); height: min(680px, 100vh); border-radius: 18px; }
+.call-chat.with-video { width: min(860px, 100vw); }
+.call-chat header { text-align: center; }
+.call-chat .call-tile.own { position: absolute; right: 1.4rem; bottom: .6rem; width: 130px; height: 96px; border: 2px solid var(--surface); }
+.call-chat .call-tile.own .avatar { transform: scale(.55); }
+/* Çalışma alanı düzeni: kenar çubuğunun altında küçük bir kart. */
+.call-workspace { left: 76px; bottom: 12px; width: 320px; height: 236px; }
+.call-workspace.with-video { width: 420px; height: 320px; }
+.call-workspace .avatar { transform: scale(.75); }
+.call-window.minimized { inset: auto 1rem 5.500rem auto; margin: 0; transform: none; width: 270px; height: auto; border-radius: 12px; }
+.call-window.minimized .call-stage { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.call-window.minimized .call-controls { padding-top: 0; }
+.call-window.minimized .call-button { width: 36px; height: 36px; }
+@media (max-width: 700px) { .call-workspace, .call-workspace.with-video { left: 8px; right: 8px; width: auto; } }

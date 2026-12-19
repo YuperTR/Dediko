@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Category, Channel, Conversation, Me, Member, Message, NotifyLevel, Poll, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary};
+use crate::{CallMessage, Category, Channel, Conversation, Me, Member, Message, NotifyLevel, Poll, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
@@ -31,6 +31,9 @@ pub enum ServerEvent {
     ReadReceipt { channel_id: Uuid, user_id: Uuid, message_id: Uuid },
     /// Bildirim tercihim değişti (diğer sekmelerim için). `None`: ayrı tercih yok.
     NotifyUpdated { target_id: Uuid, level: Option<NotifyLevel> },
+
+    /// Birebir aramanın sinyali; gönderenin kendi sekmelerine de gider.
+    Call { conversation_id: Uuid, from: Uuid, message: CallMessage },
 
     /// Kullanıcının başkalarına görünen durumu değişti (bağlandı, ayrıldı, durum seçti).
     PresenceUpdated { user_id: Uuid, presence: Presence, custom_status: Option<String> },
@@ -73,7 +76,7 @@ pub enum ServerEvent {
     MemberLeft { server_id: Uuid, user_id: Uuid },
 }
 
-/// İstemciden sunucuya. Şimdilik boş; "yazıyor..." (P1) buraya eklenecek.
+/// İstemciden sunucuya. İstemci her şeyi REST ile gönderir; bu yol şimdilik boş.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum ClientEvent {

@@ -33,6 +33,7 @@ pub fn HeaderTools() -> Element {
     let mut panel = use_store().panel;
     rsx! {
         div { class: "header-tools",
+            if let Some((id, None)) = place { super::CallButtons { conversation: id } }
             for (tab, glyph, title) in [(PanelTab::Pins, Glyph::Pin, ts!("Sabitlenen mesajlar", "Pinned messages")), (PanelTab::Search, Glyph::Search, ts!("Mesajlarda ara", "Search messages"))] {
                 button { key: "{title}", class: if panel() == Some(tab) { "icon-button active" } else { "icon-button" }, title, aria_pressed: panel() == Some(tab),
                     onclick: move |_| panel.set(if panel() == Some(tab) { None } else { Some(tab) }),

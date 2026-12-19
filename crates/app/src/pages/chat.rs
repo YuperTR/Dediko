@@ -132,7 +132,7 @@ pub fn ChannelChat(channel: Channel) -> Element {
     let standing = store.my_standing(channel.server_id).unwrap_or_default();
     let silenced = standing.is_silenced(Utc::now()) && !permissions.has(Perm::Administrator);
     let disabled = if channel.kind == ChannelKind::Voice {
-        Some(ts!("Sesli kanallarda mesajlaşma yok. Sesli görüşme ilerleyen günlerde eklenecek.", "Voice channels have no text chat. Voice rooms will be added later.").to_string())
+        Some(ts!("Sesli kanallarda mesajlaşma yok. Sesli kanallar 2. dönemde eklenecek; birebir sohbetlerde arama yapabilirsin.", "Voice channels have no text chat. Voice rooms will be added later; you can call people in direct messages.").to_string())
     } else if silenced {
         Some(match standing.timeout_until {
             Some(t) if !standing.muted => t!("Zaman aşımındasın: {} tarihine kadar okuyabilir ama yazamazsın.", "You're timed out: you can read but not write until {}.",

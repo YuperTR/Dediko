@@ -159,6 +159,7 @@ fn RequireAuth() -> Element {
         Session::User(_) => rsx! {
             Realtime {}
             pages::Shortcuts {}
+            pages::CallOverlay {}
             Outlet::<Route> {}
         },
         Session::Error(msg) => rsx! {

@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 12. günün sonu.
+> Son güncelleme: 13. günün sonu.
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -27,8 +27,8 @@
 | 10 | ✅ | Roller, izinler, özel kanallar, kanal izinleri, moderasyon, @rol anması |
 | 11 | ✅ | Arama, sabitleme, kayıtlı mesajlar, grup sohbeti, iletme, anket, bağlantı önizlemesi, dosyalar sekmesi |
 | 12 | ✅ | Bildirimler, sessize alma, yazıyor, okundu, İngilizce, kısayollar, hesap silme |
-| **13** | **sıradaki** | **P2: birebir sesli ve görüntülü arama** |
-| 14 | | Hata düzeltme, demo verisi, prova |
+| 13 | ✅ | P2: birebir sesli ve görüntülü arama |
+| **14** | **sıradaki** | **Hata düzeltme, demo verisi, prova** |
 
 Ayrıntılı özellik listesi ve öncelikler (P0/P1/P2) [PROJE.md](PROJE.md)'nin 4. bölümünde.
 
@@ -93,6 +93,7 @@ crates/
 - **Bildirim tercihi:** önce kanal/sohbet, sonra sunucu, sonra genel ayar (`Store::notify_level`). Tarayıcı izni ve açık/kapalı seçimi tarayıcıya özeldir (`localStorage: dediko-notify`). Sessiz kanal sayaçta görünmez, anmalar görünür.
 - **Okundu bilgisi** sadece DM ve gruplarda, iki taraf da açtıysa. **Yazıyor** en fazla 3 saniyede bir gönderilir, 6 saniye görünür.
 - **Hesap silme:** kişi "Silinmiş kullanıcı" olur, mesajları kalır. Sunucu sahibiyse önce sunucuyu silmesi gerekir.
+- **Arama** ([crates/app/src/pages/call.rs](crates/app/src/pages/call.rs), [crates/app/assets/call.js](crates/app/assets/call.js)): kararlar Rust'ta, WebRTC'ye dokunan küçük kısım JS'te. Ses ve görüntü tarayıcılar arasında doğrudan akar; sunucu sadece sinyalleri taşır (`POST /api/calls/{sohbet}`, `ServerEvent::Call`), hiçbir şey saklamaz. Sadece birebir sohbette. STUN/TURN sunucusu tanımlı değil: aynı bilgisayarda ve aynı yerel ağda çalışır, internet üzerinden çalışması 2. dönemde yayınla birlikte eklenecek. Tarayıcı kamera ve mikrofonu sadece `localhost` ya da HTTPS'te açar.
 - **Kısayollar** [crates/app/src/pages/shortcuts.rs](crates/app/src/pages/shortcuts.rs) içinde.
 - **Türkçe:** Kök elemana `lang` atanıyor, böylece CSS büyük harf dönüşümü "SESLİ" doğru çıkıyor. Kanal adları "Genel Sohbet" → "genel-sohbet" (I→ı, İ→i kuralıyla).
 

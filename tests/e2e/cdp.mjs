@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export async function launch(out) {
-  const proc = spawn('chromium', ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${out}/chr-e2e`,
+  const proc = spawn('chromium', ['--headless=new', '--disable-gpu', '--no-first-run', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${out}/chr-e2e`,
     '--remote-debugging-port=9333', '--window-size=1280,800', 'about:blank'], { stdio: 'ignore' });
   let ver;
   for (let i = 0; i < 50 && !ver; i++) { await sleep(200); try { ver = await (await fetch('http://127.0.0.1:9333/json/version')).json(); } catch {} }

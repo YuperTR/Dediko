@@ -49,12 +49,13 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Çalışma alanı düzeni: kanallar ve DM'ler tek kenar çubuğunda, kanal ayrıntıları paneli
 - Düzeni kayıtta seçme, ayarlardan istediğin an değiştirme
 - Tarayıcı bildirimleri, sessize alma, "yazıyor" ve okundu bilgisi
+- Birebir sesli ve görüntülü arama
 - Türkçe ve İngilizce arayüz, klavye kısayolları, hızlı geçiş (Ctrl+K)
 - Açık ve koyu tema, yazı boyutu ve sıkışık görünüm
 
 **Sırada**
 
-- Sesli ve görüntülü arama
+- Sesli kanallar ve grup araması
 - Masaüstü ve mobil uygulamalar
 
 ## Kurulum

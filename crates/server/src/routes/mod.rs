@@ -1,5 +1,6 @@
 mod attachments;
 mod auth;
+mod calls;
 mod channels;
 mod groups;
 mod health;
@@ -79,6 +80,7 @@ pub fn router(state: AppState) -> Router {
         .route("/channels/{id}/messages", get(messages::list).post(messages::send))
         .route("/channels/{id}/read", put(messages::mark_read))
         .route("/channels/{id}/reads", get(messages::reads))
+        .route("/calls/{id}", post(calls::signal))
         .route("/channels/{id}/typing", post(messages::typing))
         .route("/unread", get(messages::unread))
         .route("/messages/{id}", patch(messages::edit).delete(messages::delete))

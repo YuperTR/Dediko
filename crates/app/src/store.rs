@@ -177,6 +177,7 @@ impl Store {
 
     /// Çıkışta her şeyi unut.
     pub fn clear(mut self) {
+        crate::pages::reset_call();
         self.servers.set(Vec::new());
         self.pending.set(HashMap::new());
         self.servers_loaded.set(false);
@@ -740,7 +741,10 @@ impl Store {
     }
 
     pub fn open_message(mut self, server_id: Option<Uuid>, channel_id: Uuid, message_id: Uuid) {
-        self.jump.set(Some((channel_id, message_id)));
+        // Arama bildiriminde mesaj yoktur; sadece sohbet açılır.
+        if !message_id.is_nil() {
+            self.jump.set(Some((channel_id, message_id)));
+        }
         let nav = navigator();
         match server_id {
             Some(id) => nav.push(Route::ChannelPage { id, channel: channel_id }),
@@ -750,7 +754,7 @@ impl Store {
 
     /// Mesaj gönderir. Onay gelene kadar "gönderiliyor" olarak görünür.
     pub fn send_message(mut self, channel_id: Uuid, content: String, reply_to: Option<Uuid>, files: Vec<Attachment>) {
-        let nonce = Uuid::from_u128(js_random_u128());
+        let nonce = new_id();
         let request = SendMessage { content, nonce: Some(nonce), reply_to, attachments: files.iter().map(|f| f.id).collect(), poll: None };
         self.pending
             .write()
@@ -877,6 +881,7 @@ impl Store {
                     None => map.remove(&target_id),
                 };
             }
+            ServerEvent::Call { conversation_id, from, message } => crate::pages::on_call_signal(self, conversation_id, from, message),
             ServerEvent::ReadUpdated { channel_id, message_id } => {
                 if self.unread.peek().get(&channel_id).is_some_and(|u| u.last_id <= message_id) {
                     self.unread.write().remove(&channel_id);
@@ -1043,7 +1048,7 @@ fn sort_conversations(list: &mut [Conversation]) {
 
 /// Bildirimler bu tarayıcıda açıldıysa (`pages/notifications.rs`) gösterir.
 /// Aynı mesajın bildirimi, birden çok sekme açık olsa da bir kez görünür (`tag`).
-fn show_notification(title: &str, body: &str, tag: Uuid, open: &(Option<Uuid>, Uuid, Uuid)) {
+pub fn show_notification(title: &str, body: &str, tag: Uuid, open: &(Option<Uuid>, Uuid, Uuid)) {
     let data = serde_json::json!([title, body, tag, open]);
     document::eval(&format!(
         "const [title, body, tag, open] = {data};
@@ -1064,6 +1069,10 @@ async fn futures_join<A, B>(a: impl std::future::Future<Output = A>, b: impl std
 
 /// Mesaj nonce'u için benzersiz 128 bit. Gizli olması gerekmiyor, sadece
 /// çakışmaması yeterli: zaman + rastgele.
+pub fn new_id() -> Uuid {
+    Uuid::from_u128(js_random_u128())
+}
+
 fn js_random_u128() -> u128 {
     #[cfg(target_arch = "wasm32")]
     let (time, r1, r2) = (js_sys::Date::now(), js_sys::Math::random(), js_sys::Math::random());

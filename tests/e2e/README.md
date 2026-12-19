@@ -23,6 +23,7 @@ tests/e2e/run.sh --restart  # ayrıca sunucuyu kapatıp açar, yeniden bağlanma
 | `api_roles.mjs`, `ui_roles.mjs` | Roller, izinler, özel kanallar, susturma, atma, yasaklama |
 | `api_extras.mjs`, `ui_extras.mjs` | Arama, sabitleme, kayıtlılar, anket, iletme, gruplar, önizleme, dosyalar |
 | `api_settings.mjs`, `ui_settings.mjs` | Bildirim tercihleri, yazıyor, okundu, kısayollar, İngilizce, hesap silme |
+| `api_calls.mjs`, `ui_calls.mjs` | Sesli ve görüntülü arama (sahte kamera ve mikrofonla gerçek bağlantı) |
 | `ui_layout_server.mjs` | Sunucu düzeninin kendi parçaları |
 | `ui_layout_chat.mjs` | Sohbet düzeni: liste, balonlar, topluluk, ayarlar, dar ekran |
 | `ui_layout_workspace.mjs` | Çalışma alanı düzeni, kayıtta düzen seçimi, üç düzen ve iki tema arasında geçiş |

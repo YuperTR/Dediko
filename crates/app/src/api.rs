@@ -4,7 +4,7 @@ use shared::t;
 use reqwest::{Method, RequestBuilder};
 use serde::{Serialize, de::DeserializeOwned};
 use shared::{
-    ApiError, Attachment, Ban, BanMember, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateGroup, CreateInvite, CreateRole, CreateServer, DeleteAccount, EditMessage, ForwardMessage,
+    ApiError, Attachment, Ban, BanMember, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateGroup, CreateInvite, CreateRole, CreateServer, CallMessage, DeleteAccount, EditMessage, ForwardMessage,
     Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, MuteMember, NotifyLevel, NotifyOverride, OpenConversation, Poll, PublicUser, Reaction, ReadReceipt, RegisterRequest, Relationship,
     Role, RoleOrder, SearchQuery, SendMessage, ServerDetail, SetNotify, ServerSummary, Unread,
     UpdateCategory, UpdateChannel, UpdateGroup, UpdateProfile, UpdateRole, UpdateServer, UpdateSettings, UpdateStatus, UploadQuery, UserSearchQuery, Vote,
@@ -341,6 +341,16 @@ pub async fn reads(channel_id: Uuid) -> ApiResult<Vec<ReadReceipt>> {
 
 pub async fn delete_account(password: String) -> ApiResult<()> {
     send_empty(request(Method::POST, "/users/me/delete").json(&DeleteAccount { password })).await
+}
+
+// ---- Arama ----
+
+pub fn call_url(conversation_id: Uuid) -> String {
+    format!("{API_BASE}/api/calls/{conversation_id}")
+}
+
+pub async fn call_signal(conversation_id: Uuid, message: &CallMessage) -> ApiResult<()> {
+    send_empty(request(Method::POST, &format!("/calls/{conversation_id}")).json(message)).await
 }
 
 // ---- Gruplar ----
