@@ -8,6 +8,7 @@ use crate::{
     components::{Avatar, local_time},
     pages::{MessageActions, MessageContent, Reactions, ReplyQuote},
     session::use_session,
+    store::use_store,
 };
 
 #[component]
@@ -15,6 +16,7 @@ pub fn FlatMessage(message: Message, grouped: bool, mine: bool) -> Element {
     let time = local_time(message.created_at, "%H:%M");
     let full_time = local_time(message.created_at, "%d.%m.%Y %H:%M");
     let name = message.author.name().to_string();
+    let role = use_store().role_style(message.server_id, message.author.id);
     let session = use_session();
     let mentioned = session.read().me().is_some_and(|me| message.mentions(me.id));
     let class = super::message_class(&[(grouped, "grouped"), (mine, "mine"), (mentioned, "mentioned")]);
@@ -31,7 +33,7 @@ pub fn FlatMessage(message: Message, grouped: bool, mine: bool) -> Element {
             div { class: "message-body",
                 if !grouped {
                     header { class: "message-header",
-                        span { class: "message-author", "{name}" }
+                        span { class: if role.is_some() { "message-author role-color" } else { "message-author" }, style: role, "{name}" }
                         time { class: "muted", title: "{full_time}", "{time}" }
                     }
                 }

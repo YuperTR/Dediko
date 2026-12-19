@@ -1,7 +1,7 @@
 //! Sol kenar çubuğu: sunucudayken kanallar, dışarıdayken DM'ler; altta kullanıcı paneli.
 
 use dioxus::prelude::*;
-use shared::{Category, Channel, Conversation, ServerDetail};
+use shared::{Category, Channel, Conversation, Perm, ServerDetail};
 use uuid::Uuid;
 
 use super::super::ServerMenu;
@@ -10,7 +10,7 @@ use crate::{
     components::{Avatar, CountBadge, Glyph, Icon, Menu, presence_of},
     pages::{Dialog, StatusPicker, channel_glyph},
     session::use_session,
-    store::use_store,
+    store::{Rights, use_store},
 };
 
 /// Ana sayfa, arkadaşlar ve DM'ler: solda sohbet listesi.
@@ -78,7 +78,7 @@ fn ConversationItem(conversation: Conversation, active: bool, my_id: Option<Uuid
 }
 
 #[component]
-pub fn ChannelSidebar(server: ServerDetail, active: Option<Uuid>, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
+pub fn ChannelSidebar(server: ServerDetail, active: Option<Uuid>, rights: Rights, dialog: Signal<Option<Dialog>>) -> Element {
     let mut menu = use_signal(|| false);
 
     rsx! {
@@ -89,20 +89,22 @@ pub fn ChannelSidebar(server: ServerDetail, active: Option<Uuid>, is_owner: bool
                     span { class: "ellipsis", "{server.name}" }
                     Icon { glyph: Glyph::Chevron, size: 16 }
                 }
-                button { class: "icon-button", title: "Arkadaşlarını davet et", onclick: move |_| dialog.set(Some(Dialog::Invite)),
-                    Icon { glyph: Glyph::Invite }
+                if rights.can(Perm::CreateInvite) {
+                    button { class: "icon-button", title: "Arkadaşlarını davet et", onclick: move |_| dialog.set(Some(Dialog::Invite)),
+                        Icon { glyph: Glyph::Invite }
+                    }
                 }
                 if menu() {
-                    ServerMenu { server_id: server.id, is_owner, dialog, on_close: move |_| menu.set(false) }
+                    ServerMenu { server_id: server.id, rights, dialog, on_close: move |_| menu.set(false) }
                 }
             }
             nav { class: "channel-list", aria_label: "Kanallar",
                 for c in server.channels_in(None).cloned() {
-                    ChannelItem { key: "{c.id}", channel: c, active, is_owner, dialog }
+                    ChannelItem { key: "{c.id}", channel: c, active, rights, dialog }
                 }
                 for cat in server.categories.iter().cloned() {
                     CategoryGroup { key: "{cat.id}", channels: server.channels_in(Some(cat.id)).cloned().collect::<Vec<_>>(),
-                        category: cat, active, is_owner, dialog }
+                        category: cat, active, rights, dialog }
                 }
             }
             UserPanel {}
@@ -116,7 +118,7 @@ fn CategoryGroup(
     category: Category,
     channels: Vec<Channel>,
     active: Option<Uuid>,
-    is_owner: bool,
+    rights: Rights,
     dialog: Signal<Option<Dialog>>,
 ) -> Element {
     let store = use_store();
@@ -135,7 +137,7 @@ fn CategoryGroup(
                     Icon { glyph: Glyph::Chevron, size: 12 }
                     span { "{category.name}" }
                 }
-                if is_owner {
+                if rights.can(Perm::ManageChannels) {
                     span { class: "hover-actions",
                         button { class: "icon-button", title: "Kategoriyi düzenle",
                             onclick: move |_| dialog.set(Some(Dialog::EditCategory(category.clone()))),
@@ -147,14 +149,14 @@ fn CategoryGroup(
                 }
             }
             for c in channels.into_iter().filter(|c| !is_collapsed || active == Some(c.id) || store.unread_in(c.id).0 > 0) {
-                ChannelItem { key: "{c.id}", channel: c, active, is_owner, dialog }
+                ChannelItem { key: "{c.id}", channel: c, active, rights, dialog }
             }
         }
     }
 }
 
 #[component]
-fn ChannelItem(channel: Channel, active: Option<Uuid>, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
+fn ChannelItem(channel: Channel, active: Option<Uuid>, rights: Rights, dialog: Signal<Option<Dialog>>) -> Element {
     let (unread, mentions) = use_store().unread_in(channel.id);
     let class = super::super::channel_class(active == Some(channel.id), unread);
     rsx! {
@@ -165,7 +167,7 @@ fn ChannelItem(channel: Channel, active: Option<Uuid>, is_owner: bool, dialog: S
                 if channel.is_private { span { title: "Özel kanal", Icon { glyph: Glyph::Lock, size: 13 } } }
                 CountBadge { count: mentions, label: "mesajda anıldın" }
             }
-            if is_owner {
+            if rights.can(Perm::ManageChannels) {
                 button { class: "icon-button hover-actions", title: "Kanalı düzenle",
                     onclick: move |_| dialog.set(Some(Dialog::EditChannel(channel.clone()))),
                     Icon { glyph: Glyph::Pencil, size: 14 } }

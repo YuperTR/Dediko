@@ -3,17 +3,16 @@
 
 use dioxus::prelude::*;
 use shared::{
-    Category, Channel, ChannelKind, CreateCategory, CreateChannel, CreateInvite,
-    ServerDetail, UpdateCategory, UpdateChannel,
+    Category, Channel, ChannelKind, CreateCategory, CreateChannel, CreateInvite, Override, ServerDetail, UpdateCategory, UpdateChannel,
 };
 
 use uuid::Uuid;
 
+use super::roles::ChannelAccess;
 use crate::{
     Route, api,
     components::{ErrorBox, Glyph, Icon, Modal, copy_to_clipboard},
     layouts::{ServerView, use_ui, use_words},
-    session::use_session,
     store::{Event, use_store},
 };
 
@@ -42,9 +41,7 @@ pub fn channel_glyph(kind: ChannelKind) -> Glyph {
 
 #[component]
 pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
-    let session = use_session();
     let store = use_store();
-    let my_id = session.read().me().map(|m| m.id);
     let dialog = use_signal(|| None::<Dialog>);
     let nav = navigator();
     let open_first = use_ui().opens_first_channel();
@@ -90,11 +87,11 @@ pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
         return rsx! { div { class: "pane-message muted", "Yükleniyor..." } };
     };
     let members = store.members.read().get(&id).cloned().unwrap_or_default();
-    let is_owner = my_id == Some(server.owner_id);
+    let rights = store.rights(id);
     let active = channel.and_then(|cid| server.channels.iter().find(|c| c.id == cid).cloned());
 
     rsx! {
-        ServerView { server: server.clone(), members, active, is_owner, dialog }
+        ServerView { server: server.clone(), members, active, rights, dialog }
         ServerDialogs { server, dialog }
     }
 }
@@ -118,7 +115,7 @@ pub fn ServerDialogs(server: ServerDetail, dialog: Signal<Option<Dialog>>) -> El
                 CreateCategoryModal { server_id: server.id, on_close: close, on_done: close }
             },
             Some(Dialog::EditChannel(c)) => rsx! {
-                EditChannelModal { channel: c, categories: server.categories.clone(), on_close: close, on_done: close }
+                EditChannelModal { channel: c, server: server.clone(), on_close: close, on_done: close }
             },
             Some(Dialog::EditCategory(c)) => rsx! {
                 EditCategoryModal { category: c, on_close: close, on_done: close }
@@ -156,7 +153,8 @@ fn CreateChannelModal(
     let mut kind = use_signal(|| ChannelKind::Text);
     let mut category = use_signal(|| category);
     let mut topic = use_signal(String::new);
-    let mut is_private = use_signal(|| false);
+    let is_private = use_signal(|| false);
+    let overrides = use_signal(Vec::<Override>::new);
     let mut error = use_signal(|| None::<String>);
     let server_id = server.id;
     let store = use_store();
@@ -176,6 +174,7 @@ fn CreateChannelModal(
                 category_id: category(),
                 topic: Some(topic()),
                 is_private: is_private(),
+                overrides: overrides(),
             };
             match api::create_channel(server_id, &req).await {
                 Ok(c) => {
@@ -213,13 +212,7 @@ fn CreateChannelModal(
                 label { "Konu (isteğe bağlı)"
                     input { value: "{topic}", maxlength: 1024, oninput: move |e| topic.set(e.value()) }
                 }
-                label { class: "toggle",
-                    input { r#type: "checkbox", checked: is_private(), onchange: move |e| is_private.set(e.checked()) }
-                    div {
-                        strong { "Özel kanal" }
-                        small { class: "muted", "Sadece seçilen rollere açık olur (roller 10. günde gelecek)." }
-                    }
-                }
+                ChannelAccess { server_id, roles: server.roles.clone(), kind: kind(), is_private, overrides }
                 ErrorBox { message: error() }
                 button { class: "primary", r#type: "submit", disabled: preview().is_empty(), "Oluştur" }
             }
@@ -228,11 +221,12 @@ fn CreateChannelModal(
 }
 
 #[component]
-fn EditChannelModal(channel: Channel, categories: Vec<Category>, on_close: EventHandler<()>, on_done: EventHandler<()>) -> Element {
+fn EditChannelModal(channel: Channel, server: ServerDetail, on_close: EventHandler<()>, on_done: EventHandler<()>) -> Element {
     let mut name = use_signal(|| channel.name.clone());
     let mut topic = use_signal(|| channel.topic.clone().unwrap_or_default());
     let mut category = use_signal(|| channel.category_id);
-    let mut is_private = use_signal(|| channel.is_private);
+    let is_private = use_signal(|| channel.is_private);
+    let overrides = use_signal(|| channel.overrides.clone());
     let mut error = use_signal(|| None::<String>);
     let mut confirm_delete = use_signal(|| false);
     let id = channel.id;
@@ -248,6 +242,7 @@ fn EditChannelModal(channel: Channel, categories: Vec<Category>, on_close: Event
                 category_id: Some(category()),
                 is_private: Some(is_private()),
                 position: None,
+                overrides: Some(overrides()),
             };
             match api::update_channel(id, &req).await {
                 Ok(c) => {
@@ -284,12 +279,9 @@ fn EditChannelModal(channel: Channel, categories: Vec<Category>, on_close: Event
                     input { value: "{topic}", maxlength: 1024, oninput: move |e| topic.set(e.value()) }
                 }
                 label { "Kategori"
-                    CategorySelect { categories, value: category(), on_change: move |v| category.set(v) }
+                    CategorySelect { categories: server.categories.clone(), value: category(), on_change: move |v| category.set(v) }
                 }
-                label { class: "toggle",
-                    input { r#type: "checkbox", checked: is_private(), onchange: move |e| is_private.set(e.checked()) }
-                    strong { "Özel kanal" }
-                }
+                ChannelAccess { server_id, roles: server.roles.clone(), kind: channel.kind, is_private, overrides }
                 ErrorBox { message: error() }
                 div { class: "row spread",
                     button { class: "danger", r#type: "button", onclick: delete,

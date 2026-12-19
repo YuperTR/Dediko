@@ -3,7 +3,7 @@
 
 use chrono::{DateTime, Duration, Local, Utc};
 use dioxus::prelude::*;
-use shared::{Attachment, Channel, ChannelKind, Message, PublicUser};
+use shared::{Attachment, Channel, ChannelKind, Message, Perm, Permissions, PublicUser, Role};
 use uuid::Uuid;
 
 use super::composer::{Composer, Upload};
@@ -31,8 +31,8 @@ pub struct Chat {
     pub id: Uuid,
     server_id: Option<Uuid>,
     pub can_write: Signal<bool>,
-    /// Başkalarının mesajını silebilir mi?
-    pub can_moderate: Signal<bool>,
+    /// Buradaki izinlerim (dosya, tepki, @herkes, mesaj silme).
+    permissions: Signal<Permissions>,
     pub replying: Signal<Option<Message>>,
     pub editing: Signal<Option<Uuid>>,
     pub deleting: Signal<Option<Message>>,
@@ -53,6 +53,16 @@ impl Chat {
             Some(id) => store.members.read().get(&id).map(|l| l.iter().map(|m| m.user.clone()).collect()).unwrap_or_default(),
             None => store.conversations.read().iter().find(|c| c.id == self.id).map(|c| c.members.clone()).unwrap_or_default(),
         }
+    }
+
+    pub fn can(self, p: Perm) -> bool {
+        self.permissions.read().has(p)
+    }
+
+    /// Burada anılabilecek roller.
+    pub fn roles(self, store: Store) -> Vec<Role> {
+        let Some(id) = self.server_id.filter(|_| self.can(Perm::MentionEveryone)) else { return vec![] };
+        store.details.read().get(&id).map(|d| d.roles.iter().filter(|r| !r.is_default()).cloned().collect()).unwrap_or_default()
     }
 
     /// Yazma kutusunun üstünde kısa bir uyarı gösterir.
@@ -96,11 +106,26 @@ impl Chat {
 
 /// Sunucu kanalındaki sohbet.
 #[component]
-pub fn ChannelChat(channel: Channel, can_write: bool) -> Element {
+pub fn ChannelChat(channel: Channel) -> Element {
+    let store = use_store();
+    let permissions = store.channel_permissions(&channel);
+    let standing = store.my_standing(channel.server_id).unwrap_or_default();
+    let silenced = standing.is_silenced(Utc::now()) && !permissions.has(Perm::Administrator);
     let disabled = if channel.kind == ChannelKind::Voice {
         Some("Sesli kanallarda mesajlaşma yok. Sesli görüşme ilerleyen günlerde eklenecek.".to_string())
-    } else if !can_write {
-        Some("Bu kanala sadece yetkililer yazabilir.".to_string())
+    } else if silenced {
+        Some(match standing.timeout_until {
+            Some(t) if !standing.muted => format!(
+                "Zaman aşımındasın: {} tarihine kadar okuyabilir ama yazamazsın.",
+                crate::components::local_time(t, "%d.%m.%Y %H:%M")
+            ),
+            _ => "Susturuldun: mesajları okuyabilir ama yazamazsın.".to_string(),
+        })
+    } else if !shared::can_write(permissions, channel.kind) {
+        Some(match channel.kind {
+            ChannelKind::Announcement => "Bu kanala sadece yetkililer yazabilir.".to_string(),
+            _ => "Bu kanala yazma iznin yok.".to_string(),
+        })
     } else {
         None
     };
@@ -114,7 +139,7 @@ pub fn ChannelChat(channel: Channel, can_write: bool) -> Element {
             intro_title: "#{channel.name} kanalına hoş geldin!",
             intro_text,
             placeholder: "#{channel.name} kanalına mesaj gönder",
-            disabled, show_author: true }
+            disabled, permissions, show_author: true }
     }
 }
 
@@ -129,19 +154,16 @@ pub fn ChatView(
     intro_text: String,
     placeholder: String,
     disabled: Option<String>,
+    permissions: Permissions,
     show_author: bool,
 ) -> Element {
     let store = use_store();
-    let session = use_session();
     let can_write = disabled.is_none();
-    let my_id = session.read().me().map(|m| m.id);
-    // TODO(10. gün): "mesajları yönet" izni.
-    let can_moderate = server_id.is_some_and(|s| store.details.read().get(&s).is_some_and(|d| Some(d.owner_id) == my_id));
     let mut chat = use_context_provider(|| Chat {
         id,
         server_id,
         can_write: Signal::new(can_write),
-        can_moderate: Signal::new(can_moderate),
+        permissions: Signal::new(permissions),
         replying: Signal::new(None),
         editing: Signal::new(None),
         deleting: Signal::new(None),
@@ -152,9 +174,9 @@ pub fn ChatView(
         divider: Signal::new(None),
         at_bottom: Signal::new(true),
     });
-    use_effect(use_reactive!(|can_write, can_moderate| {
+    use_effect(use_reactive!(|can_write, permissions| {
         chat.can_write.set(can_write);
-        chat.can_moderate.set(can_moderate);
+        chat.permissions.set(permissions);
     }));
     use_mark_read(chat);
 
@@ -176,7 +198,7 @@ pub fn ChatView(
         div { class: "chat",
             ondragstart: move |_| own_drag.set(true),
             ondragend: move |_| own_drag.set(false),
-            ondragenter: move |e| { e.prevent_default(); if can_write && !own_drag() { dragging.set(true) } },
+            ondragenter: move |e| { e.prevent_default(); if can_write && chat.can(Perm::AttachFiles) && !own_drag() { dragging.set(true) } },
             ondragover: move |e| e.prevent_default(),
             ondrop: move |e| e.prevent_default(),
             match entry {

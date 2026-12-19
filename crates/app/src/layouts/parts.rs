@@ -1,7 +1,7 @@
 //! Birden fazla düzenin kullandığı parçalar.
 
 use dioxus::prelude::*;
-use shared::{Member, Presence};
+use shared::{Member, Perm, Presence};
 use uuid::Uuid;
 
 use super::{cap, use_words};
@@ -9,11 +9,12 @@ use crate::{
     Route,
     components::{Avatar, Glyph, Icon, Menu},
     pages::{Dialog, ProfileModal},
+    store::{Rights, use_store},
 };
 
 /// Sunucu adına tıklayınca açılan menü.
 #[component]
-pub fn ServerMenu(server_id: Uuid, is_owner: bool, dialog: Signal<Option<Dialog>>, on_close: EventHandler<()>) -> Element {
+pub fn ServerMenu(server_id: Uuid, rights: Rights, dialog: Signal<Option<Dialog>>, on_close: EventHandler<()>) -> Element {
     let w = use_words();
     let nav = navigator();
     let mut open = move |d: Dialog| {
@@ -22,14 +23,16 @@ pub fn ServerMenu(server_id: Uuid, is_owner: bool, dialog: Signal<Option<Dialog>
     };
     rsx! {
         Menu { label: "{cap(w.base)} menüsü", on_close,
-            button { onclick: move |_| open(Dialog::Invite), Icon { glyph: Glyph::Invite, size: 18 } "Davet et" }
-            if is_owner {
+            if rights.can(Perm::CreateInvite) {
+                button { onclick: move |_| open(Dialog::Invite), Icon { glyph: Glyph::Invite, size: 18 } "Davet et" }
+            }
+            if rights.can(Perm::ManageChannels) {
                 button { onclick: move |_| open(Dialog::CreateChannel(None)), Icon { glyph: Glyph::Plus, size: 18 } "Kanal oluştur" }
                 button { onclick: move |_| open(Dialog::CreateCategory), Icon { glyph: Glyph::Folder, size: 18 } "Kategori oluştur" }
             }
             button { onclick: move |_| { nav.push(Route::ServerSettingsPage { id: server_id }); },
-                Icon { glyph: if is_owner { Glyph::Gear } else { Glyph::Door }, size: 18 }
-                if is_owner { "{cap(w.base)} ayarları" } else { "{cap(w.abl)} ayrıl" }
+                Icon { glyph: if rights.has_settings() { Glyph::Gear } else { Glyph::Door }, size: 18 }
+                if rights.has_settings() { "{cap(w.base)} ayarları" } else { "{cap(w.abl)} ayrıl" }
             }
         }
     }
@@ -37,8 +40,9 @@ pub fn ServerMenu(server_id: Uuid, is_owner: bool, dialog: Signal<Option<Dialog>
 
 /// Çevrimiçi ve çevrimdışı diye ayrılmış üyeler. Tıklayınca profil açılır.
 #[component]
-pub fn MemberGroups(members: Vec<Member>) -> Element {
+pub fn MemberGroups(server_id: Uuid, members: Vec<Member>) -> Element {
     let w = use_words();
+    let store = use_store();
     // Id tutulur ki pencere açıkken profil değişirse güncel hali görünsün.
     let mut profile = use_signal(|| None::<Uuid>);
     let selected = members.iter().find(|m| Some(m.user.id) == profile()).map(|m| m.user.clone());
@@ -56,9 +60,12 @@ pub fn MemberGroups(members: Vec<Member>) -> Element {
                             Avatar { name: m.name().to_string(), url: m.user.avatar_url.clone(), size: 32, presence: m.user.presence }
                             div { class: "member-text",
                                 span { class: "member-name",
-                                    "{m.name()}"
-                                    if m.is_owner {
+                                    RoleName { style: store.role_style(Some(server_id), m.user.id), name: m.name().to_string() }
+                                    if m.standing.is_owner {
                                         span { class: "owner-badge", title: "{cap(w.base)} sahibi", Icon { glyph: Glyph::Crown, size: 14 } }
+                                    }
+                                    if m.standing.is_silenced(chrono::Utc::now()) {
+                                        span { class: "muted-badge", title: "Susturuldu", Icon { glyph: Glyph::Muted, size: 14 } }
                                     }
                                 }
                                 if let Some(cs) = &m.user.custom_status { small { class: "muted ellipsis", "{cs}" } }
@@ -69,7 +76,15 @@ pub fn MemberGroups(members: Vec<Member>) -> Element {
             }
         }
         if let Some(user) = selected {
-            ProfileModal { user, on_close: move |_| profile.set(None) }
+            ProfileModal { user, server_id, on_close: move |_| profile.set(None) }
         }
+    }
+}
+
+/// Üyenin adı, rolü varsa onun renginde (`Store::role_style`).
+#[component]
+pub fn RoleName(style: Option<String>, name: String) -> Element {
+    rsx! {
+        span { class: if style.is_some() { "role-color" }, style, "{name}" }
     }
 }

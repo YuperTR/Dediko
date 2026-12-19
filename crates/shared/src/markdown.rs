@@ -165,12 +165,12 @@ fn parse_inline(chars: &[char], depth: usize) -> Vec<Inline> {
         }
         if c == '@' && !after_word {
             let name: String =
-                chars[i + 1..].iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.')).collect();
-            // Cümle sonundaki nokta ada dahil değildir.
-            let name = name.trim_end_matches('.').to_string();
+                chars[i + 1..].iter().take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-')).collect();
+            // Cümle sonundaki nokta ada dahil değildir. Tire ve Türkçe harf rol adlarında olur.
+            let name = name.trim_end_matches(['.', '-']).to_string();
             if !name.is_empty() {
                 flush(&mut text, &mut out);
-                i += 1 + name.len();
+                i += 1 + name.chars().count();
                 out.push(if name.eq_ignore_ascii_case("herkes") { Inline::Everyone } else { Inline::Mention(name) });
                 continue;
             }

@@ -6,13 +6,16 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{Duration, Utc};
-use shared::{CreateInvite, Invite, InvitePreview, ServerDetail, ServerEvent};
+use shared::{CreateInvite, Invite, InvitePreview, Perm, ServerDetail, ServerEvent};
 use uuid::Uuid;
 
 use crate::{
     AppState,
     auth::AuthUser,
-    db::servers::{self, InviteRow, ServerRow},
+    db::{
+        access::Access,
+        servers::{self, InviteRow, ServerRow},
+    },
     error::{AppError, AppResult},
 };
 
@@ -38,14 +41,13 @@ fn new_code() -> AppResult<String> {
 }
 
 /// `POST /api/servers/{id}/invites`
-// TODO(10. gün): "davet oluştur" izni olan herkes oluşturabilecek; şimdilik her üye.
 pub async fn create(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(server_id): Path<Uuid>,
     Json(req): Json<CreateInvite>,
 ) -> AppResult<(StatusCode, Json<Invite>)> {
-    ServerRow::for_member(&state.db, server_id, auth.user.id).await?;
+    Access::require(&state.db, server_id, auth.user.id, Perm::CreateInvite).await?;
     if req.max_uses.is_some_and(|n| !(1..=1000).contains(&n)) {
         return Err(AppError::bad_request("invalid_max_uses", "Kullanım sınırı 1-1000 arasında olmalı."));
     }
@@ -68,9 +70,9 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(row.into_api())))
 }
 
-/// `GET /api/servers/{id}/invites`: sunucunun geçerli davetleri (sadece sahip).
+/// `GET /api/servers/{id}/invites`: sunucunun geçerli davetleri ("sunucuyu yönet" izni gerekir).
 pub async fn list(State(state): State<AppState>, auth: AuthUser, Path(server_id): Path<Uuid>) -> AppResult<Json<Vec<Invite>>> {
-    ServerRow::for_owner(&state.db, server_id, auth.user.id).await?;
+    Access::require(&state.db, server_id, auth.user.id, Perm::ManageServer).await?;
     let rows: Vec<InviteRow> = sqlx::query_as(
         "SELECT * FROM invites WHERE server_id = $1
            AND (expires_at IS NULL OR expires_at > now())
@@ -91,11 +93,11 @@ async fn find(state: &AppState, code: &str) -> AppResult<InviteRow> {
         .ok_or_else(|| AppError::not_found("Davet bulunamadı ya da silinmiş."))
 }
 
-/// `DELETE /api/invites/{code}`: daveti oluşturan ya da sunucu sahibi silebilir.
+/// `DELETE /api/invites/{code}`: daveti oluşturan ya da sunucuyu yönetebilenler silebilir.
 pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(code): Path<String>) -> AppResult<StatusCode> {
     let invite = find(&state, &code).await?;
-    let server = ServerRow::for_member(&state.db, invite.server_id, auth.user.id).await?;
-    if invite.created_by != auth.user.id && server.owner_id != auth.user.id {
+    let access = Access::load(&state.db, invite.server_id, auth.user.id).await?;
+    if invite.created_by != auth.user.id && !access.can(Perm::ManageServer) {
         return Err(AppError::forbidden("Bu daveti silemezsin."));
     }
     sqlx::query("DELETE FROM invites WHERE code = $1").bind(&code).execute(&state.db).await?;
@@ -136,6 +138,15 @@ pub async fn accept(State(state): State<AppState>, auth: AuthUser, Path(code): P
         .await?
         .ok_or_else(|| AppError::not_found("Davet bulunamadı ya da silinmiş."))?;
 
+    let banned: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM bans WHERE server_id = $1 AND user_id = $2)")
+        .bind(invite.server_id)
+        .bind(auth.user.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if banned {
+        return Err(AppError::forbidden("Bu sunucudan yasaklandın; katılamazsın."));
+    }
+
     let joined = sqlx::query(
         "INSERT INTO server_members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
     )
@@ -147,7 +158,6 @@ pub async fn accept(State(state): State<AppState>, auth: AuthUser, Path(code): P
         == 1;
 
     if joined {
-        // TODO(10. gün): yasaklı kullanıcılar katılamayacak.
         invite.check_usable().map_err(|m| AppError::new(StatusCode::GONE, "invite_unusable", m))?;
         sqlx::query("UPDATE invites SET uses = uses + 1 WHERE code = $1")
             .bind(&code)
@@ -166,5 +176,5 @@ pub async fn accept(State(state): State<AppState>, auth: AuthUser, Path(code): P
             .send_to_server(&state.db, server.id, &ServerEvent::MemberJoined { server_id: server.id, member })
             .await;
     }
-    Ok(Json(server.detail(&state.db).await?))
+    Ok(Json(super::servers::detail(&state, server.id, auth.user.id).await?))
 }

@@ -6,7 +6,7 @@
 mod sidebar;
 
 use dioxus::prelude::*;
-use shared::{Channel, ChannelKind, Member, ServerDetail};
+use shared::{Channel, Member, Perm, ServerDetail};
 
 use super::{MemberGroups, SettingsTab, cap, use_words};
 use crate::{
@@ -14,7 +14,7 @@ use crate::{
     components::{Avatar, CountBadge, Glyph, Icon, Menu, ServerIcon, presence_of},
     pages::{ChannelChat, CreateServerModal, Dialog, JoinServerModal, ServerDialogs, StatusPicker, channel_glyph},
     session::{use_servers, use_session},
-    store::{Connection, use_store},
+    store::{Connection, Rights, use_store},
 };
 
 use sidebar::Sidebar;
@@ -116,7 +116,6 @@ pub fn Shell() -> Element {
 #[component]
 pub fn HomeLayout() -> Element {
     let store = use_store();
-    let session = use_session();
     let route = use_route::<Route>();
     let dialog = use_signal(|| None::<Dialog>);
     let current = store.current_server();
@@ -128,8 +127,7 @@ pub fn HomeLayout() -> Element {
         }
     }));
     let server = current.and_then(|id| store.details.read().get(&id).cloned());
-    let my_id = session.read().me().map(|m| m.id);
-    let is_owner = server.as_ref().is_some_and(|s| Some(s.owner_id) == my_id);
+    let rights = current.map(|id| store.rights(id)).unwrap_or_default();
     let active = match route {
         Route::DmPage { id } => Some(id),
         _ => None,
@@ -137,7 +135,7 @@ pub fn HomeLayout() -> Element {
 
     rsx! {
         div { class: if matches!(route, Route::Home {}) { "panes" } else { "panes open" },
-            Sidebar { server: server.clone(), active, is_owner, dialog }
+            Sidebar { server: server.clone(), active, rights, dialog }
             section { class: "channel-view", Outlet::<Route> {} }
         }
         if let Some(server) = server { ServerDialogs { server, dialog } }
@@ -155,13 +153,13 @@ pub fn ServerView(
     server: ServerDetail,
     members: Vec<Member>,
     active: Option<Channel>,
-    is_owner: bool,
+    rights: Rights,
     dialog: Signal<Option<Dialog>>,
 ) -> Element {
     let mut details = use_signal(|| None::<Details>);
     rsx! {
         div { class: "panes open",
-            Sidebar { server: server.clone(), active: super::channel_id(&active), is_owner, dialog }
+            Sidebar { server: server.clone(), active: super::channel_id(&active), rights, dialog }
             section { class: "channel-view",
                 match active.clone() {
                     // key: kanal değişince yazma kutusu dahil her şey sıfırlansın.
@@ -182,9 +180,7 @@ pub fn ServerView(
                                     span { "{members.len()}" }
                                 }
                             }
-                            ChannelChat { channel: c.clone(),
-                                // TODO(10. gün): rol izinleri
-                                can_write: c.kind != ChannelKind::Announcement || is_owner }
+                            ChannelChat { channel: c.clone() }
                         }
                     },
                     None => rsx! { div { class: "pane-message muted", "Bir kanal seç." } },
@@ -205,8 +201,8 @@ pub fn ServerView(
                     }
                     div { class: "details-body",
                         match tab {
-                            Details::About => rsx! { About { server, channel: c, is_owner, dialog } },
-                            Details::Members => rsx! { MemberGroups { members } },
+                            Details::About => rsx! { About { server, channel: c, rights, dialog } },
+                            Details::Members => rsx! { MemberGroups { server_id: server.id, members } },
                         }
                     }
                 }
@@ -216,7 +212,7 @@ pub fn ServerView(
 }
 
 #[component]
-fn About(server: ServerDetail, channel: Channel, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
+fn About(server: ServerDetail, channel: Channel, rights: Rights, dialog: Signal<Option<Dialog>>) -> Element {
     let w = use_words();
     let category = server.categories.iter().find(|c| Some(c.id) == channel.category_id).map(|c| c.name.clone());
     rsx! {
@@ -229,8 +225,10 @@ fn About(server: ServerDetail, channel: Channel, is_owner: bool, dialog: Signal<
             dt { "{cap(w.base)}" }
             dd { "{server.name}" }
         }
-        button { onclick: move |_| dialog.set(Some(Dialog::Invite)), Icon { glyph: Glyph::Invite, size: 18 } "Kişi davet et" }
-        if is_owner {
+        if rights.can(Perm::CreateInvite) {
+            button { onclick: move |_| dialog.set(Some(Dialog::Invite)), Icon { glyph: Glyph::Invite, size: 18 } "Kişi davet et" }
+        }
+        if rights.can(Perm::ManageChannels) {
             button { onclick: move |_| dialog.set(Some(Dialog::EditChannel(channel.clone()))), Icon { glyph: Glyph::Pencil, size: 18 } "Kanalı düzenle" }
         }
     }

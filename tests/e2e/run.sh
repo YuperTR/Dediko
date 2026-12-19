@@ -26,7 +26,7 @@ statuses() { # ad, beklenen kodlar
 statuses api_auth "201 409 400 400 401 200 200 200 200 400 200 400 200 200 200 204 401 401 200 200"
 statuses api_servers "400 200 404 201 201 201 400 404 400 200 200 200 410 403 200 204 200 200 400 204 200 404 204 404 404 404"
 
-for t in api_ws api_social api_messages ui_account ui_servers ui_realtime ui_social ui_messages ui_layout_server ui_layout_chat ui_layout_workspace; do
+for t in api_ws api_social api_messages api_roles ui_account ui_servers ui_realtime ui_social ui_messages ui_roles ui_layout_server ui_layout_chat ui_layout_workspace; do
   rm -rf "$OUT/chr-e2e"
   timeout 300 node "$t.mjs" "$OUT" >"$OUT/$t.log" 2>&1
   report "$t" $?

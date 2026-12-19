@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{PublicUser, text_enum};
+use crate::{Override, PublicUser, Role, Standing, text_enum};
 
 pub const SERVER_NAME_MIN: usize = 2;
 pub const SERVER_NAME_MAX: usize = 100;
@@ -41,7 +41,7 @@ pub struct ServerSummary {
     pub owner_id: Uuid,
 }
 
-/// Bir sunucunun tüm yapısı: kategoriler ve kanallar.
+/// Bir sunucunun yapısı: kategoriler, roller ve isteyen kişinin görebildiği kanallar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ServerDetail {
     pub id: Uuid,
@@ -55,6 +55,8 @@ pub struct ServerDetail {
     pub categories: Vec<Category>,
     /// `position` sırasına göre; kategorisiz kanallar `category_id: None`
     pub channels: Vec<Channel>,
+    /// En üstteki rol önce; sonuncusu varsayılan rol (@herkes).
+    pub roles: Vec<Role>,
 }
 
 impl ServerDetail {
@@ -89,8 +91,10 @@ pub struct Channel {
     pub name: String,
     pub kind: ChannelKind,
     pub topic: Option<String>,
+    /// Özel kanalı sadece `overrides`'ta izin verilen roller (ve yöneticiler) görür.
     pub is_private: bool,
     pub position: i32,
+    pub overrides: Vec<Override>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -98,7 +102,8 @@ pub struct Member {
     pub user: PublicUser,
     pub nickname: Option<String>,
     pub joined_at: DateTime<Utc>,
-    pub is_owner: bool,
+    #[serde(flatten)]
+    pub standing: Standing,
 }
 
 impl Member {
@@ -143,6 +148,8 @@ pub struct CreateChannel {
     pub topic: Option<String>,
     #[serde(default)]
     pub is_private: bool,
+    #[serde(default)]
+    pub overrides: Vec<Override>,
 }
 
 /// Gönderilmeyen alanlar değişmez. `topic: Some("")` konuyu siler.
@@ -159,6 +166,9 @@ pub struct UpdateChannel {
     pub is_private: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<i32>,
+    /// Verilirse kanalın bütün rol izinlerinin yerine geçer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrides: Option<Vec<Override>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

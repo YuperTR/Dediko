@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::{core::spawn_forever, prelude::*};
 use shared::{
-    Attachment, Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, PublicUser, RelationKind, Relationship,
-    SendMessage, ServerDetail, ServerEvent, ServerSummary, Unread,
+    Attachment, Channel, Conversation, MESSAGE_PAGE, Member, Message, MessageQuery, Perm, Permissions, PublicUser, RelationKind,
+    Relationship, SendMessage, ServerDetail, ServerEvent, ServerSummary, Standing, Unread,
 };
 use uuid::Uuid;
 
@@ -51,6 +51,33 @@ impl ChannelMessages {
         }
         let pos = self.items.partition_point(|m| m.id < message.id);
         self.items.insert(pos, message);
+    }
+}
+
+/// Bir sunucudaki yetkilerim. Düğmeleri göstermek için; asıl kontrol sunucudadır.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Rights {
+    permissions: Permissions,
+    pub is_owner: bool,
+}
+
+impl Rights {
+    pub fn can(self, p: Perm) -> bool {
+        self.permissions.has(p)
+    }
+
+    pub fn contains(self, p: Permissions) -> bool {
+        self.permissions.contains(p)
+    }
+
+    /// Üyeler üzerinde yapabileceği bir şey var mı?
+    pub fn manages_members(self) -> bool {
+        [Perm::ManageRoles, Perm::KickMembers, Perm::BanMembers, Perm::MuteMembers].iter().any(|p| self.can(*p))
+    }
+
+    /// Ayarlarda ayrılmaktan başka yapabileceği bir şey var mı?
+    pub fn has_settings(self) -> bool {
+        self.can(Perm::ManageServer) || self.manages_members()
     }
 }
 
@@ -269,6 +296,60 @@ impl Store {
         self.relations.read().iter().filter(|r| r.kind == RelationKind::Incoming).count()
     }
 
+    /// Benim (ya da başka bir üyenin) sunucudaki rolleri ve susturması.
+    pub fn standing(self, server_id: Uuid, user_id: Uuid) -> Option<Standing> {
+        self.members.read().get(&server_id)?.iter().find(|m| m.user.id == user_id).map(|m| m.standing.clone())
+    }
+
+    pub fn my_standing(self, server_id: Uuid) -> Option<Standing> {
+        let me = self.session.read().me().map(|m| m.id)?;
+        self.standing(server_id, me)
+    }
+
+    pub fn rights(self, server_id: Uuid) -> Rights {
+        let Some(standing) = self.my_standing(server_id) else { return Rights::default() };
+        let details = self.details.read();
+        let Some(d) = details.get(&server_id) else { return Rights::default() };
+        Rights { permissions: standing.permissions(&d.roles, chrono::Utc::now()), is_owner: standing.is_owner }
+    }
+
+    /// Bir kanaldaki izinlerim.
+    pub fn channel_permissions(self, channel: &Channel) -> Permissions {
+        let Some(standing) = self.my_standing(channel.server_id) else { return Permissions::NONE };
+        let details = self.details.read();
+        details.get(&channel.server_id).map_or(Permissions::NONE, |d| standing.in_channel(&d.roles, channel, chrono::Utc::now()))
+    }
+
+    /// Üyenin adının rolünden gelen rengi; `style`'a yazılacak haliyle.
+    pub fn role_style(self, server_id: Option<Uuid>, user_id: Uuid) -> Option<String> {
+        let server_id = server_id?;
+        let standing = self.standing(server_id, user_id)?;
+        let details = self.details.read();
+        standing.color(&details.get(&server_id)?.roles).map(|c| format!("--role: {c};"))
+    }
+
+    /// Zaman aşımım bitince yazma kutusu kendiliğinden geri gelsin.
+    fn wait_for_timeout(mut self, server_id: Uuid) {
+        let Some(until) = self.my_id().and_then(|me| {
+            self.members.peek().get(&server_id)?.iter().find(|m| m.user.id == me)?.standing.timeout_until
+        }) else {
+            return;
+        };
+        spawn_forever(async move {
+            let left = (until - chrono::Utc::now()).num_milliseconds().clamp(0, 20 * 24 * 3_600_000) as u32;
+            #[cfg(target_arch = "wasm32")]
+            gloo_timers::future::TimeoutFuture::new(left + 500).await;
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = left;
+            let me = self.my_id();
+            if let Some(m) = self.members.write().get_mut(&server_id).and_then(|l| l.iter_mut().find(|m| Some(m.user.id) == me)) {
+                if m.standing.timeout_until == Some(until) && until <= chrono::Utc::now() {
+                    m.standing.timeout_until = None;
+                }
+            }
+        });
+    }
+
     fn upsert_conversation(mut self, mut c: Conversation) {
         let mut list = self.conversations.write();
         if let Some(i) = list.iter().position(|x| x.id == c.id) {
@@ -365,6 +446,7 @@ impl Store {
                 (Ok(detail), Ok(members)) => {
                     self.details.write().insert(id, detail);
                     self.members.write().insert(id, members);
+                    self.wait_for_timeout(id);
                 }
                 (Err(e), _) | (_, Err(e)) => {
                     self.errors.write().insert(id, e.message);
@@ -627,6 +709,35 @@ impl Store {
                 self.unread.write().remove(&channel_id);
             }
 
+            ServerEvent::ChannelsSynced { server_id, channels } => {
+                let old: HashSet<Uuid> =
+                    self.details.peek().get(&server_id).map(|d| d.channels.iter().map(|c| c.id).collect()).unwrap_or_default();
+                let new: HashSet<Uuid> = channels.iter().map(|c| c.id).collect();
+                self.with_detail(server_id, |d| d.channels = channels);
+                // Artık göremediğim kanallardan bir şey kalmasın.
+                self.messages.write().retain(|id, _| !old.contains(id) || new.contains(id));
+                self.unread.write().retain(|id, u| u.server_id != Some(server_id) || new.contains(id));
+                if !new.is_subset(&old) {
+                    spawn_forever(self.reload_unread());
+                }
+            }
+            ServerEvent::RolesUpdated { server_id, roles } => {
+                if let Some(list) = self.members.write().get_mut(&server_id) {
+                    for m in list {
+                        m.standing.roles.retain(|id| roles.iter().any(|r| r.id == *id));
+                    }
+                }
+                self.with_detail(server_id, |d| d.roles = roles);
+            }
+            ServerEvent::MemberUpdated { server_id, member } => {
+                let is_me = Some(member.user.id) == self.my_id();
+                if let Some(m) = self.members.write().get_mut(&server_id).and_then(|l| l.iter_mut().find(|m| m.user.id == member.user.id)) {
+                    *m = member;
+                }
+                if is_me {
+                    self.wait_for_timeout(server_id);
+                }
+            }
             ServerEvent::MemberJoined { server_id, member } => {
                 let count = self.members.write().get_mut(&server_id).map(|list| {
                     if !list.iter().any(|m| m.user.id == member.user.id) {

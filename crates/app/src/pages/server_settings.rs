@@ -1,25 +1,23 @@
-//! Sunucu ayarları: ad, ikon, davetler, silme ya da ayrılma.
+//! Sunucu ayarları: ad, ikon, roller, üyeler, yasaklılar, davetler, silme ya da ayrılma.
 
 use dioxus::prelude::*;
-use shared::{ServerDetail, UpdateServer};
+use shared::{Perm, ServerDetail, UpdateServer};
 use uuid::Uuid;
 
+use super::{moderation::{BanSettings, MemberSettings}, roles::RoleSettings};
 use crate::{
     Route, api,
     components::{ErrorBox, Glyph, ServerIcon, copy_to_clipboard, local_time, read_image},
     layouts::{SettingsFrame, SettingsTab, cap, use_words},
-    session::use_session,
     store::{Event, use_store},
 };
 
 #[component]
 pub fn ServerSettingsPage(id: Uuid) -> Element {
-    let session = use_session();
     let store = use_store();
     let nav = navigator();
     let w = use_words();
-    let mut tab = use_signal(|| 0usize);
-    let my_id = session.read().me().map(|m| m.id);
+    let mut section = use_signal(|| None::<Section>);
     use_effect(use_reactive!(|id| {
         if !store.details.read().contains_key(&id) {
             store.ensure_server(id);
@@ -38,37 +36,65 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
     let Some(server) = store.details.read().get(&id).cloned() else {
         return rsx! { main { class: "page muted", "Yükleniyor..." } };
     };
-    let is_owner = my_id == Some(server.owner_id);
+    let rights = store.rights(id);
 
-    let tabs = if is_owner {
-        vec![
-            SettingsTab::new("Genel", "Ad ve ikon", Glyph::Gear),
-            SettingsTab::new("Davetler", "Geçerli davet bağlantıları", Glyph::Invite),
-            SettingsTab::new(format!("{} sil", cap(w.acc)), "Geri alınamaz", Glyph::Trash),
-        ]
+    // Herkes sadece yetkisi olan bölümleri görür; sonuncusu sil ya da ayrıl.
+    let mut sections = vec![];
+    if rights.can(Perm::ManageServer) {
+        sections.push((Section::General, SettingsTab::new("Genel", "Ad ve ikon", Glyph::Gear)));
+    }
+    if rights.can(Perm::ManageRoles) {
+        sections.push((Section::Roles, SettingsTab::new("Roller", "Renkler ve izinler", Glyph::Shield)));
+    }
+    if rights.manages_members() {
+        sections.push((Section::Members, SettingsTab::new("Üyeler", "Rol verme, susturma, atma", Glyph::People)));
+    }
+    if rights.can(Perm::BanMembers) {
+        sections.push((Section::Bans, SettingsTab::new("Yasaklılar", "Geri dönemeyen kişiler", Glyph::Ban)));
+    }
+    if rights.can(Perm::ManageServer) {
+        sections.push((Section::Invites, SettingsTab::new("Davetler", "Geçerli davet bağlantıları", Glyph::Invite)));
+    }
+    sections.push(if rights.is_owner {
+        (Section::Delete, SettingsTab::new(format!("{} sil", cap(w.acc)), "Geri alınamaz", Glyph::Trash))
     } else {
-        vec![SettingsTab::new(format!("{} ayrıl", cap(w.abl)), "Üyeliğini sonlandır", Glyph::Door)]
-    };
+        (Section::Leave, SettingsTab::new(format!("{} ayrıl", cap(w.abl)), "Üyeliğini sonlandır", Glyph::Door))
+    });
+    // Bölüm, numarasıyla değil kendisiyle tutulur: açıkken yetkim değişirse başka bölüme kaymasın.
+    let active = section().and_then(|s| sections.iter().position(|(x, _)| *x == s)).unwrap_or(0);
+    let ids: Vec<Section> = sections.iter().map(|(s, _)| *s).collect();
     rsx! {
-        SettingsFrame { title: "{cap(w.base)} ayarları", tabs,
+        SettingsFrame { title: "{cap(w.base)} ayarları",
+            tabs: sections.into_iter().map(|(_, t)| t).collect::<Vec<_>>(),
             hero: rsx! {
                 ServerIcon { name: server.name.clone(), url: server.icon_url.clone(), size: 56 }
                 h2 { "{server.name}" }
             },
-            active: if is_owner { tab() } else { 0 },
-            on_select: move |i| tab.set(i),
+            active,
+            on_select: { let ids = ids.clone(); move |i: usize| section.set(ids.get(i).copied()) },
             on_close: move |_| { nav.push(store.last_route.peek().clone().unwrap_or(Route::ServerPage { id })); },
-            match (is_owner, tab()) {
-                (false, _) => rsx! {
-                    p { class: "muted", "{cap(w.base)} ayarlarını sadece {w.base} sahibi değiştirebilir. Roller ve izinler 10. günde eklenecek." }
-                    LeaveServer { server: server.clone() }
-                },
-                (true, 1) => rsx! { InviteList { server_id: id } },
-                (true, 2) => rsx! { DeleteServer { server: server.clone() } },
-                _ => rsx! { GeneralSettings { server: server.clone() } },
+            match ids[active] {
+                Section::General => rsx! { GeneralSettings { server: server.clone() } },
+                Section::Roles => rsx! { RoleSettings { server: server.clone() } },
+                Section::Members => rsx! { MemberSettings { server_id: id } },
+                Section::Bans => rsx! { BanSettings { server_id: id } },
+                Section::Invites => rsx! { InviteList { server_id: id } },
+                Section::Delete => rsx! { DeleteServer { server: server.clone() } },
+                Section::Leave => rsx! { LeaveServer { server: server.clone() } },
             }
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Section {
+    General,
+    Roles,
+    Members,
+    Bans,
+    Invites,
+    Delete,
+    Leave,
 }
 
 #[component]

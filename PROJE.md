@@ -301,7 +301,7 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 | 7 ✅ | **Sohbet düzeni** (WhatsApp tarzı): tüm P0 ekranları |
 | 8 ✅ | **Çalışma alanı düzeni** (Slack tarzı): tüm P0 ekranları. Düzen geçişi, tema |
 | 9 ✅ | Mesaj düzenleme, silme, yanıt, tepki, mention, Markdown. Dosya yükleme. Okunmamış sayaçları |
-| 10 | Roller, izinler, kanal izinleri, moderasyon |
+| 10 ✅ | Roller, izinler, kanal izinleri, moderasyon |
 | 11 | Arama, sabitleme, yer imleri, grup DM, iletme, anket, bağlantı önizlemesi |
 | 12 | Bildirimler, sessize alma, gizlilik ayarları, i18n, kısayollar, hesap silme |
 | 13 | P2'den başla: önce birebir sesli ve görüntülü arama |

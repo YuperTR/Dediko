@@ -1,13 +1,13 @@
 //! Arkadaşlar, birebir sohbet ve profil penceresi.
 
 use dioxus::prelude::*;
-use shared::{Presence, PublicUser, RelationKind, Relationship, USER_SEARCH_MIN};
+use shared::{Permissions, Presence, PublicUser, RelationKind, Relationship, USER_SEARCH_MIN};
 use uuid::Uuid;
 
 use crate::{
     Route, api,
     components::{Avatar, ErrorBox, Glyph, Icon, Modal, name_hue},
-    pages::chat::ChatView,
+    pages::{chat::ChatView, moderation::MemberAdmin},
     session::use_session,
     store::{Event, Store, use_store},
 };
@@ -54,6 +54,7 @@ pub fn DmPage(id: Uuid) -> Element {
                 intro_title: "{title}",
                 intro_text: "{title} ile mesajlaşmanın başlangıcı.",
                 placeholder: "{title} kişisine mesaj gönder",
+                permissions: Permissions::default_role(),
                 show_author: false,
                 disabled: blocked.then(|| "Bu kişiyi engelledin. Mesajlaşmak için profilinden engeli kaldır.".to_string()) }
         }
@@ -293,9 +294,10 @@ impl Action {
     }
 }
 
-/// Bir kullanıcının profili ve onunla yapılabilecek işlemler.
+/// Bir kullanıcının profili ve onunla yapılabilecek işlemler. `server_id` verilirse
+/// oradaki rolleri ve moderasyon işlemleri de görünür.
 #[component]
-pub fn ProfileModal(user: PublicUser, on_close: EventHandler<()>) -> Element {
+pub fn ProfileModal(user: PublicUser, server_id: Option<Uuid>, on_close: EventHandler<()>) -> Element {
     let session = use_session();
     let is_me = session.read().me().is_some_and(|m| m.id == user.id);
     rsx! {
@@ -313,6 +315,7 @@ pub fn ProfileModal(user: PublicUser, on_close: EventHandler<()>) -> Element {
                 if !user.about.is_empty() {
                     div { h3 { "Hakkında" } p { class: "pre-wrap", "{user.about}" } }
                 }
+                if let Some(server_id) = server_id { MemberAdmin { server_id, user_id: user.id, name: user.name().to_string() } }
                 if !is_me {
                     RelationActions { user_id: user.id, full: true, on_navigate: on_close }
                 }

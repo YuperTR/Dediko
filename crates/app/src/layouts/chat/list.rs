@@ -1,7 +1,7 @@
 //! Sol panel: sohbet listesi ya da bir topluluğun kanalları, altta sekmeler.
 
 use dioxus::prelude::*;
-use shared::{Channel, Conversation, ServerDetail, ServerSummary};
+use shared::{Channel, Conversation, Perm, ServerDetail, ServerSummary};
 use uuid::Uuid;
 
 use super::super::{ServerMenu, cap, use_words};
@@ -10,7 +10,7 @@ use crate::{
     components::{Avatar, CountBadge, Glyph, Icon, Menu, ServerIcon, presence_of, short_date},
     pages::{CreateServerModal, Dialog, JoinServerModal, StatusPicker, channel_glyph},
     session::{use_servers, use_session},
-    store::use_store,
+    store::{Rights, use_store},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -179,7 +179,7 @@ fn ConversationRow(conversation: Conversation, active: bool, my_id: Uuid) -> Ele
 
 /// Bir topluluğun kanalları, sohbet satırları olarak.
 #[component]
-pub fn ChannelList(server: ServerDetail, active: Option<Uuid>, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
+pub fn ChannelList(server: ServerDetail, active: Option<Uuid>, rights: Rights, dialog: Signal<Option<Dialog>>) -> Element {
     let mut menu = use_signal(|| false);
     rsx! {
         header { class: "side-header",
@@ -189,20 +189,22 @@ pub fn ChannelList(server: ServerDetail, active: Option<Uuid>, is_owner: bool, d
                 span { class: "ellipsis", "{server.name}" }
                 Icon { glyph: Glyph::Chevron, size: 16 }
             }
-            button { class: "icon-button", title: "Arkadaşlarını davet et", onclick: move |_| dialog.set(Some(Dialog::Invite)),
-                Icon { glyph: Glyph::Invite }
+            if rights.can(Perm::CreateInvite) {
+                button { class: "icon-button", title: "Arkadaşlarını davet et", onclick: move |_| dialog.set(Some(Dialog::Invite)),
+                    Icon { glyph: Glyph::Invite }
+                }
             }
-            if menu() { ServerMenu { server_id: server.id, is_owner, dialog, on_close: move |_| menu.set(false) } }
+            if menu() { ServerMenu { server_id: server.id, rights, dialog, on_close: move |_| menu.set(false) } }
         }
         nav { class: "chat-list", aria_label: "Kanallar",
             for c in server.channels_in(None).cloned() {
-                ChannelRow { key: "{c.id}", active: active == Some(c.id), channel: c, is_owner, dialog }
+                ChannelRow { key: "{c.id}", active: active == Some(c.id), channel: c, rights, dialog }
             }
             for cat in server.categories.iter().cloned() {
                 section { key: "{cat.id}", class: "category",
                     div { class: "category-header",
                         h3 { class: "list-heading", "{cat.name}" }
-                        if is_owner {
+                        if rights.can(Perm::ManageChannels) {
                             span { class: "hover-actions",
                                 button { class: "icon-button", title: "Kategoriyi düzenle",
                                     onclick: { let cat = cat.clone(); move |_| dialog.set(Some(Dialog::EditCategory(cat.clone()))) },
@@ -214,7 +216,7 @@ pub fn ChannelList(server: ServerDetail, active: Option<Uuid>, is_owner: bool, d
                         }
                     }
                     for c in server.channels_in(Some(cat.id)).cloned() {
-                        ChannelRow { key: "{c.id}", active: active == Some(c.id), channel: c, is_owner, dialog }
+                        ChannelRow { key: "{c.id}", active: active == Some(c.id), channel: c, rights, dialog }
                     }
                 }
             }
@@ -223,7 +225,7 @@ pub fn ChannelList(server: ServerDetail, active: Option<Uuid>, is_owner: bool, d
 }
 
 #[component]
-fn ChannelRow(channel: Channel, active: bool, is_owner: bool, dialog: Signal<Option<Dialog>>) -> Element {
+fn ChannelRow(channel: Channel, active: bool, rights: Rights, dialog: Signal<Option<Dialog>>) -> Element {
     let store = use_store();
     let (unread, mentions) = store.unread_in(channel.id);
     // Son mesaj sadece kanal bu oturumda açıldıysa bilinir; yoksa konu ya da tür gösterilir.
@@ -247,7 +249,7 @@ fn ChannelRow(channel: Channel, active: bool, is_owner: bool, dialog: Signal<Opt
                 CountBadge { count: mentions, label: "mesajda anıldın", class: "badge mention-badge" }
                 CountBadge { count: unread, label: "okunmamış mesaj" }
             }
-            if is_owner {
+            if rights.can(Perm::ManageChannels) {
                 button { class: "icon-button hover-actions", title: "Kanalı düzenle",
                     onclick: move |_| dialog.set(Some(Dialog::EditChannel(channel.clone()))),
                     Icon { glyph: Glyph::Pencil, size: 14 } }

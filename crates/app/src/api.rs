@@ -3,10 +3,10 @@
 use reqwest::{Method, RequestBuilder};
 use serde::{Serialize, de::DeserializeOwned};
 use shared::{
-    ApiError, Attachment, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateInvite, CreateServer, EditMessage,
-    Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, OpenConversation, PublicUser, Reaction, RegisterRequest, Relationship,
-    SendMessage, ServerDetail, ServerSummary, Unread,
-    UpdateCategory, UpdateChannel, UpdateProfile, UpdateServer, UpdateSettings, UpdateStatus, UploadQuery, UserSearchQuery,
+    ApiError, Attachment, Ban, BanMember, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateInvite, CreateRole, CreateServer, EditMessage,
+    Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, MuteMember, OpenConversation, PublicUser, Reaction, RegisterRequest, Relationship,
+    Role, RoleOrder, SendMessage, ServerDetail, ServerSummary, Unread,
+    UpdateCategory, UpdateChannel, UpdateProfile, UpdateRole, UpdateServer, UpdateSettings, UpdateStatus, UploadQuery, UserSearchQuery,
 };
 use uuid::Uuid;
 
@@ -302,4 +302,53 @@ pub async fn delete_file(id: Uuid) -> ApiResult<()> {
 
 pub fn file_url(id: Uuid) -> String {
     format!("{API_BASE}/api/attachments/{id}")
+}
+
+// ---- Roller ve moderasyon ----
+
+pub async fn create_role(server_id: Uuid, req: &CreateRole) -> ApiResult<Role> {
+    send_json(Method::POST, &format!("/servers/{server_id}/roles"), req).await
+}
+
+pub async fn update_role(id: Uuid, req: &UpdateRole) -> ApiResult<Role> {
+    send_json(Method::PATCH, &format!("/roles/{id}"), req).await
+}
+
+pub async fn delete_role(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/roles/{id}"))).await
+}
+
+/// `role_ids`: en üstteki önce, @herkes hariç.
+pub async fn reorder_roles(server_id: Uuid, role_ids: Vec<Uuid>) -> ApiResult<Vec<Role>> {
+    send_json(Method::PUT, &format!("/servers/{server_id}/roles/order"), &RoleOrder { role_ids }).await
+}
+
+pub async fn set_member_role(server_id: Uuid, user_id: Uuid, role_id: Uuid, on: bool) -> ApiResult<Member> {
+    let method = if on { Method::PUT } else { Method::DELETE };
+    send(request(method, &format!("/servers/{server_id}/members/{user_id}/roles/{role_id}"))).await
+}
+
+pub async fn kick(server_id: Uuid, user_id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/servers/{server_id}/members/{user_id}"))).await
+}
+
+/// `minutes: None`: süresiz susturma.
+pub async fn mute(server_id: Uuid, user_id: Uuid, minutes: Option<i64>) -> ApiResult<Member> {
+    send_json(Method::PUT, &format!("/servers/{server_id}/members/{user_id}/mute"), &MuteMember { minutes }).await
+}
+
+pub async fn unmute(server_id: Uuid, user_id: Uuid) -> ApiResult<Member> {
+    send(request(Method::DELETE, &format!("/servers/{server_id}/members/{user_id}/mute"))).await
+}
+
+pub async fn bans(server_id: Uuid) -> ApiResult<Vec<Ban>> {
+    send(request(Method::GET, &format!("/servers/{server_id}/bans"))).await
+}
+
+pub async fn ban(server_id: Uuid, user_id: Uuid, reason: String) -> ApiResult<()> {
+    send_empty(request(Method::PUT, &format!("/servers/{server_id}/bans/{user_id}")).json(&BanMember { reason })).await
+}
+
+pub async fn unban(server_id: Uuid, user_id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/servers/{server_id}/bans/{user_id}"))).await
 }

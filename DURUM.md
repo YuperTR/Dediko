@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 9. günün sonu.
+> Son güncelleme: 10. günün sonu.
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -24,8 +24,8 @@
 | 7 | ✅ | Sohbet düzeni (WhatsApp tarzı): tüm P0 ekranları |
 | 8 | ✅ | Çalışma alanı düzeni (Slack tarzı), düzen geçişi ve tema |
 | 9 | ✅ | Mesaj düzenleme/silme/yanıt/tepki/mention/Markdown, dosya, okunmamış sayaçları |
-| **10** | **sıradaki** | **Roller, izinler, moderasyon (@rol anması dahil)** |
-| 11 | | Arama, sabitleme, yer imleri, grup DM, iletme, anket, bağlantı önizlemesi |
+| 10 | ✅ | Roller, izinler, özel kanallar, kanal izinleri, moderasyon, @rol anması |
+| **11** | **sıradaki** | **Arama, sabitleme, yer imleri, grup DM, iletme, anket, bağlantı önizlemesi** |
 | 12 | | Bildirimler, sessize alma, gizlilik, i18n, kısayollar, hesap silme |
 | 13 | | P2: birebir sesli ve görüntülü arama |
 | 14 | | Hata düzeltme, demo verisi, prova |
@@ -73,11 +73,16 @@ crates/
 - **Mesaj parçaları** ([crates/app/src/pages/message_parts.rs](crates/app/src/pages/message_parts.rs)): alıntı, içerik, tepkiler ve işlemler bir kez yazılı, düzenler yerleştiriyor. Açık sohbetin geçici durumu (yanıtlanan, düzenlenen, yüklenen dosyalar) `Chat` context'inde ([crates/app/src/pages/chat.rs](crates/app/src/pages/chat.rs)).
 - **Dosyalar:** önce `POST /api/attachments` ile yüklenir (en fazla 25 MB, mesaj başına 10), sonra mesaja bağlanır. `uploads/files/` herkese açık değil; indirirken mesajı görme yetkisi aranır. Gönderilmemiş ya da kaydı kalmamış dosyalar sunucu açılırken temizlenir.
 - **Okunmamışlar:** `read_states` son okunan mesajı tutar, sayı sorguyla bulunur. Arayüz ilk listeyi `/api/unread`'den alır, sonra kendisi sayar. Sekme görünür ve liste en alttaysa mesaj okunmuş sayılır.
-- **Silme:** içerik, tepki ve dosyalar gerçekten silinir; boş satır, yanıtlarda "Silinmiş mesaj" diyebilmek için kalır. Kanalda sunucu sahibi başkalarının mesajını silebilir.
+- **Silme:** içerik, tepki ve dosyalar gerçekten silinir; boş satır, yanıtlarda "Silinmiş mesaj" diyebilmek için kalır. "Mesajları yönet" izni olan başkalarının mesajını silebilir.
 - **Arkadaşlık:** Çift başına tek satır (`user_a < user_b`). Karşılıklı istek kabul sayılıyor. Çevrimiçi bilgisi sadece arkadaşlara, ortak sunucudakilere ve DM'deki kişilere gidiyor.
 - **Engelleme:** Arkadaşlığı siler, iki yönde de DM'i ve isteği kapatır. Karşı tarafa engellendiği söylenmez. Ortak sunucuda birbirlerini görmeye devam ederler.
 - **Boş DM** sadece onu açanın listesinde görünür; karşı taraf ilk mesajla birlikte görür.
-- **Yetki:** Üye olmayan kullanıcı sunucuyu hiç göremiyor (404). Yönetim işleri şimdilik sadece sunucu sahibinde (403); roller 10. günde.
+- **Yetki:** Üye olmayan kullanıcı sunucuyu, göremediği kişi özel kanalı hiç göremiyor (404). İzni olmayan işlem 403.
+- **İzin hesabı tek yerde** ([crates/shared/src/roles.rs](crates/shared/src/roles.rs)): `Standing::permissions` ve `Standing::in_channel`. Sunucu kontrol ederken (`Access`, [crates/server/src/db/access.rs](crates/server/src/db/access.rs)), arayüz düğme gösterirken (`Store::rights`, `Store::channel_permissions`) aynı fonksiyonu kullanıyor. Sıra: roller birleşir → yönetici her şeyi yapar → kanalda @herkes, sonra diğer roller (çelişirse izin kazanır) → susturulan sadece okur.
+- **Roller:** her sunucuda id'si sunucununkiyle aynı bir @herkes rolü var. Rol, altındakileri yönetir; kimse kendisinde olmayan izni veremez. Üye işlemlerinde (atma, yasaklama, susturma) hedeften üstte olmak gerekir; sahibine dokunulamaz. Sunucuyu sadece sahibi siler.
+- **Özel kanal:** `is_private` ise görmek için rollerden birine o kanalda "gör" izni verilmiş olmalı. Kanal olayları ve mesajlar sadece görenlere gider (`access::viewers`). Rol ya da izin değişince her üyeye görebildiği kanalların tamamı gönderilir (`ChannelsSynced`).
+- **Susturma** (`server_mutes`): süreliyse zaman aşımı, süresizse susturma. Üyelikten ayrı durur; çıkıp girmek kaldırmaz.
+- **@rol:** boşluklar tire olur (`@takım-lideri`), büyük/küçük harf ve i/ı önemsizdir. İzni olmayanın yazdığı @herkes ve @rol düz yazı kalır.
 - **Türkçe:** Kök elemana `lang` atanıyor, böylece CSS büyük harf dönüşümü "SESLİ" doğru çıkıyor. Kanal adları "Genel Sohbet" → "genel-sohbet" (I→ı, İ→i kuralıyla).
 
 ### Veritabanı (migration'lar)
@@ -89,10 +94,7 @@ crates/
 | `0003_messages.sql` | `messages` |
 | `0004_social.sql` | `friendships`, `blocks`, `conversations`, `conversation_members`; `messages.conversation_id` |
 | `0005_message_features.sql` | `reactions`, `attachments`, `read_states`; `messages` içinde yanıt ve anmalar |
-
-### Kodda bırakılan TODO'lar
-
-- 10. gün (roller): `db/servers.rs` (yönetim izni), `routes/invites.rs` (davet izni, yasaklı kullanıcılar), `routes/messages.rs` (özel kanallar, duyuru izni, mesaj silme izni, @rol ve @herkes izni), `app/src/pages/chat.rs` (silme izni), `app/src/pages/server.rs` (arayüzde rol izinleri).
+| `0006_roles.sql` | `roles`, `member_roles`, `channel_overrides`, `server_mutes`, `bans`; `messages.mention_roles` |
 
 ## Bilinen tuzaklar
 

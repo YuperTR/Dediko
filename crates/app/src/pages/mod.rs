@@ -6,6 +6,8 @@ mod composer;
 mod home;
 mod invite;
 mod message_parts;
+mod moderation;
+mod roles;
 mod server;
 mod server_modals;
 mod server_settings;

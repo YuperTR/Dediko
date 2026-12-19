@@ -32,6 +32,9 @@ pub enum Glyph {
     Clip,
     File,
     Download,
+    Shield,
+    Muted,
+    Ban,
 }
 
 impl Glyph {
@@ -64,6 +67,9 @@ impl Glyph {
             Glyph::Clip => "M19.5 11.500l-7.8 7.600a4.7 4.7 0 0 1-6.6-6.700l8-7.700a3.1 3.1 0 0 1 4.4 4.400l-7.9 7.700a1.6 1.6 0 0 1-2.2-2.300l7.2-7",
             Glyph::File => "M6 3.500h8l4.5 4.500v12.500H6zM14 3.500V8h4.5",
             Glyph::Download => "M12 4v11M7.5 11l4.5 4.5 4.5-4.500M5 20h14",
+            Glyph::Shield => "M12 3.500l7 2.500v5.500c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6z",
+            Glyph::Muted => "M4 9.5v5h3.5L13 19V5L7.5 9.500zM16.5 9.500l5 5M21.5 9.500l-5 5",
+            Glyph::Ban => "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM6 6l12 12",
             Glyph::Crown => "M4 18h16M4.5 15L3.5 7l5 3.5L12 5l3.5 5.5 5-3.5-1 8z",
         }
     }

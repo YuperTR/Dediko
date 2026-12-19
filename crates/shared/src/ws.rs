@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Category, Channel, Conversation, Me, Member, Message, Presence, PublicUser, Reaction, Relationship, ServerSummary};
+use crate::{Category, Channel, Conversation, Me, Member, Message, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
@@ -48,7 +48,15 @@ pub enum ServerEvent {
     ChannelUpdated(Channel),
     ChannelDeleted { server_id: Uuid, channel_id: Uuid },
 
+    /// Görebildiğim kanalların tamamı: rol ya da kanal izni değişince, kişiye özel.
+    ChannelsSynced { server_id: Uuid, channels: Vec<Channel> },
+
+    /// Rollerin tamamı (eklendi, değişti, silindi ya da sırası değişti).
+    RolesUpdated { server_id: Uuid, roles: Vec<Role> },
+
     MemberJoined { server_id: Uuid, member: Member },
+    /// Üyenin rolleri ya da susturulması değişti.
+    MemberUpdated { server_id: Uuid, member: Member },
     MemberLeft { server_id: Uuid, user_id: Uuid },
 }
 

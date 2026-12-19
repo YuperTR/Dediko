@@ -7,7 +7,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use shared::{
-    CreateServer, Member, SERVER_NAME_MAX, SERVER_NAME_MIN, ServerDetail, ServerEvent, ServerSummary,
+    CreateServer, Member, Perm, Permissions, SERVER_NAME_MAX, SERVER_NAME_MIN, ServerDetail, ServerEvent, ServerSummary,
     UpdateServer,
 };
 use uuid::Uuid;
@@ -15,7 +15,10 @@ use uuid::Uuid;
 use crate::{
     AppState,
     auth::AuthUser,
-    db::servers::{self, ServerRow},
+    db::{
+        access::Access,
+        servers::{self, ServerRow},
+    },
     error::{AppError, AppResult},
     hub::server_member_ids,
     uploads,
@@ -65,6 +68,12 @@ pub async fn create(
         .bind(auth.user.id)
         .execute(&mut *tx)
         .await?;
+    // Varsayılan rol: id'si sunucununkiyle aynı, herkeste var.
+    sqlx::query("INSERT INTO roles (id, server_id, name, permissions) VALUES ($1, $1, 'herkes', $2)")
+        .bind(server.id)
+        .bind(Permissions::default_role().0)
+        .execute(&mut *tx)
+        .await?;
     let category_id: Uuid =
         sqlx::query_scalar("INSERT INTO categories (server_id, name) VALUES ($1, 'Metin kanalları') RETURNING id")
             .bind(server.id)
@@ -79,13 +88,17 @@ pub async fn create(
 
     tracing::info!(server = %server.name, owner = %auth.user.username, "sunucu oluşturuldu");
     state.hub.send_to_user(auth.user.id, &ServerEvent::ServerAdded(server.summary()));
-    Ok((StatusCode::CREATED, Json(server.detail(&state.db).await?)))
+    Ok((StatusCode::CREATED, Json(detail(&state, server.id, auth.user.id).await?)))
+}
+
+/// Sunucunun bu kullanıcıya görünen hali.
+pub async fn detail(state: &AppState, server_id: Uuid, user_id: Uuid) -> AppResult<ServerDetail> {
+    Access::load(&state.db, server_id, user_id).await?.detail(&state.db).await
 }
 
 /// `GET /api/servers/{id}`
 pub async fn get(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<ServerDetail>> {
-    let server = ServerRow::for_member(&state.db, id, auth.user.id).await?;
-    Ok(Json(server.detail(&state.db).await?))
+    Ok(Json(detail(&state, id, auth.user.id).await?))
 }
 
 /// `PATCH /api/servers/{id}`
@@ -95,7 +108,7 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateServer>,
 ) -> AppResult<Json<ServerDetail>> {
-    ServerRow::for_owner(&state.db, id, auth.user.id).await?;
+    Access::require(&state.db, id, auth.user.id, Perm::ManageServer).await?;
     let name = req.name.as_deref().map(validate_server_name).transpose()?;
     let server: ServerRow = sqlx::query_as(
         "UPDATE servers SET name = COALESCE($2, name), is_public = COALESCE($3, is_public)
@@ -107,7 +120,7 @@ pub async fn update(
     .fetch_one(&state.db)
     .await?;
     state.hub.send_to_server(&state.db, id, &ServerEvent::ServerUpdated(server.summary())).await;
-    Ok(Json(server.detail(&state.db).await?))
+    Ok(Json(detail(&state, id, auth.user.id).await?))
 }
 
 /// `DELETE /api/servers/{id}`: sunucuyu ve içindeki her şeyi siler.
@@ -130,7 +143,7 @@ pub async fn upload_icon(
     headers: HeaderMap,
     body: Bytes,
 ) -> AppResult<Json<ServerDetail>> {
-    let old = ServerRow::for_owner(&state.db, id, auth.user.id).await?;
+    let old = Access::require(&state.db, id, auth.user.id, Perm::ManageServer).await?.server;
     let url = uploads::save_image(&state, "icons", &headers, &body).await?;
     let server: ServerRow = sqlx::query_as("UPDATE servers SET icon_url = $2 WHERE id = $1 RETURNING *")
         .bind(id)
@@ -139,19 +152,19 @@ pub async fn upload_icon(
         .await?;
     uploads::remove(&state, old.icon_url.as_deref()).await;
     state.hub.send_to_server(&state.db, id, &ServerEvent::ServerUpdated(server.summary())).await;
-    Ok(Json(server.detail(&state.db).await?))
+    Ok(Json(detail(&state, id, auth.user.id).await?))
 }
 
 /// `DELETE /api/servers/{id}/icon`
 pub async fn delete_icon(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<ServerDetail>> {
-    let old = ServerRow::for_owner(&state.db, id, auth.user.id).await?;
+    let old = Access::require(&state.db, id, auth.user.id, Perm::ManageServer).await?.server;
     let server: ServerRow = sqlx::query_as("UPDATE servers SET icon_url = NULL WHERE id = $1 RETURNING *")
         .bind(id)
         .fetch_one(&state.db)
         .await?;
     uploads::remove(&state, old.icon_url.as_deref()).await;
     state.hub.send_to_server(&state.db, id, &ServerEvent::ServerUpdated(server.summary())).await;
-    Ok(Json(server.detail(&state.db).await?))
+    Ok(Json(detail(&state, id, auth.user.id).await?))
 }
 
 /// `GET /api/servers/{id}/members`

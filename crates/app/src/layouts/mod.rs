@@ -15,11 +15,11 @@ use dioxus::prelude::*;
 use shared::{Channel, Layout, Member, Message, ServerDetail};
 use uuid::Uuid;
 
-use crate::{components::Glyph, pages::Dialog, session::use_session};
+use crate::{components::Glyph, pages::Dialog, session::use_session, store::Rights};
 
 use flat_message::FlatMessage;
-pub use parts::{MemberGroups, ServerMenu};
-pub use words::{cap, use_words};
+pub use parts::{MemberGroups, RoleName, ServerMenu};
+pub use words::{Words, cap, use_words};
 
 /// Çizilen düzen.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,13 +89,13 @@ pub fn ServerView(
     server: ServerDetail,
     members: Vec<Member>,
     active: Option<Channel>,
-    is_owner: bool,
+    rights: Rights,
     dialog: Signal<Option<Dialog>>,
 ) -> Element {
     match use_ui() {
-        Ui::Server => rsx! { server::ServerView { server, members, active, is_owner, dialog } },
-        Ui::Chat => rsx! { chat::ServerView { server, members, active, is_owner, dialog } },
-        Ui::Workspace => rsx! { workspace::ServerView { server, members, active, is_owner, dialog } },
+        Ui::Server => rsx! { server::ServerView { server, members, active, rights, dialog } },
+        Ui::Chat => rsx! { chat::ServerView { server, members, active, rights, dialog } },
+        Ui::Workspace => rsx! { workspace::ServerView { server, members, active, rights, dialog } },
     }
 }
 

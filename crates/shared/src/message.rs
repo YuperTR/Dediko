@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::markdown;
+use crate::{markdown, role_handle};
 
 pub const MESSAGE_MAX: usize = 4000;
 /// Bir seferde yüklenen en fazla mesaj sayısı.
@@ -44,6 +44,7 @@ pub struct Message {
     /// Anılan kişiler; yanıtlanan mesajın yazarı da dahil.
     pub mentions: Vec<MessageAuthor>,
     pub mentions_everyone: bool,
+    pub mention_roles: Vec<RoleMention>,
     pub attachments: Vec<Attachment>,
     pub reactions: Vec<Reaction>,
     pub edited_at: Option<DateTime<Utc>>,
@@ -53,18 +54,41 @@ pub struct Message {
 impl Message {
     /// Bu kişi anıldı mı? Kendi mesajındaki @herkes kendisini anmaz.
     pub fn mentions(&self, user: Uuid) -> bool {
-        self.author.id != user && (self.mentions_everyone || self.mentions.iter().any(|u| u.id == user))
+        self.author.id != user
+            && (self.mentions_everyone
+                || self.mentions.iter().any(|u| u.id == user)
+                || self.mention_roles.iter().any(|r| r.members.contains(&user)))
+    }
+
+    /// Metindeki "@ad"ın gösterilecek hali: kişinin ya da rolün adı.
+    pub fn mention_name(&self, name: &str) -> Option<&str> {
+        let person = self.mentions.iter().find(|u| u.username.eq_ignore_ascii_case(name)).map(MessageAuthor::name);
+        person.or_else(|| self.mention_roles.iter().find(|r| r.is(name)).map(|r| r.name.as_str()))
     }
 
     /// Listelerde görünen tek satırlık özet.
     pub fn summary(&self) -> String {
-        let text = markdown::plain_with(&self.content, 120, |n| {
-            self.mentions.iter().find(|u| u.username.eq_ignore_ascii_case(n)).map(MessageAuthor::name)
-        });
+        let text = markdown::plain_with(&self.content, 120, |n| self.mention_name(n));
         match self.attachments.first() {
             Some(a) if text.is_empty() => a.label(),
             _ => text,
         }
+    }
+}
+
+/// Mesajda anılan rol.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoleMention {
+    pub id: Uuid,
+    pub name: String,
+    pub color: Option<String>,
+    /// Role sahip kişiler: kimin anıldığını anlamak için.
+    pub members: Vec<Uuid>,
+}
+
+impl RoleMention {
+    pub fn is(&self, mention: &str) -> bool {
+        role_handle(&self.name) == role_handle(mention)
     }
 }
 

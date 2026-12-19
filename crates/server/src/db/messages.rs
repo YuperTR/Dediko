@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use shared::{Attachment, Message, MessageAuthor, Reaction, Reply, Unread, markdown};
+use shared::{Attachment, Message, MessageAuthor, Reaction, Reply, RoleMention, Unread, markdown};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -24,6 +24,7 @@ pub struct MessageRow {
     avatar_url: Option<String>,
     mentions: Vec<Uuid>,
     mentions_everyone: bool,
+    mention_roles: Vec<Uuid>,
 
     pub reply_to: Option<Uuid>,
     reply_content: Option<String>,
@@ -41,7 +42,7 @@ macro_rules! select_messages {
     ($rest:literal) => {
         concat!(
             "SELECT m.id, COALESCE(m.channel_id, m.conversation_id) AS channel_id, ch.server_id, m.author_id,
-                    m.content, m.edited_at, m.created_at, m.mentions, m.mentions_everyone,
+                    m.content, m.edited_at, m.created_at, m.mentions, m.mentions_everyone, m.mention_roles,
                     u.username, u.display_name, u.avatar_url,
                     m.reply_to, r.content AS reply_content, ru.id AS reply_author_id, ru.username AS reply_username,
                     ru.display_name AS reply_display_name, ru.avatar_url AS reply_avatar_url
@@ -112,6 +113,19 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
         .map(|(id, username, display_name, avatar_url)| (id, MessageAuthor { id, username, display_name, avatar_url }))
         .collect();
 
+    let role_ids: Vec<Uuid> = rows.iter().flat_map(|r| r.mention_roles.iter().copied()).collect();
+    let mut roles: HashMap<Uuid, RoleMention> = HashMap::new();
+    if !role_ids.is_empty() {
+        let list: Vec<(Uuid, String, Option<String>, Vec<Uuid>)> = sqlx::query_as(
+            "SELECT r.id, r.name, r.color, ARRAY(SELECT user_id FROM member_roles m WHERE m.role_id = r.id)
+             FROM roles r WHERE r.id = ANY($1)",
+        )
+        .bind(&role_ids)
+        .fetch_all(db)
+        .await?;
+        roles.extend(list.into_iter().map(|(id, name, color, members)| (id, RoleMention { id, name, color, members })));
+    }
+
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -142,6 +156,7 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
                 reply,
                 mentions: r.mentions.iter().filter_map(|id| people.get(id).cloned()).collect(),
                 mentions_everyone: r.mentions_everyone,
+                mention_roles: r.mention_roles.iter().filter_map(|id| roles.get(id).cloned()).collect(),
                 attachments: files.get(&r.id).cloned().unwrap_or_default(),
                 reactions: reactions.remove(&r.id).unwrap_or_default(),
                 edited_at: r.edited_at,
@@ -174,14 +189,15 @@ pub async fn reactions(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<U
 }
 
 /// Kullanıcının kanal ve sohbetlerindeki okunmamış mesajlar. Kanalda, katılmadan
-/// önce yazılanlar sayılmaz.
-pub async fn unread(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Unread>> {
+/// önce yazılanlar sayılmaz. `visible`: görebildiği kanallar.
+pub async fn unread(db: &PgPool, user: Uuid, visible: &[Uuid]) -> sqlx::Result<Vec<Unread>> {
     let rows: Vec<(Uuid, Option<Uuid>, i64, i64, Vec<Uuid>)> = sqlx::query_as(
         "SELECT place_id, server_id, count(*), count(*) FILTER (WHERE mentioned), array_agg(id ORDER BY id)
          FROM (
-            SELECT c.id AS place_id, c.server_id, m.id, (m.mentions_everyone OR $1 = ANY(m.mentions)) AS mentioned
+            SELECT c.id AS place_id, c.server_id, m.id, (m.mentions_everyone OR $1 = ANY(m.mentions) OR m.mention_roles && ARRAY(
+                        SELECT role_id FROM member_roles r WHERE r.server_id = sm.server_id AND r.user_id = $1)) AS mentioned
             FROM server_members sm
-            JOIN channels c ON c.server_id = sm.server_id
+            JOIN channels c ON c.server_id = sm.server_id AND c.id = ANY($2)
             LEFT JOIN read_states rs ON rs.user_id = $1 AND rs.place_id = c.id
             JOIN messages m ON m.channel_id = c.id AND m.created_at >= sm.joined_at
              AND (rs.last_read_id IS NULL OR m.id > rs.last_read_id)
@@ -196,6 +212,7 @@ pub async fn unread(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Unread>> {
          ) x GROUP BY place_id, server_id",
     )
     .bind(user)
+    .bind(visible)
     .fetch_all(db)
     .await?;
     Ok(rows

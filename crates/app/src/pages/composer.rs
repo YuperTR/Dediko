@@ -1,7 +1,7 @@
 //! Mesaj yazma kutusu: metin, yanıt, dosyalar, emoji ve @anma önerileri.
 
 use dioxus::{html::FileData, prelude::*};
-use shared::{ATTACHMENT_MAX_BYTES, ATTACHMENTS_PER_MESSAGE, Attachment, PublicUser, search_key};
+use shared::{ATTACHMENT_MAX_BYTES, ATTACHMENTS_PER_MESSAGE, Attachment, Perm, PublicUser, Role, search_key};
 use uuid::Uuid;
 
 use super::{
@@ -87,7 +87,7 @@ fn mention_token(text: &str, cursor: usize) -> Option<(usize, String)> {
         return None;
     }
     let token = &before[at + 1..];
-    (token.len() <= 32 && token.iter().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))).then(|| (at, token.iter().collect()))
+    (token.len() <= 32 && token.iter().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))).then(|| (at, token.iter().collect()))
 }
 
 /// Yazma kutusundaki imlecin yeri (karakter olarak). Tarayıcı UTF-16 birimi sayar.
@@ -109,6 +109,7 @@ fn set_caret(text: &str, at: usize) {
 enum Suggestion {
     Everyone,
     Person(PublicUser),
+    Role(Role),
 }
 
 #[component]
@@ -157,7 +158,9 @@ pub fn Composer(placeholder: String) -> Element {
                 .take(8)
                 .map(Suggestion::Person)
                 .collect();
-            if "herkes".starts_with(&q) {
+            let roles = chat.roles(store).into_iter().filter(|r| r.handle().starts_with(&q) || search_key(&r.name).contains(&q));
+            list.extend(roles.take(5).map(Suggestion::Role));
+            if "herkes".starts_with(&q) && chat.can(Perm::MentionEveryone) {
                 list.push(Suggestion::Everyone);
             }
             list
@@ -181,8 +184,9 @@ pub fn Composer(placeholder: String) -> Element {
         move |s: &Suggestion| {
             let Some((at, _)) = token else { return };
             let name = match s {
-                Suggestion::Everyone => "herkes",
-                Suggestion::Person(p) => &p.username,
+                Suggestion::Everyone => "herkes".to_string(),
+                Suggestion::Person(p) => p.username.clone(),
+                Suggestion::Role(r) => r.handle(),
             };
             insert(Some(at), cursor(), &format!("@{name} "));
         }
@@ -232,6 +236,10 @@ pub fn Composer(placeholder: String) -> Element {
                             onclick: { let mut choose = choose.clone(); let s = s.clone(); move |_| choose(&s) },
                             match &s {
                                 Suggestion::Everyone => rsx! { Icon { glyph: Glyph::Megaphone, size: 24 } strong { "@herkes" } small { class: "muted", "Buradaki herkese haber ver" } },
+                                Suggestion::Role(r) => rsx! {
+                                    span { class: "role-dot", style: r.color.as_ref().map(|c| format!("--role: {c};")) }
+                                    strong { "@{r.name}" } small { class: "muted", "Bu roldeki herkese haber ver" }
+                                },
                                 Suggestion::Person(p) => rsx! {
                                     Avatar { name: p.name().to_string(), url: p.avatar_url.clone(), size: 24 }
                                     strong { "{p.name()}" } small { class: "muted", "@{p.username}" }
@@ -242,14 +250,16 @@ pub fn Composer(placeholder: String) -> Element {
                 }
             }
             div { class: "composer-tools",
-                label { class: "icon-button attach-button", title: "Dosya ekle",
-                    Icon { glyph: Glyph::Clip }
-                    input { r#type: "file", multiple: true, aria_label: "Dosya ekle",
-                        onchange: move |e| {
-                            chat.add_files(e.files());
-                            // Aynı dosya yeniden seçilebilsin.
-                            document::eval("document.querySelector('.attach-button input').value = ''");
-                        },
+                if chat.can(Perm::AttachFiles) {
+                    label { class: "icon-button attach-button", title: "Dosya ekle",
+                        Icon { glyph: Glyph::Clip }
+                        input { r#type: "file", multiple: true, aria_label: "Dosya ekle",
+                            onchange: move |e| {
+                                chat.add_files(e.files());
+                                // Aynı dosya yeniden seçilebilsin.
+                                document::eval("document.querySelector('.attach-button input').value = ''");
+                            },
+                        }
                     }
                 }
                 button { class: "icon-button", r#type: "button", title: "Emoji ekle",

@@ -7,14 +7,17 @@ use axum::{
 };
 use shared::{
     CATEGORY_NAME_MAX, CHANNEL_NAME_MAX, CHANNEL_TOPIC_MAX, Category, Channel, ChannelKind,
-    CreateCategory, CreateChannel, ServerEvent, UpdateCategory, UpdateChannel, normalize_channel_name,
+    CreateCategory, CreateChannel, Override, Perm, Permissions, ServerEvent, UpdateCategory, UpdateChannel, normalize_channel_name,
 };
 use uuid::Uuid;
 
 use crate::{
     AppState,
     auth::AuthUser,
-    db::servers::{CategoryRow, ChannelRow, Ordered, ServerRow, next_position},
+    db::{
+        access::{self, Access, clean_overrides},
+        servers::{self, CategoryRow, Ordered, next_position},
+    },
     error::{AppError, AppResult, check_len},
 };
 
@@ -62,24 +65,64 @@ async fn ensure_category_in(state: &AppState, category_id: Uuid, server_id: Uuid
     Ok(())
 }
 
-async fn category_for_owner(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<CategoryRow> {
+async fn category_to_manage(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<CategoryRow> {
     let category: CategoryRow = sqlx::query_as("SELECT * FROM categories WHERE id = $1")
         .bind(id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::not_found("Kategori bulunamadı."))?;
-    ServerRow::for_owner(&state.db, category.server_id, user_id).await?;
+    Access::require(&state.db, category.server_id, user_id, Perm::ManageChannels).await?;
     Ok(category)
 }
 
-async fn channel_for_owner(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<ChannelRow> {
-    let channel: ChannelRow = sqlx::query_as("SELECT * FROM channels WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| AppError::not_found("Kanal bulunamadı."))?;
-    ServerRow::for_owner(&state.db, channel.server_id, user_id).await?;
-    Ok(channel)
+/// Kanal ve isteği yapanın yetkileri. Göremediği kanalı yönetemez.
+async fn channel_to_manage(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<(Channel, Access)> {
+    let not_found = || AppError::not_found("Kanal bulunamadı.");
+    let channel = servers::channel(&state.db, id).await?.ok_or_else(not_found)?;
+    let access = Access::require(&state.db, channel.server_id, user_id, Perm::ManageChannels).await?;
+    if !access.in_channel(&channel).has(Perm::ViewChannels) {
+        return Err(not_found());
+    }
+    Ok((channel, access))
+}
+
+/// Yöneten kişi, yaptığı değişiklikle kanalı kendisinden gizleyemez.
+fn check_still_visible(access: &Access, channel: &Channel) -> AppResult<()> {
+    if !access.in_channel(channel).has(Perm::ViewChannels) {
+        return Err(AppError::bad_request("would_hide", "Bu izinlerle kanalı sen de göremezsin. Kendi rollerinden birini ekle."));
+    }
+    Ok(())
+}
+
+async fn save_overrides(tx: &mut sqlx::PgConnection, channel_id: Uuid, list: &[Override]) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM channel_overrides WHERE channel_id = $1").bind(channel_id).execute(&mut *tx).await?;
+    for o in list {
+        sqlx::query("INSERT INTO channel_overrides (channel_id, role_id, allow, deny) VALUES ($1, $2, $3, $4)")
+            .bind(channel_id)
+            .bind(o.role_id)
+            .bind(o.allow.0)
+            .bind(o.deny.0)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Özel kanal @herkes'e açılamaz; "özel" demenin anlamı kalmazdı.
+fn close_to_everyone(server_id: Uuid, is_private: bool, list: &mut Vec<Override>) {
+    if is_private {
+        for o in list.iter_mut().filter(|o| o.role_id == server_id) {
+            o.allow = o.allow.with(Perm::ViewChannels, false);
+        }
+        list.retain(|o| (o.allow | o.deny) != Permissions::NONE);
+    }
+}
+
+/// Kanalı görebilenlere gönderir.
+async fn send_to_viewers(state: &AppState, access: &Access, channel: &Channel, event: &ServerEvent) -> AppResult<()> {
+    let ids = access::viewers(&state.db, &access.server, channel).await?;
+    state.hub.send_to(&ids, event);
+    Ok(())
 }
 
 // ---- Kategoriler ----
@@ -91,7 +134,7 @@ pub async fn create_category(
     Path(server_id): Path<Uuid>,
     Json(req): Json<CreateCategory>,
 ) -> AppResult<(StatusCode, Json<Category>)> {
-    ServerRow::for_owner(&state.db, server_id, auth.user.id).await?;
+    Access::require(&state.db, server_id, auth.user.id, Perm::ManageChannels).await?;
     let name = validate_category_name(&req.name)?;
     let position = next_position(&state.db, Ordered::Categories, server_id).await?;
     let row: CategoryRow =
@@ -113,7 +156,7 @@ pub async fn update_category(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateCategory>,
 ) -> AppResult<Json<Category>> {
-    category_for_owner(&state, id, auth.user.id).await?;
+    category_to_manage(&state, id, auth.user.id).await?;
     let name = req.name.as_deref().map(validate_category_name).transpose()?;
     let row: CategoryRow = sqlx::query_as(
         "UPDATE categories SET name = COALESCE($2, name), position = COALESCE($3, position)
@@ -131,7 +174,7 @@ pub async fn update_category(
 
 /// `DELETE /api/categories/{id}`: içindeki kanallar silinmez, kategorisiz kalır.
 pub async fn delete_category(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
-    let category = category_for_owner(&state, id, auth.user.id).await?;
+    let category = category_to_manage(&state, id, auth.user.id).await?;
     sqlx::query("DELETE FROM categories WHERE id = $1").bind(id).execute(&state.db).await?;
     // İstemci, bu kategorideki kanalları kendisi kategorisiz yapar (veritabanındaki ON DELETE SET NULL gibi).
     let event = ServerEvent::CategoryDeleted { server_id: category.server_id, category_id: id };
@@ -148,28 +191,45 @@ pub async fn create_channel(
     Path(server_id): Path<Uuid>,
     Json(req): Json<CreateChannel>,
 ) -> AppResult<(StatusCode, Json<Channel>)> {
-    ServerRow::for_owner(&state.db, server_id, auth.user.id).await?;
+    let access = Access::require(&state.db, server_id, auth.user.id, Perm::ManageChannels).await?;
     let name = validate_channel_name(&req.name, req.kind)?;
     let topic = clean_topic(req.topic)?;
     if let Some(category_id) = req.category_id {
         ensure_category_in(&state, category_id, server_id).await?;
     }
-    let position = next_position(&state.db, Ordered::Channels, server_id).await?;
-    let row: ChannelRow = sqlx::query_as(
-        "INSERT INTO channels (server_id, category_id, name, kind, topic, is_private, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
+    let mut overrides = clean_overrides(&access, access.permissions(), &[], req.overrides)?;
+    close_to_everyone(server_id, req.is_private, &mut overrides);
+    let channel = Channel {
+        id: Uuid::new_v4(),
+        server_id,
+        category_id: req.category_id,
+        name,
+        kind: req.kind,
+        topic,
+        is_private: req.is_private,
+        position: next_position(&state.db, Ordered::Channels, server_id).await?,
+        overrides,
+    };
+    check_still_visible(&access, &channel)?;
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "INSERT INTO channels (id, server_id, category_id, name, kind, topic, is_private, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
+    .bind(channel.id)
     .bind(server_id)
-    .bind(req.category_id)
-    .bind(name)
-    .bind(req.kind.as_str())
-    .bind(topic)
-    .bind(req.is_private)
-    .bind(position)
-    .fetch_one(&state.db)
+    .bind(channel.category_id)
+    .bind(&channel.name)
+    .bind(channel.kind.as_str())
+    .bind(&channel.topic)
+    .bind(channel.is_private)
+    .bind(channel.position)
+    .execute(&mut *tx)
     .await?;
-    let channel = row.into_api();
-    state.hub.send_to_server(&state.db, server_id, &ServerEvent::ChannelCreated(channel.clone())).await;
+    save_overrides(&mut tx, channel.id, &channel.overrides).await?;
+    tx.commit().await?;
+    send_to_viewers(&state, &access, &channel, &ServerEvent::ChannelCreated(channel.clone())).await?;
     Ok((StatusCode::CREATED, Json(channel)))
 }
 
@@ -180,43 +240,56 @@ pub async fn update_channel(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateChannel>,
 ) -> AppResult<Json<Channel>> {
-    let channel = channel_for_owner(&state, id, auth.user.id).await?;
-    let kind = ChannelKind::parse(&channel.kind).unwrap_or(ChannelKind::Text);
-    let name = req.name.as_deref().map(|n| validate_channel_name(n, kind)).transpose()?;
-    if let Some(Some(category_id)) = req.category_id {
-        ensure_category_in(&state, category_id, channel.server_id).await?;
+    let (old, access) = channel_to_manage(&state, id, auth.user.id).await?;
+    let mut new = old.clone();
+    if let Some(name) = &req.name {
+        new.name = validate_channel_name(name, old.kind)?;
     }
-    let topic = req.topic.map(|t| clean_topic(Some(t))).transpose()?;
+    if let Some(topic) = req.topic {
+        new.topic = clean_topic(Some(topic))?;
+    }
+    if let Some(category_id) = req.category_id {
+        if let Some(category_id) = category_id {
+            ensure_category_in(&state, category_id, old.server_id).await?;
+        }
+        new.category_id = category_id;
+    }
+    new.is_private = req.is_private.unwrap_or(old.is_private);
+    new.position = req.position.unwrap_or(old.position);
+    if let Some(list) = req.overrides {
+        new.overrides = clean_overrides(&access, access.in_channel(&old), &old.overrides, list)?;
+    }
+    close_to_everyone(old.server_id, new.is_private, &mut new.overrides);
+    check_still_visible(&access, &new)?;
 
-    let row: ChannelRow = sqlx::query_as(
-        "UPDATE channels SET
-            name        = COALESCE($2, name),
-            topic       = CASE WHEN $3 THEN $4 ELSE topic END,
-            category_id = CASE WHEN $5 THEN $6 ELSE category_id END,
-            is_private  = COALESCE($7, is_private),
-            position    = COALESCE($8, position)
-         WHERE id = $1 RETURNING *",
-    )
-    .bind(id)
-    .bind(name)
-    .bind(topic.is_some())
-    .bind(topic.flatten())
-    .bind(req.category_id.is_some())
-    .bind(req.category_id.flatten())
-    .bind(req.is_private)
-    .bind(req.position)
-    .fetch_one(&state.db)
-    .await?;
-    let channel = row.into_api();
-    state.hub.send_to_server(&state.db, channel.server_id, &ServerEvent::ChannelUpdated(channel.clone())).await;
-    Ok(Json(channel))
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE channels SET name = $2, topic = $3, category_id = $4, is_private = $5, position = $6 WHERE id = $1")
+        .bind(id)
+        .bind(&new.name)
+        .bind(&new.topic)
+        .bind(new.category_id)
+        .bind(new.is_private)
+        .bind(new.position)
+        .execute(&mut *tx)
+        .await?;
+    if new.overrides != old.overrides {
+        save_overrides(&mut tx, id, &new.overrides).await?;
+    }
+    tx.commit().await?;
+    if new.is_private != old.is_private || new.overrides != old.overrides {
+        // Kanalı görenler değişmiş olabilir.
+        super::roles::sync_channels(&state, &access.server, None).await?;
+    } else {
+        send_to_viewers(&state, &access, &new, &ServerEvent::ChannelUpdated(new.clone())).await?;
+    }
+    Ok(Json(new))
 }
 
 /// `DELETE /api/channels/{id}`
 pub async fn delete_channel(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
-    let channel = channel_for_owner(&state, id, auth.user.id).await?;
+    let (channel, access) = channel_to_manage(&state, id, auth.user.id).await?;
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(id).execute(&state.db).await?;
     let event = ServerEvent::ChannelDeleted { server_id: channel.server_id, channel_id: id };
-    state.hub.send_to_server(&state.db, channel.server_id, &event).await;
+    send_to_viewers(&state, &access, &channel, &event).await?;
     Ok(StatusCode::NO_CONTENT)
 }

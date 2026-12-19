@@ -4,6 +4,8 @@ mod channels;
 mod health;
 mod invites;
 mod messages;
+mod moderation;
+mod roles;
 mod servers;
 mod social;
 mod users;
@@ -12,7 +14,7 @@ pub mod ws;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
-    routing::{get, patch, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use shared::{ATTACHMENT_MAX_BYTES, AVATAR_MAX_BYTES};
 use tower_http::services::ServeDir;
@@ -50,6 +52,15 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{id}/categories", post(channels::create_category))
         .route("/servers/{id}/channels", post(channels::create_channel))
         .route("/servers/{id}/invites", get(invites::list).post(invites::create))
+        // Roller ve moderasyon
+        .route("/servers/{id}/roles", post(roles::create))
+        .route("/servers/{id}/roles/order", put(roles::reorder))
+        .route("/roles/{id}", patch(roles::update).delete(roles::delete))
+        .route("/servers/{id}/members/{user}", delete(moderation::kick))
+        .route("/servers/{id}/members/{user}/roles/{role}", put(roles::assign).delete(roles::unassign))
+        .route("/servers/{id}/members/{user}/mute", put(moderation::mute).delete(moderation::unmute))
+        .route("/servers/{id}/bans", get(moderation::bans))
+        .route("/servers/{id}/bans/{user}", put(moderation::ban).delete(moderation::unban))
         // Kategoriler ve kanallar
         .route("/categories/{id}", patch(channels::update_category).delete(channels::delete_category))
         .route("/channels/{id}", patch(channels::update_channel).delete(channels::delete_channel))

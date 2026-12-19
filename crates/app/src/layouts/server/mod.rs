@@ -4,7 +4,7 @@
 mod sidebar;
 
 use dioxus::prelude::*;
-use shared::{Channel, ChannelKind, Member, ServerDetail};
+use shared::{Channel, Member, ServerDetail};
 
 use super::{MemberGroups, SettingsTab};
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     components::{CountBadge, Glyph, Icon, ServerIcon},
     pages::{ChannelChat, CreateServerModal, Dialog, JoinServerModal, channel_glyph},
     session::use_servers,
-    store::{Connection, use_store},
+    store::{Connection, Rights, use_store},
 };
 
 pub use sidebar::HomeLayout;
@@ -76,14 +76,15 @@ pub fn ServerView(
     server: ServerDetail,
     members: Vec<Member>,
     active: Option<Channel>,
-    is_owner: bool,
+    rights: Rights,
     dialog: Signal<Option<Dialog>>,
 ) -> Element {
     let store = use_store();
     let mut show_members = store.show_members;
+    let server_id = server.id;
     rsx! {
         div { class: "server-pane",
-            ChannelSidebar { server, active: super::channel_id(&active), is_owner, dialog }
+            ChannelSidebar { server, active: super::channel_id(&active), rights, dialog }
             section { class: "channel-view",
                 match active {
                     // key: kanal değişince yazma kutusu dahil her şey sıfırlansın.
@@ -100,16 +101,14 @@ pub fn ServerView(
                                     Icon { glyph: Glyph::People }
                                 }
                             }
-                            ChannelChat { channel: c.clone(),
-                                // TODO(10. gün): rol izinleri
-                                can_write: c.kind != ChannelKind::Announcement || is_owner }
+                            ChannelChat { channel: c.clone() }
                         }
                     },
                     None => rsx! { div { class: "pane-message muted", "Bir kanal seç." } },
                 }
             }
             if show_members() {
-                aside { class: "member-list", aria_label: "Üyeler", MemberGroups { members } }
+                aside { class: "member-list", aria_label: "Üyeler", MemberGroups { server_id, members } }
             }
         }
     }

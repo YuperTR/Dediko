@@ -6,8 +6,8 @@ use axum::{
     http::StatusCode,
 };
 use shared::{
-    ATTACHMENTS_PER_MESSAGE, ChannelKind, EditMessage, MESSAGE_PAGE, MarkRead, Message, MessageQuery, REACTIONS_PER_MESSAGE,
-    Reaction, SendMessage, ServerEvent, Unread, clean_message, is_reaction_emoji, markdown,
+    ATTACHMENTS_PER_MESSAGE, Channel, ChannelKind, EditMessage, MESSAGE_PAGE, MarkRead, Message, MessageQuery, Perm,
+    REACTIONS_PER_MESSAGE, Reaction, SendMessage, ServerEvent, Unread, clean_message, is_reaction_emoji, markdown, role_handle,
 };
 use uuid::Uuid;
 
@@ -15,8 +15,9 @@ use crate::{
     AppState,
     auth::AuthUser,
     db::{
+        access::{self, Access},
         messages::{self, MessageRow},
-        servers::{ChannelRow, ServerRow},
+        servers,
         social,
     },
     error::{AppError, AppResult},
@@ -25,7 +26,8 @@ use crate::{
 
 /// Mesajların yazıldığı yer. Uç noktalardaki `{id}` ikisinden biri olabilir.
 pub enum Place {
-    Channel(ChannelRow, ServerRow),
+    /// Kanal ve isteği yapanın sunucudaki yetkileri.
+    Channel(Channel, Access),
     /// Sohbetin id'si ve üyeleri (kendisi dahil).
     Conversation(Uuid, Vec<Uuid>),
 }
@@ -41,23 +43,24 @@ impl Place {
     /// Buradaki mesajları gören herkese gönderir.
     async fn broadcast(&self, state: &AppState, event: &ServerEvent) {
         match self {
-            Place::Channel(_, server) => state.hub.send_to_server(&state.db, server.id, event).await,
+            Place::Channel(channel, access) => match access::viewers(&state.db, &access.server, channel).await {
+                Ok(ids) => state.hub.send_to(&ids, event),
+                Err(e) => tracing::error!("kanalı görenler alınamadı: {e}"),
+            },
             Place::Conversation(_, members) => state.hub.send_to(members, event),
         }
     }
 }
 
-/// Kanalı (kullanıcı o sunucunun üyesiyse) ya da sohbeti (üyesiyse) getirir.
-// TODO(10. gün): özel kanallarda rol kontrolü.
+/// Kanalı (kullanıcı görebiliyorsa) ya da sohbeti (üyesiyse) getirir.
 pub async fn place_for_user(state: &AppState, id: Uuid, user_id: Uuid) -> AppResult<Place> {
     let not_found = || AppError::not_found("Kanal bulunamadı.");
-    let channel: Option<ChannelRow> = sqlx::query_as("SELECT * FROM channels WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?;
-    if let Some(channel) = channel {
-        let server = ServerRow::for_member(&state.db, channel.server_id, user_id).await.map_err(|_| not_found())?;
-        return Ok(Place::Channel(channel, server));
+    if let Some(channel) = servers::channel(&state.db, id).await? {
+        let access = Access::load(&state.db, channel.server_id, user_id).await.map_err(|_| not_found())?;
+        if !access.in_channel(&channel).has(Perm::ViewChannels) {
+            return Err(not_found());
+        }
+        return Ok(Place::Channel(channel, access));
     }
     let members = social::conversation_member_ids(&state.db, id).await?;
     if !members.contains(&user_id) {
@@ -67,17 +70,37 @@ pub async fn place_for_user(state: &AppState, id: Uuid, user_id: Uuid) -> AppRes
 }
 
 /// Kullanıcı buraya yazabilir mi?
-async fn check_can_write(state: &AppState, place: &Place, user_id: Uuid) -> AppResult<()> {
+async fn check_can_write(state: &AppState, place: &Place) -> AppResult<()> {
     match place {
-        Place::Channel(channel, server) => match ChannelKind::parse(&channel.kind) {
-            Some(ChannelKind::Voice) => Err(AppError::bad_request("voice_channel", "Sesli kanallara mesaj yazılamaz.")),
-            // TODO(10. gün): "duyuru yayınla" izni olan roller de yazabilecek.
-            Some(ChannelKind::Announcement) if server.owner_id != user_id => {
-                Err(AppError::forbidden("Duyuru kanalına sadece yetkililer yazabilir."))
+        Place::Channel(channel, access) => {
+            if channel.kind == ChannelKind::Voice {
+                return Err(AppError::bad_request("voice_channel", "Sesli kanallara mesaj yazılamaz."));
             }
-            _ => Ok(()),
-        },
+            check_not_silenced(access)?;
+            if !shared::can_write(access.in_channel(channel), channel.kind) {
+                return Err(AppError::forbidden(match channel.kind {
+                    ChannelKind::Announcement => "Duyuru kanalına sadece yetkililer yazabilir.",
+                    _ => "Bu kanala yazma iznin yok.",
+                }));
+            }
+            Ok(())
+        }
         Place::Conversation(..) => check_not_blocked(state, place).await,
+    }
+}
+
+fn check_not_silenced(access: &Access) -> AppResult<()> {
+    if access.standing.is_silenced(chrono::Utc::now()) && !access.can(Perm::Administrator) {
+        return Err(AppError::forbidden("Bu sunucuda susturuldun; mesaj yazamaz ve tepki veremezsin."));
+    }
+    Ok(())
+}
+
+/// Kanalda verilen izin var mı? DM'lerde kısıtlama yoktur.
+fn check_perm(place: &Place, perm: Perm, message: &str) -> AppResult<()> {
+    match place {
+        Place::Channel(channel, access) if !access.in_channel(channel).has(perm) => Err(AppError::forbidden(message)),
+        _ => Ok(()),
     }
 }
 
@@ -106,29 +129,45 @@ async fn load_one(state: &AppState, id: Uuid) -> AppResult<Message> {
     messages::load(&state.db, vec![row]).await?.pop().ok_or_else(|| AppError::internal("mesaj yüklenemedi"))
 }
 
-/// Metinde anılan üyeler ve @herkes. Burada olmayan kişilerin adı düz metin kalır.
-// TODO(10. gün): @rol ve "@herkes kullan" izni.
-async fn resolve_mentions(state: &AppState, place: &Place, content: &str) -> AppResult<(Vec<Uuid>, bool)> {
-    let (names, everyone) = markdown::mentions(content);
+/// Metinde anılanlar. Aynı ad hem kişinin hem rolünse kişi anılır.
+struct Mentions {
+    users: Vec<Uuid>,
+    roles: Vec<Uuid>,
+    everyone: bool,
+}
+
+/// Burada olmayan kişi ve rollerin adı düz metin kalır; izni olmayanın @herkes ve @rol yazması da.
+async fn resolve_mentions(state: &AppState, place: &Place, content: &str) -> AppResult<Mentions> {
+    let (mut names, mut everyone) = markdown::mentions(content);
+    let may_mention_all = check_perm(place, Perm::MentionEveryone, "").is_ok();
+    everyone &= may_mention_all;
     if names.is_empty() {
-        return Ok((vec![], everyone));
+        return Ok(Mentions { users: vec![], roles: vec![], everyone });
     }
     let query = match place {
         Place::Channel(..) => {
-            "SELECT u.id FROM users u JOIN server_members x ON x.user_id = u.id
+            "SELECT u.id, lower(u.username) FROM users u JOIN server_members x ON x.user_id = u.id
              WHERE x.server_id = $1 AND lower(u.username) = ANY($2)"
         }
         Place::Conversation(..) => {
-            "SELECT u.id FROM users u JOIN conversation_members x ON x.user_id = u.id
+            "SELECT u.id, lower(u.username) FROM users u JOIN conversation_members x ON x.user_id = u.id
              WHERE x.conversation_id = $1 AND lower(u.username) = ANY($2)"
         }
     };
     let scope = match place {
-        Place::Channel(_, server) => server.id,
+        Place::Channel(_, access) => access.server.id,
         Place::Conversation(id, _) => *id,
     };
-    let ids = sqlx::query_scalar(query).bind(scope).bind(names).fetch_all(&state.db).await?;
-    Ok((ids, everyone))
+    let found: Vec<(Uuid, String)> = sqlx::query_as(query).bind(scope).bind(&names).fetch_all(&state.db).await?;
+    names.retain(|n| !found.iter().any(|(_, username)| username == n));
+    let roles = match place {
+        Place::Channel(_, access) if may_mention_all => {
+            let handles: Vec<String> = names.iter().map(|n| role_handle(n)).collect();
+            access.roles.iter().filter(|r| !r.is_default() && handles.contains(&r.handle())).map(|r| r.id).collect()
+        }
+        _ => vec![],
+    };
+    Ok(Mentions { users: found.into_iter().map(|(id, _)| id).collect(), roles, everyone })
 }
 
 /// `GET /api/channels/{id}/messages`: en yeniden eskiye sayfa; dönen liste eskiden yeniye sıralı.
@@ -164,7 +203,10 @@ pub async fn send(
 ) -> AppResult<(StatusCode, Json<Message>)> {
     let me = auth.user.id;
     let place = place_for_user(&state, channel_id, me).await?;
-    check_can_write(&state, &place, me).await?;
+    check_can_write(&state, &place).await?;
+    if !req.attachments.is_empty() {
+        check_perm(&place, Perm::AttachFiles, "Bu kanala dosya gönderme iznin yok.")?;
+    }
     let content = clean_message(&req.content, !req.attachments.is_empty()).map_err(|m| AppError::bad_request("invalid_message", m))?;
     if req.attachments.len() > ATTACHMENTS_PER_MESSAGE {
         return Err(AppError::bad_request("too_many_files", format!("Bir mesaja en fazla {ATTACHMENTS_PER_MESSAGE} dosya eklenebilir.")));
@@ -182,7 +224,7 @@ pub async fn send(
         }
     }
 
-    let (mut mentions, everyone) = resolve_mentions(&state, &place, &content).await?;
+    let Mentions { users: mut mentions, roles: mention_roles, everyone } = resolve_mentions(&state, &place, &content).await?;
     if let Some(reply_to) = req.reply_to {
         let target = messages::find_row(&state.db, reply_to)
             .await?
@@ -208,8 +250,8 @@ pub async fn send(
     let id = Uuid::now_v7();
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        "INSERT INTO messages (id, channel_id, conversation_id, author_id, content, nonce, reply_to, mentions, mentions_everyone)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "INSERT INTO messages (id, channel_id, conversation_id, author_id, content, nonce, reply_to, mentions, mentions_everyone, mention_roles)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(id)
     .bind(channel)
@@ -220,6 +262,7 @@ pub async fn send(
     .bind(req.reply_to)
     .bind(&mentions)
     .bind(everyone)
+    .bind(&mention_roles)
     .execute(&mut *tx)
     .await?;
     if !req.attachments.is_empty() {
@@ -270,7 +313,7 @@ pub async fn edit(
     if row.author_id != auth.user.id {
         return Err(AppError::forbidden("Sadece kendi mesajını düzenleyebilirsin."));
     }
-    check_can_write(&state, &place, auth.user.id).await?;
+    check_can_write(&state, &place).await?;
     let has_files: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM attachments WHERE message_id = $1)")
         .bind(id)
         .fetch_one(&state.db)
@@ -279,10 +322,10 @@ pub async fn edit(
     if content == row.content {
         return Ok(Json(load_one(&state, id).await?));
     }
-    let (mentions, everyone) = resolve_mentions(&state, &place, &content).await?;
+    let mentions = resolve_mentions(&state, &place, &content).await?;
     // Yanıtlanan mesajın yazarı anılmış sayılmaya devam eder.
     sqlx::query(
-        "UPDATE messages SET content = $2, mentions_everyone = $4, edited_at = now(),
+        "UPDATE messages SET content = $2, mentions_everyone = $4, mention_roles = $5, edited_at = now(),
             mentions = ARRAY(
                 SELECT DISTINCT x FROM unnest($3 || ARRAY(
                     SELECT r.author_id FROM messages r WHERE r.id = messages.reply_to AND r.author_id <> messages.author_id)) x)
@@ -290,8 +333,9 @@ pub async fn edit(
     )
     .bind(id)
     .bind(&content)
-    .bind(&mentions)
-    .bind(everyone)
+    .bind(&mentions.users)
+    .bind(mentions.everyone)
+    .bind(&mentions.roles)
     .execute(&state.db)
     .await?;
     let message = load_one(&state, id).await?;
@@ -299,17 +343,16 @@ pub async fn edit(
     Ok(Json(message))
 }
 
-/// `DELETE /api/messages/{id}`: yazarı ya da sunucunun sahibi silebilir. İçerik ve
+/// `DELETE /api/messages/{id}`: yazarı ya da mesajları yönetebilenler silebilir. İçerik ve
 /// dosyalar gerçekten silinir; satır, yanıtlarda "silinmiş mesaj" diyebilmek için kalır.
 pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     let (row, place) = message_for_user(&state, id, auth.user.id).await?;
-    // TODO(10. gün): "mesajları yönet" izni.
-    let moderator = matches!(&place, Place::Channel(_, server) if server.owner_id == auth.user.id);
+    let moderator = matches!(&place, Place::Channel(c, access) if access.in_channel(c).has(Perm::ManageMessages));
     if row.author_id != auth.user.id && !moderator {
         return Err(AppError::forbidden("Bu mesajı silemezsin."));
     }
     let mut tx = state.db.begin().await?;
-    sqlx::query("UPDATE messages SET deleted_at = now(), content = '', mentions = '{}', mentions_everyone = false WHERE id = $1")
+    sqlx::query("UPDATE messages SET deleted_at = now(), content = '', mentions = '{}', mention_roles = '{}', mentions_everyone = false WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -343,6 +386,10 @@ pub async fn add_reaction(
     }
     let (_, place) = message_for_user(&state, id, auth.user.id).await?;
     check_not_blocked(&state, &place).await?;
+    if let Place::Channel(_, access) = &place {
+        check_not_silenced(access)?;
+    }
+    check_perm(&place, Perm::AddReactions, "Bu kanalda tepki verme iznin yok.")?;
     let current = messages::reactions(&state.db, &[id]).await?.remove(&id).unwrap_or_default();
     if current.len() >= REACTIONS_PER_MESSAGE && !current.iter().any(|r| r.emoji == emoji) {
         return Err(AppError::bad_request("too_many_reactions", "Bu mesaja daha fazla farklı tepki eklenemez."));
@@ -381,7 +428,8 @@ async fn broadcast_reactions(state: &AppState, place: &Place, id: Uuid) -> AppRe
 
 /// `GET /api/unread`
 pub async fn unread(State(state): State<AppState>, auth: AuthUser) -> AppResult<Json<Vec<Unread>>> {
-    Ok(Json(messages::unread(&state.db, auth.user.id).await?))
+    let visible = access::visible_channels(&state.db, auth.user.id).await?;
+    Ok(Json(messages::unread(&state.db, auth.user.id, &visible).await?))
 }
 
 /// `PUT /api/channels/{id}/read`

@@ -5,7 +5,7 @@
 mod list;
 
 use dioxus::prelude::*;
-use shared::{Channel, ChannelKind, Member, Message, ServerDetail};
+use shared::{Channel, Member, Message, Perm, ServerDetail};
 
 use super::{MemberGroups, SettingsTab, cap, use_words};
 use crate::{
@@ -13,7 +13,7 @@ use crate::{
     components::{Avatar, Glyph, Icon, ServerIcon, local_time, name_hue},
     pages::{ChannelChat, Dialog, MessageActions, MessageContent, Reactions, ReplyQuote, channel_glyph},
     session::use_session,
-    store::{Connection, use_store},
+    store::{Connection, Rights, use_store},
 };
 
 use list::{ChannelList, ChatList, NavTab, SidePane};
@@ -64,7 +64,7 @@ pub fn ServerView(
     server: ServerDetail,
     members: Vec<Member>,
     active: Option<Channel>,
-    is_owner: bool,
+    rights: Rights,
     dialog: Signal<Option<Dialog>>,
 ) -> Element {
     let w = use_words();
@@ -75,7 +75,7 @@ pub fn ServerView(
     rsx! {
         div { class: if active.is_some() { "panes open" } else { "panes" },
             SidePane { tab: NavTab::Chats,
-                ChannelList { server: server.clone(), active: super::channel_id(&active), is_owner, dialog }
+                ChannelList { server: server.clone(), active: super::channel_id(&active), rights, dialog }
             }
             section { class: "channel-view",
                 match active.clone() {
@@ -95,9 +95,7 @@ pub fn ServerView(
                                     }
                                 }
                             }
-                            ChannelChat { channel: c.clone(),
-                                // TODO(10. gün): rol izinleri
-                                can_write: c.kind != ChannelKind::Announcement || is_owner }
+                            ChannelChat { channel: c.clone() }
                         }
                     },
                     None => rsx! {
@@ -124,14 +122,16 @@ pub fn ServerView(
                         if let Some((name, topic)) = active.as_ref().and_then(|c| Some((&c.name, c.topic.as_ref()?))) {
                             section { h3 { class: "muted", "#{name} konusu" } p { class: "pre-wrap", "{topic}" } }
                         }
-                        button { class: "info-action", onclick: move |_| dialog.set(Some(Dialog::Invite)),
-                            Icon { glyph: Glyph::Invite } "Davet bağlantısı paylaş"
+                        if rights.can(Perm::CreateInvite) {
+                            button { class: "info-action", onclick: move |_| dialog.set(Some(Dialog::Invite)),
+                                Icon { glyph: Glyph::Invite } "Davet bağlantısı paylaş"
+                            }
                         }
                         Link { class: "button info-action", to: Route::ServerSettingsPage { id },
-                            Icon { glyph: if is_owner { Glyph::Gear } else { Glyph::Door } }
-                            if is_owner { "{cap(w.base)} ayarları" } else { "{cap(w.abl)} ayrıl" }
+                            Icon { glyph: if rights.has_settings() { Glyph::Gear } else { Glyph::Door } }
+                            if rights.has_settings() { "{cap(w.base)} ayarları" } else { "{cap(w.abl)} ayrıl" }
                         }
-                        MemberGroups { members }
+                        MemberGroups { server_id: id, members }
                     }
                 }
             }
@@ -145,6 +145,7 @@ pub fn MessageRow(message: Message, grouped: bool, mine: bool, show_author: bool
     let name = message.author.name().to_string();
     let full_time = local_time(message.created_at, "%d.%m.%Y %H:%M");
     let with_author = show_author && !mine;
+    let role = use_store().role_style(message.server_id, message.author.id);
     let session = use_session();
     let mentioned = session.read().me().is_some_and(|me| message.mentions(me.id));
     let class =
@@ -159,7 +160,8 @@ pub fn MessageRow(message: Message, grouped: bool, mine: bool, show_author: bool
             }
             div { class: "message-body",
                 if with_author && !grouped {
-                    span { class: "message-author", style: "--hue: {name_hue(&name)};", "{name}" }
+                    span { class: if role.is_some() { "message-author role-color" } else { "message-author" },
+                        style: "--hue: {name_hue(&name)}; {role.clone().unwrap_or_default()}", "{name}" }
                 }
                 if let Some(reply) = message.reply.clone() { ReplyQuote { reply } }
                 MessageContent { message: message.clone() }

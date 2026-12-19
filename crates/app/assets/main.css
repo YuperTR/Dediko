@@ -59,7 +59,7 @@ input, textarea, select, button, .button {
   font: inherit;
   color: inherit;
 }
-input:not([type=checkbox]):not([type=range]), textarea {
+input:not([type=checkbox]):not([type=range]):not([type=color]), textarea {
   width: 100%;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -486,6 +486,49 @@ code { font-family: ui-monospace, monospace; background: var(--surface-2); paddi
 }
 .menu > button { background: none; border: none; padding: .5em .6em; gap: .6em; }
 .menu > button:hover { background: var(--surface-2); }
+
+/* ---------- Roller ve moderasyon ---------- */
+/* Rol rengi, temanın yazı rengine biraz karıştırılır ki her zeminde okunsun. */
+.role-color, .message .message-author.role-color { color: color-mix(in oklab, var(--role) 78%, var(--fg)); }
+.mention.role-mention { color: color-mix(in oklab, var(--role) 75%, var(--fg)); background: color-mix(in srgb, var(--role) 18%, transparent); }
+.role-dot { width: .8em; height: .8em; border-radius: 50%; flex-shrink: 0; background: var(--role, var(--muted)); }
+.muted-badge { color: var(--err); margin-left: .35em; }
+.muted-badge .icon { display: inline-block; vertical-align: -2px; }
+.role-list { display: flex; flex-direction: column; }
+.role-row { display: flex; align-items: center; gap: .2rem; border-bottom: 1px solid var(--border); }
+.role-row:last-child { border-bottom: none; }
+.role-main { flex: 1; min-width: 0; gap: .7rem; padding: .7rem .4rem; background: none; border: none; text-align: left; }
+.role-main:hover { background: var(--surface-2); }
+.role-main small { margin-left: auto; }
+.move-up .icon { rotate: 180deg; }
+.icon-button:disabled { opacity: .3; }
+.color-picker { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.swatch { width: 2rem; height: 2rem; padding: 0; border: 2px solid transparent; border-radius: 50%; background: var(--role); }
+.swatch.none { border: 1px dashed var(--muted); background: linear-gradient(135deg, transparent 47%, var(--err) 47% 53%, transparent 53%); }
+.swatch.active { border-color: transparent; outline: 2px solid var(--fg); outline-offset: 2px; }
+.color-picker input[type=color] { width: 2.6rem; height: 2.1rem; padding: .1rem; background: none; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.permission-list { gap: .85rem; }
+.permission-list .toggle:has(input:disabled) { opacity: .6; cursor: default; }
+.role-editor h3 { margin: 0; }
+.role-chips { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.role-chip { display: inline-flex; align-items: center; gap: .35em; padding: .15em .6em; font-size: .8em; border: 1px solid var(--border); border-radius: 1em; background: var(--surface-2); }
+.role-chip .icon-button { padding: .1em; margin-right: -.3em; }
+.role-add { padding: .15em .4em; font-size: .85em; border-radius: 1em; }
+.member > .role-chips { justify-content: flex-end; max-width: 50%; }
+.ban-row { display: flex; align-items: center; gap: .75rem; }
+.ban-row .member-text { flex: 1; }
+.ban-row .member-name small { display: inline; font-weight: normal; }
+.access-roles { padding-left: 1.85rem; }
+.role-label { display: inline-flex; align-items: center; gap: .45em; }
+.channel-permissions { font-size: .9em; }
+.channel-permissions summary { cursor: pointer; font-weight: 500; }
+.channel-permissions > label { font-size: 1em; margin: .6rem 0; }
+.permission-row { display: flex; align-items: center; gap: .25rem; padding: .25rem 0; }
+.permission-row > span { flex: 1; min-width: 0; }
+.permission-row button { padding: .25em .6em; font-size: .85em; color: var(--muted); }
+.permission-row button.active { color: var(--fg); border-color: var(--muted); }
+.permission-row button.allow { color: var(--ok); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.permission-row button.deny { color: var(--err); border-color: var(--err); background: color-mix(in srgb, var(--err) 14%, transparent); }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Odak buraya koddan verilir; çerçeve içindeki düğmelerde görünür. */

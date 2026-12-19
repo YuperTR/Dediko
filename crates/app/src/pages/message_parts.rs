@@ -2,7 +2,7 @@
 //! Düzenler bunları kendi yerleşimlerine koyar.
 
 use dioxus::prelude::*;
-use shared::{Attachment, AttachmentKind, Message, Reply};
+use shared::{Attachment, AttachmentKind, Message, Perm, Reply};
 use uuid::Uuid;
 
 use super::chat::{Chat, PickerTarget};
@@ -40,7 +40,7 @@ pub fn MessageContent(message: Message) -> Element {
     rsx! {
         if !message.content.is_empty() {
             div { class: "message-content",
-                Markdown { content: message.content.clone(), people: message.mentions.clone(), me }
+                Markdown { content: message.content.clone(), people: message.mentions.clone(), roles: message.mention_roles.clone(), everyone: message.mentions_everyone, me }
                 if message.edited_at.is_some() { small { class: "edited muted", " (düzenlendi)" } }
             }
         }
@@ -99,6 +99,7 @@ pub fn Reactions(message: Message) -> Element {
     if message.reactions.is_empty() {
         return rsx! {};
     }
+    let can_react = chat.can(Perm::AddReactions);
     let people = chat.people(store);
     let name = |id: &Uuid| {
         if *id == me {
@@ -116,7 +117,7 @@ pub fn Reactions(message: Message) -> Element {
                     let who = r.users.iter().map(name).collect::<Vec<_>>().join(", ");
                     let emoji = r.emoji.clone();
                     rsx! {
-                        button { key: "{r.emoji}", class: if mine { "reaction mine" } else { "reaction" }, title: "{who}", aria_pressed: mine,
+                        button { key: "{r.emoji}", class: if mine { "reaction mine" } else { "reaction" }, title: "{who}", aria_pressed: mine, disabled: !mine && !can_react,
                             onclick: move |_| chat.react(store, channel, id, emoji.clone(), !mine),
                             span { "{r.emoji}" }
                             span { "{r.users.len()}" }
@@ -137,21 +138,23 @@ pub fn MessageActions(message: Message, mine: bool) -> Element {
     let (mut replying, mut editing, mut deleting, mut picker) = (chat.replying, chat.editing, chat.deleting, chat.picker);
     let me = session.read().me().map(|m| m.id);
     let can_write = *chat.can_write.read();
-    let can_delete = mine || *chat.can_moderate.read();
+    let can_delete = mine || chat.can(Perm::ManageMessages);
     let (id, channel) = (message.id, message.channel_id);
     let reacted = |e: &str| message.reactions.iter().any(|r| r.emoji == e && me.is_some_and(|me| r.users.contains(&me)));
 
     rsx! {
         div { class: "message-actions", role: "group", aria_label: "Mesaj işlemleri",
-            for e in QUICK_EMOJI.iter().take(3) {
-                {
-                    let on = !reacted(e);
-                    rsx! { button { key: "{e}", class: "icon-button quick-emoji", title: "{e} tepkisi", onclick: move |_| chat.react(store, channel, id, e.to_string(), on), "{e}" } }
+            if chat.can(Perm::AddReactions) {
+                for e in QUICK_EMOJI.iter().take(3) {
+                    {
+                        let on = !reacted(e);
+                        rsx! { button { key: "{e}", class: "icon-button quick-emoji", title: "{e} tepkisi", onclick: move |_| chat.react(store, channel, id, e.to_string(), on), "{e}" } }
+                    }
                 }
+                button { class: "icon-button", title: "Tepki ekle",
+                    onclick: move |e: MouseEvent| { let p = e.client_coordinates(); picker.set(Some((PickerTarget::Message(id), p.x, p.y))) },
+                    Icon { glyph: Glyph::Smile, size: 18 } }
             }
-            button { class: "icon-button", title: "Tepki ekle",
-                onclick: move |e: MouseEvent| { let p = e.client_coordinates(); picker.set(Some((PickerTarget::Message(id), p.x, p.y))) },
-                Icon { glyph: Glyph::Smile, size: 18 } }
             if can_write {
                 button { class: "icon-button", title: "Yanıtla",
                     onclick: { let m = message.clone(); move |_| { replying.set(Some(m.clone())); focus_composer() } },

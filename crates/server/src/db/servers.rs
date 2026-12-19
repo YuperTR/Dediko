@@ -1,9 +1,11 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
-use shared::{Category, Channel, ChannelKind, Invite, Member, ServerDetail, ServerSummary};
+use shared::{Category, Channel, ChannelKind, Invite, Member, Override, Permissions, ServerSummary};
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::users::UserRow;
+use super::{access::StandingRow, users::UserRow};
 use crate::{
     error::{AppError, AppResult},
     hub::Hub,
@@ -44,8 +46,7 @@ impl ServerRow {
         .ok_or_else(|| AppError::not_found("Sunucu bulunamadı."))
     }
 
-    /// Sunucuyu sadece sahibi için getirir.
-    // TODO(10. gün): "sunucuyu yönet" izni olan roller de geçebilecek.
+    /// Sunucuyu sadece sahibi için getirir. İzinle yapılabilen işler için `Access::require`.
     pub async fn for_owner(db: &PgPool, server_id: Uuid, user_id: Uuid) -> AppResult<Self> {
         let server = Self::for_member(db, server_id, user_id).await?;
         if server.owner_id != user_id {
@@ -53,34 +54,42 @@ impl ServerRow {
         }
         Ok(server)
     }
+}
 
-    pub async fn detail(&self, db: &PgPool) -> AppResult<ServerDetail> {
-        let member_count: i64 = sqlx::query_scalar("SELECT count(*) FROM server_members WHERE server_id = $1")
-            .bind(self.id)
-            .fetch_one(db)
+pub async fn categories(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<Category>> {
+    let rows: Vec<CategoryRow> = sqlx::query_as("SELECT * FROM categories WHERE server_id = $1 ORDER BY position, name")
+        .bind(server_id)
+        .fetch_all(db)
+        .await?;
+    Ok(rows.into_iter().map(CategoryRow::into_api).collect())
+}
+
+/// Sunucunun bütün kanalları. Kullanıcıya gitmeden önce `Access::visible` ile süzülmeli.
+pub async fn channels(db: &PgPool, server_id: Uuid) -> sqlx::Result<Vec<Channel>> {
+    let rows: Vec<ChannelRow> = sqlx::query_as("SELECT * FROM channels WHERE server_id = $1 ORDER BY position, created_at")
+        .bind(server_id)
+        .fetch_all(db)
+        .await?;
+    with_overrides(db, rows).await
+}
+
+pub async fn channel(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Channel>> {
+    let row: Option<ChannelRow> = sqlx::query_as("SELECT * FROM channels WHERE id = $1").bind(id).fetch_optional(db).await?;
+    Ok(with_overrides(db, row.into_iter().collect()).await?.pop())
+}
+
+async fn with_overrides(db: &PgPool, rows: Vec<ChannelRow>) -> sqlx::Result<Vec<Channel>> {
+    let ids: Vec<Uuid> = rows.iter().map(|c| c.id).collect();
+    let list: Vec<(Uuid, Uuid, i64, i64)> =
+        sqlx::query_as("SELECT channel_id, role_id, allow, deny FROM channel_overrides WHERE channel_id = ANY($1) ORDER BY role_id")
+            .bind(&ids)
+            .fetch_all(db)
             .await?;
-        let categories: Vec<CategoryRow> =
-            sqlx::query_as("SELECT * FROM categories WHERE server_id = $1 ORDER BY position, name")
-                .bind(self.id)
-                .fetch_all(db)
-                .await?;
-        let channels: Vec<ChannelRow> =
-            sqlx::query_as("SELECT * FROM channels WHERE server_id = $1 ORDER BY position, created_at")
-                .bind(self.id)
-                .fetch_all(db)
-                .await?;
-        Ok(ServerDetail {
-            id: self.id,
-            name: self.name.clone(),
-            icon_url: self.icon_url.clone(),
-            owner_id: self.owner_id,
-            is_public: self.is_public,
-            member_count,
-            created_at: self.created_at,
-            categories: categories.into_iter().map(CategoryRow::into_api).collect(),
-            channels: channels.into_iter().map(ChannelRow::into_api).collect(),
-        })
+    let mut map: HashMap<Uuid, Vec<Override>> = HashMap::new();
+    for (channel, role_id, allow, deny) in list {
+        map.entry(channel).or_default().push(Override { role_id, allow: Permissions(allow), deny: Permissions(deny) });
     }
+    Ok(rows.into_iter().map(|r| { let o = map.remove(&r.id).unwrap_or_default(); r.into_api(o) }).collect())
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -110,7 +119,7 @@ pub struct ChannelRow {
 }
 
 impl ChannelRow {
-    pub fn into_api(self) -> Channel {
+    fn into_api(self, overrides: Vec<Override>) -> Channel {
         Channel {
             id: self.id,
             server_id: self.server_id,
@@ -120,6 +129,7 @@ impl ChannelRow {
             topic: self.topic,
             is_private: self.is_private,
             position: self.position,
+            overrides,
         }
     }
 }
@@ -166,27 +176,42 @@ struct MemberRow {
     user: UserRow,
     nickname: Option<String>,
     joined_at: DateTime<Utc>,
+    #[sqlx(flatten)]
+    standing: StandingRow,
 }
 
-pub async fn members(db: &PgPool, hub: &Hub, server: &ServerRow) -> AppResult<Vec<Member>> {
+/// `user`: verilirse sadece o üye.
+async fn load_members(db: &PgPool, hub: &Hub, server: &ServerRow, user: Option<Uuid>) -> AppResult<Vec<Member>> {
     let rows: Vec<MemberRow> = sqlx::query_as(
-        "SELECT u.*, m.nickname, m.joined_at FROM server_members m
+        "SELECT u.*, m.nickname, m.joined_at, mu.user_id IS NOT NULL AS silenced, mu.until,
+                ARRAY(SELECT r.role_id FROM member_roles r WHERE r.server_id = m.server_id AND r.user_id = m.user_id) AS role_ids
+         FROM server_members m
          JOIN users u ON u.id = m.user_id
-         WHERE m.server_id = $1 AND u.deleted_at IS NULL
+         LEFT JOIN server_mutes mu ON mu.server_id = m.server_id AND mu.user_id = m.user_id
+         WHERE m.server_id = $1 AND u.deleted_at IS NULL AND ($2::uuid IS NULL OR m.user_id = $2)
          ORDER BY lower(coalesce(m.nickname, u.display_name, u.username))",
     )
     .bind(server.id)
+    .bind(user)
     .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()
         .map(|r| Member {
-            is_owner: r.user.id == server.owner_id,
+            standing: r.standing.into_api(r.user.id == server.owner_id),
             user: r.user.to_public(hub),
             nickname: r.nickname,
             joined_at: r.joined_at,
         })
         .collect())
+}
+
+pub async fn members(db: &PgPool, hub: &Hub, server: &ServerRow) -> AppResult<Vec<Member>> {
+    load_members(db, hub, server, None).await
+}
+
+pub async fn member(db: &PgPool, hub: &Hub, server: &ServerRow, user_id: Uuid) -> AppResult<Member> {
+    load_members(db, hub, server, Some(user_id)).await?.pop().ok_or_else(|| AppError::not_found("Üye bulunamadı."))
 }
 
 #[derive(Clone, Copy)]
@@ -203,23 +228,4 @@ pub async fn next_position<'e>(db: impl PgExecutor<'e>, table: Ordered, server_i
         Ordered::Channels => "SELECT COALESCE(MAX(position) + 1, 0) FROM channels WHERE server_id = $1",
     };
     sqlx::query_scalar(sql).bind(server_id).fetch_one(db).await
-}
-
-/// Tek bir üye (katılma olayında gönderilmek için).
-pub async fn member(db: &PgPool, hub: &Hub, server: &ServerRow, user_id: Uuid) -> AppResult<Member> {
-    let r: MemberRow = sqlx::query_as(
-        "SELECT u.*, m.nickname, m.joined_at FROM server_members m
-         JOIN users u ON u.id = m.user_id
-         WHERE m.server_id = $1 AND m.user_id = $2",
-    )
-    .bind(server.id)
-    .bind(user_id)
-    .fetch_one(db)
-    .await?;
-    Ok(Member {
-        is_owner: r.user.id == server.owner_id,
-        user: r.user.to_public(hub),
-        nickname: r.nickname,
-        joined_at: r.joined_at,
-    })
 }
