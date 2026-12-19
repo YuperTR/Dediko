@@ -305,7 +305,7 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 | 11 ✅ | Arama, sabitleme, yer imleri, grup DM, iletme, anket, bağlantı önizlemesi |
 | 12 ✅ | Bildirimler, sessize alma, gizlilik ayarları, i18n, kısayollar, hesap silme |
 | 13 ✅ | P2'den başla: önce birebir sesli ve görüntülü arama |
-| 14 | Hata düzeltme, demo verisi, demo provası |
+| 14 ✅ | Hata düzeltme, demo verisi, demo provası |
 
 > Her gün sonunda uygulama çalışır durumda olmalı. Bir gün uzarsa P1 ve P2 kısılır, P0 kısılmaz.
 

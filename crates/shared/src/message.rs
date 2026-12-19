@@ -35,7 +35,7 @@ pub struct MessageAuthor {
 
 impl MessageAuthor {
     pub fn name(&self) -> &str {
-        self.display_name.as_deref().unwrap_or(&self.username)
+        crate::user::shown_name(&self.username, self.display_name.as_deref())
     }
 }
 

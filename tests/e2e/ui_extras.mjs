@@ -14,7 +14,7 @@ const { code } = (await ua.call('POST', `/servers/${S}/invites`, {})).body;
 for (const u of [ub, uc]) await u.call('POST', `/invites/${code}/accept`);
 const ch = srv.channels[0].id, room = `${APP}/servers/${S}/channels/${ch}`;
 const post = (u, content, extra = {}) => u.call('POST', `/channels/${ch}/messages`, { content, ...extra });
-await post(ua, 'İlk toplantı Salı günü saat 14:00’te');
+await post(ua, 'İlk toplantı Salı günü saat 14:00’te, kütüphanenin ikinci katındaki büyük çalışma odasında');
 for (let i = 1; i <= 120; i++) await post(i % 3 ? ub : uc, `sohbet mesajı ${i}`);
 const open = async (name, u, url, sel) => {
   const p = await newPage(env, name); const [k, v] = u.cookie.split('=');
@@ -36,6 +36,7 @@ try {
   [a, b, c] = [await open('A', ua, room, '.message'), await open('B', ub, room, '.message'), await open('C', uc, room, '.message')];
   await step('Arama, yüklü olmayan eski mesajı bulur ve açar', async () => {
     await a.clickSel('.header-tools [title="Mesajlarda ara"]'); await a.type('.drawer-search input', 'TOPLANTI sal'); await results(a, 1);
+    if (await a.js(`(() => { const d = document.querySelector('.drawer-body'); return d.scrollWidth > d.clientWidth; })()`)) fail('uzun sonuç panelden taşıyor');
     await a.shot('extra-01-arama'); await a.clickSel('.side-drawer .result'); await inView(a, 'İlk toplantı'); await a.waitText('Daha yeni mesajları yükle');
     await a.shot('extra-02-eski-mesaj'); }, a);
   await step('Eskiye bakarken yeni mesaj araya girmez; sonraki sayfa sırayla gelir', async () => {

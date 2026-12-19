@@ -26,7 +26,7 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 
 ![Çalışma alanı düzeninde aynı kanal, kanallar ve direkt mesajlar aynı kenar çubuğunda](docs/calisma-alani.png)
 
-> **Geliştirme aşamasında.** Üç düzen ve mesajlaşma çalışıyor. Bildirimler ve sesli arama gibi özellikler sırada.
+> **İlk sürüm hazır.** Şimdilik web'de ve kendi bilgisayarında çalışıyor. Masaüstü ve mobil sürümler sırada.
 
 ## Özellikler
 
@@ -70,6 +70,7 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 | Belge | İçerik |
 |---|---|
 | [Çalıştırma](docs/calistirma.md) | Başlatma, demo hesapları, durdurma, sık sorunlar |
+| [Demo](docs/demo.md) | Uygulamayı baştan sona gösterme adımları |
 | [Nasıl çalışıyor?](docs/mimari.md) | Kod yapısı, teknolojiler, gizlilik |
 | [Proje planı](PROJE.md) | Bütün özellikler ve öncelikleri |
 | [Durum](DURUM.md) | Güncel ilerleme ve teknik kararlar |

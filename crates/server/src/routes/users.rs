@@ -214,12 +214,14 @@ pub async fn delete_account(
 
     let mut tx = state.db.begin().await?;
     let user: UserRow = sqlx::query_as(
-        "UPDATE users SET username = 'silinen_' || substr(replace(id::text, '-', ''), 1, 12), email = id::text || '@silindi',
-            password_hash = '', display_name = 'Silinmiş kullanıcı', avatar_url = NULL, about = '', custom_status = NULL,
+        "UPDATE users SET username = $2 || substr(replace(id::text, '-', ''), 1, 12), email = id::text || '@silindi',
+            password_hash = '', display_name = $3, avatar_url = NULL, about = '', custom_status = NULL,
             status = 'invisible', deleted_at = now()
          WHERE id = $1 RETURNING *",
     )
     .bind(me)
+    .bind(shared::DELETED_PREFIX)
+    .bind(shared::DELETED_NAME)
     .fetch_one(&mut *tx)
     .await?;
     for sql in [

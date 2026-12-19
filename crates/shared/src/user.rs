@@ -164,9 +164,22 @@ pub struct PublicUser {
     pub custom_status: Option<String>,
 }
 
+/// Hesabı silinen kişinin adı (`DELETED_NAME`) okuyanın dilinde görünür.
+pub(crate) fn shown_name<'a>(username: &'a str, display_name: Option<&'a str>) -> &'a str {
+    match display_name {
+        Some(DELETED_NAME) if username.starts_with(DELETED_PREFIX) => ts!("Silinmiş kullanıcı", "Deleted user"),
+        Some(name) => name,
+        None => username,
+    }
+}
+
+/// Silinen hesapların veritabanındaki adı ve kullanıcı adlarının başı.
+pub const DELETED_NAME: &str = "Silinmiş kullanıcı";
+pub const DELETED_PREFIX: &str = "silinen_";
+
 impl PublicUser {
     pub fn name(&self) -> &str {
-        self.display_name.as_deref().unwrap_or(&self.username)
+        shown_name(&self.username, self.display_name.as_deref())
     }
 }
 

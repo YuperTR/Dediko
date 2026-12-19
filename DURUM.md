@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 13. günün sonu.
+> Son güncelleme: 14. günün sonu (1. dönem planı tamam).
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -28,7 +28,9 @@
 | 11 | ✅ | Arama, sabitleme, kayıtlı mesajlar, grup sohbeti, iletme, anket, bağlantı önizlemesi, dosyalar sekmesi |
 | 12 | ✅ | Bildirimler, sessize alma, yazıyor, okundu, İngilizce, kısayollar, hesap silme |
 | 13 | ✅ | P2: birebir sesli ve görüntülü arama |
-| **14** | **sıradaki** | **Hata düzeltme, demo verisi, prova** |
+| 14 | ✅ | Hata düzeltme, ikinci demo sunucusu, demo adımları ([docs/demo.md](docs/demo.md)), temiz veritabanında prova |
+
+Sırada planlı gün yok. Yapılmayan P2'ler: sesli kanallar, grup araması, ekran paylaşımı, bas-konuş. Bilinen sınır: Sunucu düzeni telefon genişliğine uymuyor (Sohbet düzeni uyuyor).
 
 Ayrıntılı özellik listesi ve öncelikler (P0/P1/P2) [PROJE.md](PROJE.md)'nin 4. bölümünde.
 
@@ -44,7 +46,8 @@ cd crates/app && dx serve --platform web --port 8080     # http://localhost:8080
 - Sunucu açılışta migration'ları kendisi uyguluyor. Ayarlar `.env`'de (örnek `.env.example`).
 - Deneme hesapları ve örnek veri: `node demo/seed.mjs` (bilgiler `demo/hesaplar.json`). README görselleri: `docs/sunucu.png`, `docs/sohbet.png`, `docs/calisma-alani.png`.
 - Windows, macOS ve Linux kurulumu `docs/kurulum/` altında, çalıştırma adımları `docs/calistirma.md`'de. README kısa tutuluyor ve bunlara bağlantı veriyor.
-- Geliştirme veritabanında testlerden kalan deneme kullanıcıları var; 14. günde demo verisiyle temizlenecek.
+- Testler geliştirme veritabanına `@ornek.com` uzantılı deneme kullanıcıları ekler.
+- **Başka bir veritabanıyla sunucu açarken `UPLOAD_DIR`'i de değiştir.** Sunucu açılışta, bağlı olduğu veritabanında kaydı olmayan yüklenmiş dosyaları siler.
 
 ## Mimari
 

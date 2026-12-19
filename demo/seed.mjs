@@ -93,6 +93,6 @@ if (!(await burak.call('GET', '/servers')).some(s => s.name === CLUB)) {
 const dm = await ayse.call('POST', '/conversations', { user_id: burak.id });
 if (!dm.last_message) {
   await ayse.call('POST', `/channels/${dm.id}/messages`, { content: 'Proje nasıl gidiyor?' });
-  await burak.call('POST', `/channels/${dm.id}/messages`, { content: 'DM çalışıyor, sırada düzenler var.' });
+  await burak.call('POST', `/channels/${dm.id}/messages`, { content: 'Üç düzen de hazır, sıra sunumda! 🎉' });
 }
 console.log(`Hazır: ${accounts.map(a => a.username).join(', ')}. Şifreler demo/hesaplar.json dosyasında.`);

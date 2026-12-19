@@ -77,8 +77,13 @@
 .ui-chat .category-header { display: flex; align-items: center; justify-content: space-between; padding-right: .4rem; }
 .ui-chat .hover-actions { opacity: 0; }
 .ui-chat :is(.channel-item, .category-header):is(:hover, :focus-within) .hover-actions { opacity: 1; }
-.ui-chat .channel-item > .hover-actions { position: absolute; right: .5rem; bottom: .35rem; background: var(--surface); }
-@media (hover: none) { .ui-chat .hover-actions { opacity: 1; } }
+.ui-chat .channel-item > .hover-actions { position: absolute; right: .5rem; top: 50%; transform: translateY(-50%); background: var(--surface); }
+/* Kalem görününce satır ona yer açar; saatin ve okunmamış sayısının üstüne binmez. */
+.ui-chat .channel-item:has(> .hover-actions):is(:hover, :focus-within) .chat-row { padding-right: 3rem; }
+@media (hover: none) {
+  .ui-chat .hover-actions { opacity: 1; }
+  .ui-chat .channel-item:has(> .hover-actions) .chat-row { padding-right: 3rem; }
+}
 
 .ui-chat .bottom-tabs { display: flex; flex-shrink: 0; border-top: 1px solid var(--border); padding: .35rem; }
 .ui-chat .bottom-tabs a {

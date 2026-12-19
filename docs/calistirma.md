@@ -43,7 +43,7 @@ Sunucu çalışırken üçüncü bir terminalde:
 node demo/seed.mjs
 ```
 
-Bu komut üç kullanıcı, ortak bir sunucu ve birkaç mesaj oluşturur. Giriş bilgileri [demo/hesaplar.json](../demo/hesaplar.json) dosyasında. Gerçek zamanlı mesajlaşmayı görmek için iki farklı tarayıcıda iki ayrı hesapla giriş yap.
+Bu komut her biri farklı düzende üç kullanıcı, iki ortak sunucu ve örnek mesajlar oluşturur. Giriş bilgileri [demo/hesaplar.json](../demo/hesaplar.json) dosyasında. Gerçek zamanlı mesajlaşmayı görmek için iki farklı tarayıcıda iki ayrı hesapla giriş yap. Adım adım gösterim için: [Demo](demo.md).
 
 Demo hesaplarının ve `.env.example` içindeki veritabanının şifreleri herkese açıktır; sadece kendi bilgisayarında kullan.
 
@@ -65,4 +65,5 @@ Veriler saklanır. Veritabanındaki **her şeyi silip** baştan başlamak için 
 | 3000 ya da 8080 portu kullanımda | Önceki sunucu ya da arayüz hâlâ açık olabilir; kapat. Arayüz bu iki porta göre ayarlı. |
 | Sunucu veritabanına bağlanamıyor | Docker'ın çalıştığını ve `.env` dosyasını oluşturduğunu kontrol et. |
 | Tarayıcıda eski bir derleme hatası kalıyor | `dx serve`'ü durdurup yeniden başlat. |
+| Aramada kamera ya da mikrofon açılmıyor | Adres `localhost` olmalı; tarayıcının site izinlerinden kamera ve mikrofona izin ver. |
 | wasm-bindgen ya da Dioxus sürüm uyuşmazlığı | `dx --version` 0.7.10 göstermeli. |

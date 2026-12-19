@@ -360,7 +360,7 @@ fn DeleteAccountCard() -> Element {
             h3 { {t!("Hesabı sil", "Delete account")} }
             p { class: "muted", {t!(
                 "Profilin, arkadaşların ve ayarların silinir; bu işlem geri alınamaz. Yazdığın mesajlar \"Silinmiş kullanıcı\" adıyla kalır.",
-                "Your profile, friends and settings are deleted; this can't be undone. Your messages stay under the name \"Silinmiş kullanıcı\" (deleted user)."
+                "Your profile, friends and settings are deleted; this can't be undone. Your messages stay under the name \"Deleted user\"."
             )} }
             if open() {
                 form { class: "stack", onsubmit: submit,
