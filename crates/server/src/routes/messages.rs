@@ -192,6 +192,29 @@ async fn resolve_mentions(state: &AppState, place: &Place, content: &str) -> App
     Ok(Mentions { users: found.into_iter().map(|(id, _)| id).collect(), roles, everyone })
 }
 
+/// Dizinin ilk mesajı burada mı? Dizinin içindeki mesajdan yeni dizi başlatılamaz.
+async fn check_thread(state: &AppState, place: Uuid, root: Uuid) -> AppResult<()> {
+    match messages::find_row_or_stub(&state.db, root).await? {
+        Some(r) if r.channel_id == place && r.thread_root.is_none() => Ok(()),
+        _ => Err(AppError::not_found(ts!("Bu yanıt dizisi bulunamadı; ilk mesajı silinmiş olabilir.", "Thread not found; its first message may have been deleted."))),
+    }
+}
+
+/// Dizide yanıt eklenince ya da silinince özetini kanala bildirir.
+async fn broadcast_thread(state: &AppState, place: &Place, root: Uuid) -> AppResult<()> {
+    let thread = messages::threads(&state.db, &[root]).await?.remove(&root);
+    let channel_id = place.id();
+    // Silinmiş ilk mesajın yeri, son yanıtla birlikte kalkar.
+    let gone = thread.is_none() && messages::find_row(&state.db, root).await?.is_none();
+    let event = if gone {
+        ServerEvent::MessageDeleted { channel_id, message_id: root }
+    } else {
+        ServerEvent::ThreadUpdated { channel_id, message_id: root, thread }
+    };
+    place.broadcast(state, &event).await;
+    Ok(())
+}
+
 /// `GET /api/channels/{id}/messages`: en yeniden eskiye sayfa; dönen liste eskiden yeniye sıralı.
 pub async fn list(
     State(state): State<AppState>,
@@ -200,17 +223,23 @@ pub async fn list(
     Query(q): Query<MessageQuery>,
 ) -> AppResult<Json<Vec<Message>>> {
     let place = place_for_user(&state, channel_id, auth.user.id).await?;
+    if let Some(root) = q.thread {
+        check_thread(&state, channel_id, root).await?;
+    }
     let is_dm = matches!(place, Place::Conversation(..));
     let older = async |before: Option<Uuid>, limit: i64| -> sqlx::Result<Vec<MessageRow>> {
         let mut rows: Vec<MessageRow> = sqlx::query_as(select_messages!(
             "WHERE ((m.channel_id = $1 AND NOT $4) OR (m.conversation_id = $1 AND $4))
-               AND m.deleted_at IS NULL AND ($2::uuid IS NULL OR m.id < $2)
+               AND CASE WHEN $5::uuid IS NULL THEN m.thread_root IS NULL ELSE m.thread_root = $5 OR m.id = $5 END
+               AND (m.deleted_at IS NULL OR EXISTS (SELECT 1 FROM messages t WHERE t.thread_root = m.id AND t.deleted_at IS NULL))
+               AND ($2::uuid IS NULL OR m.id < $2)
              ORDER BY m.id DESC LIMIT $3"
         ))
         .bind(channel_id)
         .bind(before)
         .bind(limit)
         .bind(is_dm)
+        .bind(q.thread)
         .fetch_all(&state.db)
         .await?;
         rows.reverse();
@@ -220,7 +249,9 @@ pub async fn list(
     let newer = async |from: Uuid, inclusive: bool, limit: i64| -> sqlx::Result<Vec<MessageRow>> {
         sqlx::query_as(select_messages!(
             "WHERE ((m.channel_id = $1 AND NOT $4) OR (m.conversation_id = $1 AND $4))
-               AND m.deleted_at IS NULL AND (m.id > $2 OR (m.id = $2 AND $5))
+               AND CASE WHEN $6::uuid IS NULL THEN m.thread_root IS NULL ELSE m.thread_root = $6 OR m.id = $6 END
+               AND (m.deleted_at IS NULL OR EXISTS (SELECT 1 FROM messages t WHERE t.thread_root = m.id AND t.deleted_at IS NULL))
+               AND (m.id > $2 OR (m.id = $2 AND $5))
              ORDER BY m.id LIMIT $3"
         ))
         .bind(channel_id)
@@ -228,6 +259,7 @@ pub async fn list(
         .bind(limit)
         .bind(is_dm)
         .bind(inclusive)
+        .bind(q.thread)
         .fetch_all(&state.db)
         .await
     };
@@ -250,6 +282,8 @@ pub struct NewMessage {
     pub content: String,
     pub nonce: Option<Uuid>,
     pub reply_to: Option<Uuid>,
+    /// Yazıldığı dizinin ilk mesajı.
+    pub thread: Option<Uuid>,
     /// Yazarın yüklediği, henüz gönderilmemiş dosyalar.
     pub attachments: Vec<Uuid>,
     pub mentions: Vec<Uuid>,
@@ -278,8 +312,8 @@ pub async fn create_message(state: &AppState, me: Uuid, place: &Place, new: NewM
     let mut tx = state.db.begin().await?;
     sqlx::query(
         "INSERT INTO messages (id, channel_id, conversation_id, author_id, content, nonce, reply_to, mentions, mentions_everyone,
-                               mention_roles, forwarded)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                               mention_roles, forwarded, thread_root)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(channel)
@@ -292,6 +326,7 @@ pub async fn create_message(state: &AppState, me: Uuid, place: &Place, new: NewM
     .bind(new.mentions_everyone)
     .bind(&new.mention_roles)
     .bind(new.forwarded)
+    .bind(new.thread)
     .execute(&mut *tx)
     .await?;
     if !new.attachments.is_empty() {
@@ -324,13 +359,16 @@ pub async fn create_message(state: &AppState, me: Uuid, place: &Place, new: NewM
     }
     tx.commit().await?;
     // Yazan kişi, yazdığı yeri okumuş demektir.
-    messages::mark_read(&state.db, me, place_id, id).await?;
+    messages::mark_read(&state.db, me, new.thread.unwrap_or(place_id), id).await?;
     let message = load_one(state, id).await?;
 
     if let (true, Place::Conversation(id, members, _)) = (first_in_conversation, place) {
         send_conversation(state, *id, members).await?;
     }
     place.broadcast(state, &ServerEvent::MessageCreated(message.clone())).await;
+    if let Some(root) = new.thread {
+        broadcast_thread(state, place, root).await?;
+    }
     if message.poll.is_none() {
         previews::fetch_in_background(state, &message);
     }
@@ -391,10 +429,13 @@ pub async fn send(
     }
 
     let Mentions { users: mut mentions, roles: mention_roles, everyone } = resolve_mentions(&state, &place, &content).await?;
+    if let Some(root) = req.thread {
+        check_thread(&state, channel_id, root).await?;
+    }
     if let Some(reply_to) = req.reply_to {
         let target = messages::find_row(&state.db, reply_to)
             .await?
-            .filter(|r| r.channel_id == channel_id)
+            .filter(|r| r.channel_id == channel_id && (r.thread_root == req.thread || Some(r.id) == req.thread))
             .ok_or_else(|| AppError::bad_request("reply_not_found", ts!("Yanıtladığın mesaj silinmiş.", "The message you replied to was deleted.")))?;
         if target.author_id != me && !mentions.contains(&target.author_id) {
             mentions.push(target.author_id);
@@ -404,6 +445,7 @@ pub async fn send(
         content,
         nonce: req.nonce,
         reply_to: req.reply_to,
+        thread: req.thread,
         attachments: req.attachments,
         mentions,
         mention_roles,
@@ -498,7 +540,18 @@ pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Pat
 
     previews::clear(&state, id).await?;
     let channel_id = place.id();
-    place.broadcast(&state, &ServerEvent::MessageDeleted { channel_id, message_id: id }).await;
+    match messages::find_row_or_stub(&state.db, id).await? {
+        // Altında yanıt dizisi var: yeri "silinmiş mesaj" olarak durur.
+        Some(stub) => {
+            for stub in messages::load(&state.db, vec![stub]).await? {
+                place.broadcast(&state, &ServerEvent::MessageUpdated(stub)).await;
+            }
+        }
+        None => place.broadcast(&state, &ServerEvent::MessageDeleted { channel_id, message_id: id }).await,
+    }
+    if let Some(root) = row.thread_root {
+        broadcast_thread(&state, &place, root).await?;
+    }
     // Sohbet listesinde bir önceki mesaj görünsün.
     if let Place::Conversation(id, members, _) = &place {
         send_conversation(&state, *id, members).await?;
@@ -573,7 +626,7 @@ pub async fn mark_read(
     let place = place_for_user(&state, channel_id, auth.user.id).await?;
     // Var olmayan (ör. gelecekteki) bir id ile sonraki mesajlar okunmuş sayılmasın.
     let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND COALESCE(channel_id, conversation_id) = $2)")
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND thread_root IS NULL AND COALESCE(channel_id, conversation_id) = $2)")
             .bind(req.message_id)
             .bind(channel_id)
             .fetch_one(&state.db)

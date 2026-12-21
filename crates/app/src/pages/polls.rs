@@ -38,7 +38,7 @@ pub fn PollModal(on_close: EventHandler<()>) -> Element {
         }
         busy.set(true);
         let poll = CreatePoll { options: options(), multiple: multiple(), hours: hours().parse().ok() };
-        let req = SendMessage { content: question(), nonce: None, reply_to: None, attachments: vec![], poll: Some(poll) };
+        let req = SendMessage { content: question(), nonce: None, reply_to: None, thread: chat.thread, attachments: vec![], poll: Some(poll) };
         match api::send_message(chat.id, &req).await {
             Ok(m) => {
                 store.apply(Event::MessageCreated(m));

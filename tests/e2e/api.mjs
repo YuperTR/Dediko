@@ -1,5 +1,6 @@
 // API testleri için ortak yardımcılar: kullanıcı açma, istek, WebSocket olayları.
-export const API = 'http://localhost:3000/api';
+// `API=http://localhost:3001/api`: API testleri başka bir portta açılmış sunucuyla çalışır.
+export const API = process.env.API ?? 'http://localhost:3000/api';
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 const n = Date.now().toString().slice(-6);
 let fails = 0;

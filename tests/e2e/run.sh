@@ -7,8 +7,9 @@ export OUT="$PWD/out"
 rm -rf "$OUT"; mkdir -p "$OUT"
 [ "$1" = "--restart" ] && export RESTART_SERVER=1
 
-curl -sf localhost:3000/api/health >/dev/null || { echo "Sunucu çalışmıyor (localhost:3000)"; exit 1; }
-curl -sf localhost:8080 >/dev/null || { echo "Arayüz çalışmıyor (localhost:8080)"; exit 1; }
+export API=${API:-http://localhost:3000/api} APP=${APP:-http://localhost:8080}
+curl -sf "$API/health" >/dev/null || { echo "Sunucu çalışmıyor ($API)"; exit 1; }
+curl -sf "$APP" >/dev/null || { echo "Arayüz çalışmıyor ($APP)"; exit 1; }
 
 failed=0
 report() { # ad, çıkış kodu
@@ -26,11 +27,24 @@ statuses() { # ad, beklenen kodlar
 statuses api_auth "201 409 400 400 401 200 200 200 200 400 200 400 200 200 200 204 401 401 200 200"
 statuses api_servers "400 200 404 201 201 201 400 404 400 200 200 200 410 403 200 204 200 200 400 204 200 404 204 404 404 404"
 
-for t in api_ws api_social api_messages api_roles api_extras api_settings api_calls api_voice ui_account ui_servers ui_realtime ui_social ui_messages ui_roles ui_extras ui_settings ui_calls ui_voice ui_layout_server ui_layout_chat ui_layout_workspace; do
-  # Önceki tarayıcı kapanırken profiline hâlâ yazıyor olabilir.
-  rm -rf "$OUT/chr-e2e" 2>/dev/null || { sleep 1; rm -rf "$OUT/chr-e2e"; }
-  timeout 300 node "$t.mjs" "$OUT" >"$OUT/$t.log" 2>&1
-  report "$t" $?
-done
-rm -rf "$OUT/chr-e2e"
+one() { timeout 300 node "$1.mjs" "$OUT" >"$OUT/$1.log" 2>&1; }
+# API testleri birbirinden bağımsızdır, hepsi birden çalışır.
+all() { # testler
+  local pids=() t i=0
+  for t in "$@"; do one "$t" & pids+=($!); sleep .1; done
+  for t in "$@"; do wait "${pids[$i]}"; report "$t" $?; i=$((i + 1)); done
+}
+all api_ws api_social api_messages api_threads api_roles api_extras api_settings api_calls api_voice
+
+# Arayüz testleri dörderli gruplar halinde; her biri kendi tarayıcı portunu kullanır.
+all4() {
+  local pids=() t i=0
+  for t in "$@"; do CDP_PORT=$((9340 + i)) one "$t" & pids+=($!); i=$((i + 1)); sleep .3; done
+  i=0; for t in "$@"; do wait "${pids[$i]}"; report "$t" $?; i=$((i + 1)); done
+}
+ui=(ui_account ui_servers ui_social ui_messages ui_threads ui_roles ui_extras ui_settings ui_calls ui_voice ui_layout_server ui_layout_chat ui_layout_workspace)
+for ((n = 0; n < ${#ui[@]}; n += 4)); do all4 "${ui[@]:n:4}"; done
+# `--restart` sunucuyu kapattığı için tek başına.
+all4 ui_realtime
+rm -rf "$OUT"/chr-* 2>/dev/null
 exit $failed

@@ -3,7 +3,7 @@
 use shared::t;
 use shared::ts;
 use dioxus::prelude::*;
-use shared::{Permissions, Presence, PublicUser, RelationKind, Relationship, USER_SEARCH_MIN};
+use shared::{Conversation, Permissions, Presence, PublicUser, RelationKind, Relationship, USER_SEARCH_MIN};
 use uuid::Uuid;
 
 use crate::{
@@ -13,6 +13,29 @@ use crate::{
     session::use_session,
     store::{Event, Store, use_store},
 };
+
+/// Birebir ya da grup sohbetinin mesajları; `thread` doluysa oradaki yanıt dizisi.
+#[component]
+pub fn ConversationChat(conversation: Conversation, thread: Option<Uuid>) -> Element {
+    let store = use_store();
+    let title = conversation.title();
+    let is_group = conversation.peer().is_none();
+    let blocked = conversation.peer().is_some_and(|p| store.relation(p.id) == Some(RelationKind::Blocked));
+    let placeholder = match (thread, is_group) {
+        (Some(_), _) => ts!("Diziye yanıt yaz", "Reply in thread").to_string(),
+        (_, true) => t!("{title} grubuna mesaj gönder", "Message {title}"),
+        _ => t!("{title} kişisine mesaj gönder", "Message {title}"),
+    };
+    rsx! {
+        ChatView { id: conversation.id, thread, server_id: None,
+            intro_title: "{title}",
+            intro_text: if is_group { ts!("Grubun başlangıcı.", "The beginning of the group.").to_string() } else { t!("{title} ile mesajlaşmanın başlangıcı.", "The beginning of your chat with {title}.") },
+            placeholder,
+            permissions: Permissions::default_role(),
+            show_author: is_group,
+            disabled: blocked.then(|| ts!("Bu kişiyi engelledin. Mesajlaşmak için profilinden engeli kaldır.", "You blocked this person. Unblock them from their profile to chat.").to_string()) }
+    }
+}
 
 #[component]
 pub fn DmPage(id: Uuid) -> Element {
@@ -31,8 +54,6 @@ pub fn DmPage(id: Uuid) -> Element {
     };
     let title = c.title();
     let peer = c.peer().cloned();
-    let is_group = peer.is_none();
-    let blocked = peer.as_ref().is_some_and(|p| store.relation(p.id) == Some(RelationKind::Blocked));
 
     rsx! {
         div { key: "{c.id}", class: "channel-content",
@@ -60,13 +81,7 @@ pub fn DmPage(id: Uuid) -> Element {
                 }
                 HeaderTools {}
             }
-            ChatView { id: c.id, server_id: None,
-                intro_title: "{title}",
-                intro_text: if is_group { ts!("Grubun başlangıcı.", "The beginning of the group.").to_string() } else { t!("{title} ile mesajlaşmanın başlangıcı.", "The beginning of your chat with {title}.") },
-                placeholder: if is_group { t!("{title} grubuna mesaj gönder", "Message {title}") } else { t!("{title} kişisine mesaj gönder", "Message {title}") },
-                permissions: Permissions::default_role(),
-                show_author: is_group,
-                disabled: blocked.then(|| ts!("Bu kişiyi engelledin. Mesajlaşmak için profilinden engeli kaldır.", "You blocked this person. Unblock them from their profile to chat.").to_string()) }
+            ConversationChat { conversation: c.clone() }
         }
         match peer {
             _ if !profile() => rsx! {},

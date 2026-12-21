@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 FIX="$(cd "$(dirname "$0")" && pwd)/fixtures"; cd "${OUT:-$(mktemp -d)}"
-A=localhost:3000/api; U="test$RANDOM"; UP=${U^^}
+A=${API:-localhost:3000/api}; U="test$RANDOM"; UP=${U^^}
 rm -f j1 j2
 t(){ printf "\n## %s\n" "$1"; shift; curl -s -w "  [%{http_code}]" "$@"; }
 J=(-H "Content-Type: application/json")
@@ -17,7 +17,7 @@ t "ayar: geçersiz font" -b j1 "${J[@]}" -X PATCH $A/users/me/settings -d '{"fon
 t "avatar" -b j1 -X PUT -H "Content-Type: image/png" --data-binary @$FIX/a.png $A/users/me/avatar -o /dev/null
 t "sahte avatar" -b j1 -X PUT -H "Content-Type: image/png" --data-binary @$FIX/fake.png $A/users/me/avatar
 ME=$(curl -s -b j1 $A/users/me); AV=$(echo "$ME" | python3 -c "import json,sys;print(json.load(sys.stdin)['avatar_url'])"); ID=$(echo "$ME" | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
-t "avatar dosyası $AV" -o /dev/null localhost:3000$AV
+t "avatar dosyası $AV" -o /dev/null ${A%/api}$AV
 t "görünmez yap" -b j1 "${J[@]}" -X PUT $A/users/me/status -d '{"status":"invisible","custom_status":null}' -o /dev/null
 t "public profil (presence offline olmalı)" -b j1 $A/users/$ID
 t "çıkış" -b j1 -c j1 -X POST $A/auth/logout

@@ -1,7 +1,7 @@
 // Sesli mesaj: sahte mikrofonla gerçek kayıt, dinleme ve oynatma. A Sunucu, B Sohbet, C Çalışma alanı düzeninde.
 import { launch, newPage, sleep, step } from './cdp.mjs';
 import { user } from './api.mjs';
-const OUT = process.argv[2], APP = 'http://localhost:8080';
+const OUT = process.argv[2], APP = process.env.APP ?? 'http://localhost:8080';
 const env = await launch(OUT);
 const fail = m => { throw new Error(m); };
 const ua = await user('voa'), ub = await user('vob'), uc = await user('voc');
@@ -14,7 +14,7 @@ const ch = srv.channels[0].id, room = `${APP}/servers/${srv.id}/channels/${ch}`;
 await ua.call('POST', `/channels/${ch}/messages`, { content: 'Sesli mesaj deneyelim' });
 const open = async (name, u) => {
   const p = await newPage(env, name); const [k, v] = u.cookie.split('=');
-  await p.c.cmd('Network.setCookie', { name: k, value: v, url: 'http://localhost:3000', httpOnly: true });
+  await p.c.cmd('Network.setCookie', { name: k, value: v, url: APP, httpOnly: true });
   await p.goto(room); await p.waitFor('.message'); return p;
 };
 const players = (p, n) => p.until(`document.querySelectorAll('.message .voice-player').length === ${n}`, `${n} sesli mesaj`);

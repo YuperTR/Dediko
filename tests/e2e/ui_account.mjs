@@ -2,15 +2,16 @@
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 const OUT = process.argv[2];
-const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${OUT}/chr-e2e`,
-  '--remote-debugging-port=9333', '--window-size=1100,850', 'about:blank'], { stdio: 'ignore' });
+const PORT = process.env.CDP_PORT ?? 9333;
+const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${OUT}/chr-${PORT}`,
+  `--remote-debugging-port=${PORT}`, '--window-size=1100,850', 'about:blank'], { stdio: 'ignore' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, id = 0; const pending = new Map(); const logs = [];
 try {
   let target;
   for (let i = 0; i < 50 && !target; i++) {
     await sleep(200);
-    try { target = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(t => t.type === 'page'); } catch {}
+    try { target = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(t => t.type === 'page'); } catch {}
   }
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise(r => ws.onopen = r);
@@ -32,7 +33,7 @@ try {
   await cmd('Page.enable'); await cmd('Runtime.enable');
   const user = 'e2e' + Date.now().toString().slice(-6);
 
-  await step('kayıt sayfası açılıyor', async () => { await cmd('Page.navigate', { url: 'http://localhost:8080/register' }); await waitText('Hesap oluştur'); });
+  await step('kayıt sayfası açılıyor', async () => { await cmd('Page.navigate', { url: (process.env.APP ?? 'http://localhost:8080') + '/register' }); await waitText('Hesap oluştur'); });
   await step('anlık uyarı: geçersiz kullanıcı adı', async () => { await typeNth('input', 0, 'a b'); await waitText('sadece harf'); await typeNth('input', 0, 'ab'); await waitText('en az 3'); });
   await step('şifre uyuşmazlığı uyarısı', async () => { await typeNth('input', 0, user); await typeNth('input', 2, 'gizli1234'); await typeNth('input', 3, 'gizli12'); await waitText('Şifreler eşleşmiyor'); await shot('01-kayit'); });
   await step('kayıt ol → ana ekran', async () => {

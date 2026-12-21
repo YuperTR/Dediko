@@ -28,7 +28,7 @@ pub use chat::ChannelChat;
 pub use groups::GroupModal;
 pub use home::Home;
 pub use invite::InvitePage;
-pub use message_parts::{MessageActions, MessageContent, Reactions, ReplyQuote};
+pub use message_parts::{MessageActions, MessageContent, Reactions, ReplyQuote, ThreadLink};
 pub use call::{CallButtons, CallOverlay, on_signal as on_call_signal, reset as reset_call};
 pub use notifications::{MutedIcon, ReadMark, SeenLine};
 pub use panel::{HeaderTools, SavedButton, SidePanel};

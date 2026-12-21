@@ -1,5 +1,5 @@
 import { launch, newPage, step, sleep } from './cdp.mjs';
-const OUT = process.argv[2]; const APP = 'http://localhost:8080';
+const OUT = process.argv[2]; const APP = process.env.APP ?? 'http://localhost:8080';
 const env = await launch(OUT); const n = Date.now().toString().slice(-6);
 let a, b;
 async function register(p, user) {

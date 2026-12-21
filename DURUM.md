@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 16. günün sonu (1. dönem planı tamam, ek günler sürüyor).
+> Son güncelleme: 17. günün sonu (1. dönem planı tamam, ek günler sürüyor).
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -31,7 +31,8 @@
 | 14 | ✅ | Hata düzeltme, ikinci demo sunucusu, demo adımları ([docs/demo.md](docs/demo.md)), temiz veritabanında prova |
 | 15 | ✅ | Sesli mesaj |
 | 16 | ✅ | Ekran paylaşımı, mikrofon ve kamera seçme |
-| **17**-18 | **sıradaki** | **Thread'ler: altyapı, sonra üç düzende arayüz** |
+| 17 | ✅ | Yanıt dizileri (thread): veritabanı, API, canlı olaylar, yan panelde konuşma |
+| **18** | **sıradaki** | **Yanıt dizileri: okunmamış, bildirim, yazıyor, arama sonucunda etiket, üç düzende son rötuş** |
 | 19-24 | | Süre kalırsa: denetim kaydı, keşfet, yönetici paneli, erişilebilirlik, sesli kanallar, grup araması |
 | 25 | | Kapanış: hata düzeltme, demo, prova (atlanmaz) |
 
@@ -105,6 +106,7 @@ crates/
 - **Ekran paylaşımı**: ses, kamera ve ekran için üç yol arama kurulurken baştan açılır; sonradan açıp kapatmak yeniden anlaşma gerektirmez. Kamera ve ekran birlikte açık kalabilir. Bilgisayarın sesi paylaşılmaz.
 - **Mikrofon ve kamera seçimi** ([crates/app/src/pages/devices.rs](crates/app/src/pages/devices.rs), [crates/app/assets/devices.js](crates/app/assets/devices.js)): bilgisayara özel olduğu için hesapta değil `localStorage`'da durur; arama ve sesli mesaj aynı seçimi okur.
 - **Sesli mesaj** ([crates/app/src/pages/voice.rs](crates/app/src/pages/voice.rs), [crates/app/assets/voice.js](crates/app/assets/voice.js)): sıradan bir ses eki, ayrıca süresi ve dalga biçimi var (`Attachment.voice`). İkisini kaydeden tarayıcı ölçer; sunucu sadece biçimini denetler. En fazla 10 dakika. Kaydedilen dosyada konum dizini olmadığı için Firefox onu ileri saramaz; oynatırken WAV'a çevrilir ([crates/app/assets/voice-player.js](crates/app/assets/voice-player.js)).
+- **Yanıt dizisi (thread)**: ayrı tablosu yok, kök mesajın id'siyle tanınır. Yanıtlar sıradan mesajdır, `messages.thread_root` kökü gösterir; kanal, DM ve grupta aynı çalışır, tek kattır. Yanıtlar kanal listesinde, son mesajda ve okunmamış sayısında görünmez. Yanıt sayısı değişince `ThreadUpdated` gider. Kök silinirse yanıtı kaldıkça "Bu mesaj silindi" diye durur. Arayüzde mesaj önbellekleri kanal id'siyle değil `Spot::key()` ile (kök ya da kanal) tutulur; dizi, yan panelde ikinci bir `ChatView`'dır. Dizideki anmalar henüz bildirim göndermez (18. gün).
 - **Kısayollar** [crates/app/src/pages/shortcuts.rs](crates/app/src/pages/shortcuts.rs) içinde.
 - **Türkçe:** Kök elemana `lang` atanıyor, böylece CSS büyük harf dönüşümü "SESLİ" doğru çıkıyor. Kanal adları "Genel Sohbet" → "genel-sohbet" (I→ı, İ→i kuralıyla).
 
@@ -121,6 +123,7 @@ crates/
 | `0007_message_extras.sql` | `bookmarks`, `polls`, `poll_options`, `poll_votes`, `link_previews`; `messages` içinde sabitleme, iletme ve arama |
 | `0008_settings.sql` | `notification_overrides`; `users.notify_level` |
 | `0009_voice_messages.sql` | `attachments` içinde sesli mesajın süresi ve dalga biçimi |
+| `0010_threads.sql` | `messages.thread_root` |
 
 ## Bilinen tuzaklar
 

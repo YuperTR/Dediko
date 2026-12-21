@@ -313,7 +313,7 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 |---|---|---|
 | 15 ✅ | **Sesli mesaj:** mikrofon düğmesiyle kayıt, göndermeden dinleme, dalga biçimli oynatıcı | 50 |
 | 16 ✅ | **Ekran paylaşımı:** aramada ekran ya da pencere gösterme; mikrofon ve kamera seçme | 57, 58'in bir kısmı |
-| 17 | **Thread'ler, altyapı:** veritabanı, API, canlı olaylar, yan panelde konuşma | 19 |
+| 17 ✅ | **Thread'ler, altyapı:** veritabanı, API, canlı olaylar, yan panelde konuşma | 19 |
 | 18 | **Thread'ler, arayüz:** üç düzende görünüm, yanıt sayısı, okunmamış, bildirim, arama | 19 |
 | 19 | **Denetim kaydı ve otomatik moderasyon:** kim ne yaptı listesi; yasaklı kelime ve spam engelleme | 27, 28 |
 | 20 | **Keşfet ve çıkartma:** herkese açık sunucular sayfası; hazır çıkartmalar (GIF araması yok, dış servis gerekir) | 21, 45 |

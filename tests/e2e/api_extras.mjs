@@ -1,5 +1,5 @@
 // Sabitleme, kayıtlı mesajlar, arama, anket, iletme, gruplar ve bağlantı önizlemesi. API + WebSocket testi.
-import { connect, finish, got, ok, ready, sleep, user, waitEv } from './api.mjs';
+import { API, connect, finish, got, ok, ready, sleep, user, waitEv } from './api.mjs';
 await ready();
 // a, b, c arkadaş değil; a-b ve a-c arkadaş yapılır. d yabancı.
 const [a, b, c, d] = [await user('x_a'), await user('x_b'), await user('x_c'), await user('x_d')];
@@ -117,14 +117,14 @@ const dm = (await a.call('POST', '/conversations', { user_id: b.id })).body;
 await status(a.call('PATCH', `/groups/${dm.id}`, { name: 'x' }), 404, 'Birebir sohbet grup değildir');
 
 // ---- İletme ----
-const up = await fetch('http://localhost:3000/api/attachments?name=not.txt', { method: 'POST', headers: { cookie: a.cookie, 'content-type': 'text/plain' }, body: 'dosya içeriği' }).then(r => r.json());
+const up = await fetch(API + '/attachments?name=not.txt', { method: 'POST', headers: { cookie: a.cookie, 'content-type': 'text/plain' }, body: 'dosya içeriği' }).then(r => r.json());
 const src = await say(a, general, 'bunu ilet @x_b', { attachments: [up.id] });
 const fwd = await status(a.call('POST', `/messages/${src.id}/forward`, { to: [dm.id, secret] }), 201, 'Mesaj iki yere iletilir');
 ok(fwd.length === 2 && fwd.every(m => m.forwarded && m.content === src.content && m.attachments.length === 1 && m.attachments[0].id !== up.id), 'Metin ve dosya kopyalanır', fwd);
 ok(fwd.every(m => m.mentions.length === 0), 'İletilen anma haber vermez');
 await a.call('DELETE', `/messages/${src.id}`);
 const toDm = fwd.find(m => m.channel_id === dm.id);
-const file = await fetch(`http://localhost:3000/api/attachments/${toDm.attachments[0].id}`, { headers: { cookie: b.cookie } });
+const file = await fetch(`${API}/attachments/${toDm.attachments[0].id}`, { headers: { cookie: b.cookie } });
 ok(file.status === 200 && await file.text() === 'dosya içeriği', 'Asıl mesaj silinse de kopya durur');
 await status(b.call('POST', `/messages/${hidden.id}/forward`, { to: [general] }), 404, 'Göremediği mesajı iletemez');
 await status(b.call('POST', `/messages/${toDm.id}/forward`, { to: [general, secret] }), 404, 'Göremediği yere iletemez');

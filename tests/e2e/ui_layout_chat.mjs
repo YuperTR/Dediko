@@ -1,6 +1,6 @@
 // Sohbet düzeni (WhatsApp tarzı): liste, balonlar, topluluklar, ayarlar, dar ekran. B, Sunucu düzeninde kalır.
 import { launch, newPage, step, sleep } from './cdp.mjs';
-const OUT = process.argv[2]; const APP = 'http://localhost:8080';
+const OUT = process.argv[2]; const APP = process.env.APP ?? 'http://localhost:8080';
 const env = await launch(OUT); const n = Date.now().toString().slice(-6); const A = 'irem' + n, B = 'kaan' + n;
 const size = (p, width) => p.c.cmd('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
 const visible = sel => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && e.getClientRects().length > 0; })()`;

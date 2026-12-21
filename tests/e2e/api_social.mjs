@@ -1,5 +1,5 @@
 // Arkadaşlık, engelleme, arama ve DM. API + WebSocket testi.
-const API = 'http://localhost:3000/api'; const n = Date.now().toString().slice(-6);
+const API = process.env.API ?? 'http://localhost:3000/api'; const n = Date.now().toString().slice(-6);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const ok = (cond, name, extra = '') => { console.log(cond ? '✓' : '✗', name, cond ? '' : JSON.stringify(extra)); if (!cond) fails++; };

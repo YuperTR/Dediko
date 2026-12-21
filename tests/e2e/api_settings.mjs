@@ -1,5 +1,5 @@
 // Bildirim tercihleri, yazıyor ve okundu bilgisi, dil ve hesap silme. API + WebSocket testi.
-import { connect, finish, got, ok, ready, sleep, user, waitEv } from './api.mjs';
+import { API, connect, finish, got, ok, ready, sleep, user, waitEv } from './api.mjs';
 await ready();
 const [a, b, c] = [await user('s_a'), await user('s_b'), await user('s_c')];
 for (const u of [a, b, c]) await connect(u);
@@ -63,7 +63,7 @@ await status(del(b, 'gizli1234'), 204, 'Hesap silinir');
 await sleep(300);
 ok(closed, 'Açık bağlantıları kapanır');
 await status(b.call('GET', '/users/me'), 401, 'Oturumu kapanır');
-ok((await fetch('http://localhost:3000/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: b.name, password: 'gizli1234' }) })).status === 401, 'Yeniden giriş yapılamaz');
+ok((await fetch(API + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: b.name, password: 'gizli1234' }) })).status === 401, 'Yeniden giriş yapılamaz');
 ok(got(a, 'member_left', x => x.user_id === b.id) && got(a, 'user_updated', x => x.id === b.id && x.display_name === 'Silinmiş kullanıcı') && got(a, 'relation_removed', x => x.user_id === b.id), 'Diğerleri haber alır');
 const left = (await a.call('GET', `/channels/${general}/messages`)).body.find(x => x.content === 'benden kalan mesaj');
 ok(left?.author.display_name === 'Silinmiş kullanıcı' && !JSON.stringify(left).includes(b.name), 'Mesaj adsız kalır', left);

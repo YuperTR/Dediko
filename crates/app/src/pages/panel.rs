@@ -63,6 +63,11 @@ pub fn SidePanel() -> Element {
     let mut panel = store.panel;
     let place = use_place();
     let Some(tab) = panel() else { return rsx! {} };
+    if let PanelTab::Thread { channel, root } = tab {
+        // Başka yere geçilince gizlenir, geri dönülünce yerinde durur.
+        let Some((_, server)) = place.filter(|(id, _)| *id == channel) else { return rsx! {} };
+        return rsx! { ThreadPane { key: "{root}", channel, server, root } };
+    }
     let mut tabs = vec![(PanelTab::Search, ts!("Ara", "Search"))];
     if place.is_some() {
         tabs.extend([(PanelTab::Pins, ts!("Sabitlenen", "Pinned")), (PanelTab::Files, ts!("Dosyalar", "Files"))]);
@@ -85,6 +90,29 @@ pub fn SidePanel() -> Element {
                 (PanelTab::Files, Some((id, _))) => rsx! { Files { key: "{id}", place: id } },
                 (PanelTab::Saved, _) => rsx! { Results { items: store.saved.read().clone(), empty: ts!("Kayıtlı mesajın yok. Bir mesajın \"Diğer işlemler\" menüsünden kaydedebilirsin.", "You have no saved messages. Save one from its \"More actions\" menu.") } },
                 _ => rsx! { Search { place } },
+            }
+        }
+    }
+}
+
+/// Bir mesajın altındaki yanıt dizisi: ilk mesaj, yanıtlar ve yazma kutusu.
+#[component]
+fn ThreadPane(channel: Uuid, server: Option<Uuid>, root: Uuid) -> Element {
+    let store = use_store();
+    let mut panel = store.panel;
+    let found = server.and_then(|id| store.details.read().get(&id).and_then(|d| d.channels.iter().find(|c| c.id == channel).cloned()));
+    let conversation = store.conversations.read().iter().find(|c| c.id == channel).cloned();
+    let place = found.as_ref().map(|c| format!("#{}", c.name)).or_else(|| conversation.as_ref().map(|c| c.title())).unwrap_or_default();
+    rsx! {
+        aside { class: "side-drawer thread-pane", aria_label: ts!("Yanıt dizisi", "Thread"),
+            header {
+                div { class: "member-text", h2 { {ts!("Yanıt dizisi", "Thread")} } small { class: "muted ellipsis", "{place}" } }
+                button { class: "icon-button", title: ts!("Diziyi kapat", "Close thread"), onclick: move |_| panel.set(None), Icon { glyph: Glyph::Close } }
+            }
+            if let Some(channel) = found {
+                super::ChannelChat { channel, thread: root }
+            } else if let Some(conversation) = conversation {
+                super::social::ConversationChat { conversation, thread: root }
             }
         }
     }

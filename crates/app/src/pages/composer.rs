@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{
     chat::{Chat, PickerTarget},
-    message_parts::{file_size, focus_composer},
+    message_parts::file_size,
     voice::VoiceRecorder,
 };
 use crate::{
@@ -69,7 +69,7 @@ impl Chat {
                 }
             });
         }
-        focus_composer();
+        self.focus_composer();
     }
 
     fn remove_upload(self, key: usize) {
@@ -95,17 +95,18 @@ fn mention_token(text: &str, cursor: usize) -> Option<(usize, String)> {
 }
 
 /// Yazma kutusundaki imlecin yeri (karakter olarak). Tarayıcı UTF-16 birimi sayar.
-async fn caret(text: &str) -> usize {
-    let units = document::eval("return document.querySelector('.composer textarea')?.selectionStart ?? 0").join::<usize>().await.unwrap_or(usize::MAX);
+async fn caret(chat: Chat, text: &str) -> usize {
+    let units = document::eval(&format!("return document.querySelector('{}')?.selectionStart ?? 0", chat.selector(".composer textarea"))).join::<usize>().await.unwrap_or(usize::MAX);
     let mut seen = 0;
     text.chars().take_while(|c| { seen += c.len_utf16(); seen <= units }).count()
 }
 
-fn set_caret(text: &str, at: usize) {
+fn set_caret(chat: Chat, text: &str, at: usize) {
     let units: usize = text.chars().take(at).map(char::len_utf16).sum();
     // Yeni metin kutuya yazıldıktan sonra.
     document::eval(&format!(
-        "await new Promise(r => requestAnimationFrame(r)); const t = document.querySelector('.composer textarea'); t?.focus(); t?.setSelectionRange({units}, {units})"
+        "await new Promise(r => requestAnimationFrame(r)); const t = document.querySelector('{}'); t?.focus(); t?.setSelectionRange({units}, {units})",
+        chat.selector(".composer textarea")
     ));
 }
 
@@ -135,7 +136,8 @@ pub fn Composer(placeholder: String) -> Element {
     let mut tell_typing = move || {
         let on = session.peek().me().is_some_and(|m| m.settings.show_typing);
         let now = chrono::Utc::now().timestamp_millis();
-        if on && now - *last_typing.peek() > 3000 {
+        // Dizide yazarken kanalda "yazıyor" görünmesin.
+        if on && chat.thread.is_none() && now - *last_typing.peek() > 3000 {
             last_typing.set(now);
             spawn(async move {
                 let _ = api::typing(chat.id).await;
@@ -156,7 +158,7 @@ pub fn Composer(placeholder: String) -> Element {
             return;
         }
         let reply_to = replying.peek().as_ref().map(|m| m.id);
-        store.send_message(chat.id, content, reply_to, files);
+        store.send_message(chat.spot(), content, reply_to, files);
         text.set(String::new());
         cursor.set(0);
         uploads.set(vec![]);
@@ -172,11 +174,11 @@ pub fn Composer(placeholder: String) -> Element {
     let mic_first = can_record && ui == Ui::Chat;
     let mut recording = use_signal(|| false);
     let send_voice = move |a: Attachment| {
-        store.send_message(chat.id, String::new(), replying.peek().as_ref().map(|m| m.id), vec![a]);
+        store.send_message(chat.spot(), String::new(), replying.peek().as_ref().map(|m| m.id), vec![a]);
         recording.set(false);
         replying.set(None);
         chat.sent();
-        focus_composer();
+        chat.focus_composer();
     };
 
     // @ önerileri
@@ -207,7 +209,7 @@ pub fn Composer(placeholder: String) -> Element {
         let from = from.unwrap_or(at);
         let new: String = old.chars().take(from).chain(piece.chars()).chain(old.chars().skip(at)).collect();
         let end = from + piece.chars().count();
-        set_caret(&new, end);
+        set_caret(chat, &new, end);
         text.set(new);
         cursor.set(end);
         selected.set(0);
@@ -283,7 +285,7 @@ pub fn Composer(placeholder: String) -> Element {
                 }
             }
             if recording() {
-                VoiceRecorder { on_close: move |_| { recording.set(false); focus_composer() }, on_sent: send_voice }
+                VoiceRecorder { on_close: move |_| { recording.set(false); chat.focus_composer() }, on_sent: send_voice }
             } else {
             div { class: "composer-tools",
                 if chat.can(Perm::AttachFiles) {
@@ -293,7 +295,7 @@ pub fn Composer(placeholder: String) -> Element {
                             onchange: move |e| {
                                 chat.add_files(e.files());
                                 // Aynı dosya yeniden seçilebilsin.
-                                document::eval("document.querySelector('.attach-button input').value = ''");
+                                document::eval(&format!("document.querySelector('{}').value = ''", chat.selector(".attach-button input")));
                             },
                         }
                     }
@@ -314,7 +316,7 @@ pub fn Composer(placeholder: String) -> Element {
                     text.set(value.clone());
                     if !value.trim().is_empty() { tell_typing() }
                     selected.set(0);
-                    let at = caret(&value).await;
+                    let at = caret(chat, &value).await;
                     cursor.set(at);
                     if mention_token(&value, at).map(|t| t.0) != dismissed() { dismissed.set(None) }
                 },
@@ -330,8 +332,8 @@ pub fn Composer(placeholder: String) -> Element {
                         Key::Enter if !e.modifiers().shift() => { e.prevent_default(); send.call(()) }
                         // Boş kutuda yukarı ok, son mesajımı düzenler.
                         Key::ArrowUp if text.peek().is_empty() => {
-                            let last = store.messages.peek().get(&chat.id)
-                                .and_then(|l| l.items.iter().rev().find(|m| Some(m.author.id) == me && m.poll.is_none()).map(|m| m.id));
+                            let last = store.messages.peek().get(&chat.spot().key())
+                                .and_then(|l| l.items.iter().rev().find(|m| Some(m.author.id) == me && m.poll.is_none() && !m.deleted).map(|m| m.id));
                             if last.is_some() { e.prevent_default(); editing.set(last) }
                         }
                         _ => {}
@@ -355,7 +357,7 @@ pub fn Composer(placeholder: String) -> Element {
             crate::components::EmojiPicker { x, y, on_close: move |_| picker.set(None),
                 on_pick: move |emoji: String| {
                     picker.set(None);
-                    async move { let at = caret(&text.peek().clone()).await; insert(None, at, &emoji) }
+                    async move { let at = caret(chat, &text.peek().clone()).await; insert(None, at, &emoji) }
                 }
             }
         }

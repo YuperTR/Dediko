@@ -1,7 +1,7 @@
 // Roller, kanal izinleri ve moderasyon: arayüzden. A (sahip) Sunucu, B (moderatör) Sohbet, C (üye) Çalışma alanı düzeninde.
 import { launch, newPage, sleep, step } from './cdp.mjs';
 import { user } from './api.mjs';
-const OUT = process.argv[2], APP = 'http://localhost:8080';
+const OUT = process.argv[2], APP = process.env.APP ?? 'http://localhost:8080';
 const env = await launch(OUT);
 const fail = m => { throw new Error(m); };
 const ua = await user('rola'), ub = await user('rolb'), uc = await user('rolc');
@@ -14,7 +14,7 @@ for (const u of [ub, uc]) await u.call('POST', `/invites/${code}/accept`);
 const ch = srv.channels[0].id, room = `${APP}/servers/${S}/channels/${ch}`, settings = `${APP}/servers/${S}/settings`;
 const open = async (name, u, url, sel) => {
   const p = await newPage(env, name); const [k, v] = u.cookie.split('=');
-  await p.c.cmd('Network.setCookie', { name: k, value: v, url: 'http://localhost:3000', httpOnly: true });
+  await p.c.cmd('Network.setCookie', { name: k, value: v, url: APP, httpOnly: true });
   await p.goto(url); await p.waitFor(sel); return p;
 };
 const q = s => JSON.stringify(s);

@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{CallMessage, Category, Channel, Conversation, Me, Member, Message, NotifyLevel, Poll, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary};
+use crate::{CallMessage, Category, Channel, Conversation, Me, Member, Message, NotifyLevel, Poll, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary, ThreadSummary};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
@@ -16,6 +16,8 @@ pub enum ServerEvent {
     MessageCreated(Message),
     MessageUpdated(Message),
     MessageDeleted { channel_id: Uuid, message_id: Uuid },
+    /// Mesajın altındaki yanıt dizisi değişti. `None`: dizide yanıt kalmadı.
+    ThreadUpdated { channel_id: Uuid, message_id: Uuid, thread: Option<ThreadSummary> },
     /// Mesajın bütün tepkilerinin son hali.
     ReactionsUpdated { channel_id: Uuid, message_id: Uuid, reactions: Vec<Reaction> },
     /// Anketin son hali.

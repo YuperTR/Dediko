@@ -1,5 +1,5 @@
 import { launch, newPage, step, sleep } from './cdp.mjs';
-const OUT = process.argv[2]; const APP = 'http://localhost:8080';
+const OUT = process.argv[2]; const APP = process.env.APP ?? 'http://localhost:8080';
 const env = await launch(OUT); const n = Date.now().toString().slice(-6);
 async function register(p, user) {
   await p.goto(APP + '/register'); await p.waitText('Hesap oluştur');

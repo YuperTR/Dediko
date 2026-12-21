@@ -1,5 +1,5 @@
 // WebSocket ve mesaj API testi: iki kullanıcı, olayların doğru kişilere gittiğini kontrol eder.
-const API = 'http://localhost:3000/api'; const n = Date.now().toString().slice(-6);
+const API = process.env.API ?? 'http://localhost:3000/api'; const n = Date.now().toString().slice(-6);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const ok = (cond, name, extra = '') => { console.log(cond ? '✓' : '✗', name, cond ? '' : extra); if (!cond) fails++; };

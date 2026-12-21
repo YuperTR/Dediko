@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     api,
-    components::{Glyph, Icon, Markdown, PointMenu, QUICK_EMOJI, copy_to_clipboard},
+    components::{Avatar, Glyph, Icon, Markdown, PointMenu, QUICK_EMOJI, copy_to_clipboard, short_date},
     session::use_session,
     store::{Event, use_store},
 };
@@ -22,7 +22,7 @@ use crate::{
 #[component]
 pub fn ReplyQuote(reply: Reply) -> Element {
     let mut jump = use_store().jump;
-    let place = use_context::<Chat>().id;
+    let place = use_context::<Chat>().spot().key();
     let id = reply.id;
     rsx! {
         button { class: "reply-quote", title: ts!("Yanıtlanan mesaja git", "Go to the replied message"), disabled: reply.author.is_none(), onclick: move |_| jump.set(Some((place, id))),
@@ -41,6 +41,9 @@ pub fn MessageContent(message: Message) -> Element {
     let session = use_session();
     let chat = use_context::<Chat>();
     let me = session.read().me().map(|m| m.id);
+    if message.deleted {
+        return rsx! { div { class: "message-content muted", em { {ts!("Bu mesaj silindi", "This message was deleted")} } } };
+    }
     if *chat.editing.read() == Some(message.id) {
         return rsx! { EditBox { message } };
     }
@@ -218,6 +221,28 @@ pub fn Reactions(message: Message) -> Element {
     }
 }
 
+pub fn reply_count(n: i64) -> String {
+    if n == 1 { ts!("1 yanıt", "1 reply").into() } else { t!("{n} yanıt", "{n} replies") }
+}
+
+/// Mesajın altındaki yanıt dizisini açan düğme.
+#[component]
+pub fn ThreadLink(message: Message) -> Element {
+    let store = use_store();
+    let chat = use_context::<Chat>();
+    let Some(thread) = message.thread.filter(|_| chat.thread.is_none()) else { return rsx! {} };
+    let (channel, root) = (message.channel_id, message.id);
+    rsx! {
+        button { class: "thread-link", title: ts!("Yanıt dizisini aç", "Open thread"), onclick: move |_| store.open_thread(channel, root),
+            span { class: "thread-people",
+                for p in thread.people { Avatar { key: "{p.id}", name: p.name().to_string(), url: p.avatar_url.clone(), size: 20 } }
+            }
+            strong { {reply_count(thread.count)} }
+            small { class: "muted", {t!("Son yanıt: {0}", "Last reply: {0}", short_date(thread.last_at))} }
+        }
+    }
+}
+
 /// Mesajın üzerine gelince çıkan işlemler.
 #[component]
 pub fn MessageActions(message: Message, mine: bool) -> Element {
@@ -229,6 +254,9 @@ pub fn MessageActions(message: Message, mine: bool) -> Element {
     let can_write = *chat.can_write.read();
     let can_delete = mine || chat.can(Perm::ManageMessages);
     let (id, channel) = (message.id, message.channel_id);
+    if message.deleted {
+        return rsx! {};
+    }
     let reacted = |e: &str| message.reactions.iter().any(|r| r.emoji == e && me.is_some_and(|me| r.users.contains(&me)));
 
     rsx! {
@@ -246,8 +274,11 @@ pub fn MessageActions(message: Message, mine: bool) -> Element {
             }
             if can_write {
                 button { class: "icon-button", title: ts!("Yanıtla", "Reply"),
-                    onclick: { let m = message.clone(); move |_| { replying.set(Some(m.clone())); focus_composer() } },
+                    onclick: { let m = message.clone(); move |_| { replying.set(Some(m.clone())); chat.focus_composer() } },
                     Icon { glyph: Glyph::Reply, size: 18 } }
+            }
+            if chat.thread.is_none() && (can_write || message.thread.is_some()) {
+                button { class: "icon-button", title: ts!("Dizide yanıtla", "Reply in thread"), onclick: move |_| store.open_thread(channel, id), Icon { glyph: Glyph::Thread, size: 18 } }
             }
             if mine && can_write && message.poll.is_none() {
                 button { class: "icon-button", title: ts!("Düzenle", "Edit"), onclick: move |_| editing.set(Some(id)), Icon { glyph: Glyph::Pencil, size: 18 } }
@@ -264,10 +295,6 @@ pub fn MessageActions(message: Message, mine: bool) -> Element {
     }
 }
 
-pub fn focus_composer() {
-    document::eval("document.querySelector('.composer textarea')?.focus()");
-}
-
 /// Mesajı yerinde düzenleme. Metin tamamen silinirse mesajı silmek istenip istenmediği sorulur.
 #[component]
 fn EditBox(message: Message) -> Element {
@@ -281,7 +308,7 @@ fn EditBox(message: Message) -> Element {
 
     let mut close = move || {
         editing.set(None);
-        focus_composer();
+        chat.focus_composer();
     };
     let save = use_callback(move |_: ()| {
         if busy() {
@@ -314,7 +341,7 @@ fn EditBox(message: Message) -> Element {
     rsx! {
         form { class: "edit-box", onsubmit: move |e: FormEvent| { e.prevent_default(); save.call(()) },
             textarea { value: "{text}", rows: "{rows}", aria_label: ts!("Mesajı düzenle", "Edit message"),
-                onmounted: move |_| { document::eval("const t = document.querySelector('.edit-box textarea'); t?.focus(); t?.setSelectionRange(t.value.length, t.value.length)"); },
+                onmounted: move |_| { document::eval(&format!("const t = document.querySelector('{}'); t?.focus(); t?.setSelectionRange(t.value.length, t.value.length)", chat.selector(".edit-box textarea"))); },
                 oninput: move |e| text.set(e.value()),
                 onkeydown: move |e: KeyboardEvent| match e.key() {
                     Key::Enter if !e.modifiers().shift() => { e.prevent_default(); save.call(()) }

@@ -18,7 +18,7 @@ use crate::{
     components::{EmojiPicker, Glyph, Icon, Markdown, Modal},
     layouts::MessageRow,
     session::use_session,
-    store::{Event, PendingMessage, Store, use_store},
+    store::{Event, PendingMessage, Spot, Store, use_store},
 };
 
 /// Aynı kişinin bu kadar süre içindeki ardışık mesajları tek grupta gösterilir.
@@ -35,6 +35,8 @@ pub enum PickerTarget {
 pub struct Chat {
     /// Kanal ya da DM sohbeti.
     pub id: Uuid,
+    /// Yanıt dizisindeyse dizinin ilk mesajı.
+    pub thread: Option<Uuid>,
     server_id: Option<Uuid>,
     pub can_write: Signal<bool>,
     /// Buradaki izinlerim (dosya, tepki, @herkes, mesaj silme).
@@ -58,6 +60,20 @@ pub struct Chat {
 }
 
 impl Chat {
+    pub fn spot(self) -> Spot {
+        Spot { channel: self.id, thread: self.thread }
+    }
+
+    /// Bu sohbetin içindeki bir elemanın CSS seçicisi. Ekranda kanal ve dizi birlikte
+    /// durabildiği için aramalar her zaman bununla sınırlanır.
+    pub fn selector(self, inner: &str) -> String {
+        format!("#chat-{} {inner}", self.spot().key())
+    }
+
+    pub fn focus_composer(self) {
+        document::eval(&format!("document.querySelector('{}')?.focus()", self.selector(".composer textarea")));
+    }
+
     /// Buradaki kişiler (kendim dahil olmayabilir).
     pub fn people(self, store: Store) -> Vec<PublicUser> {
         match self.server_id {
@@ -99,11 +115,12 @@ impl Chat {
     async fn show_message(self, store: Store, message_id: Uuid) {
         let js = format!(
             "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-             const m = document.getElementById('m-{message_id}'); if (!m) return false;
-             m.scrollIntoView({{ block: 'center' }}); m.classList.remove('flash'); void m.offsetWidth; m.classList.add('flash'); return true;"
+             const m = document.querySelector('{}'); if (!m) return false;
+             m.scrollIntoView({{ block: 'center' }}); m.classList.remove('flash'); void m.offsetWidth; m.classList.add('flash'); return true;",
+            self.selector(&format!("[id=\"m-{message_id}\"]"))
         );
         if let Ok(false) = document::eval(&js).join::<bool>().await {
-            if let Err(e) = store.load_around(self.id, message_id).await {
+            if let Err(e) = store.load_around(self.spot(), message_id).await {
                 return self.notify(e);
             }
             if let Ok(false) = document::eval(&js).join::<bool>().await {
@@ -113,7 +130,7 @@ impl Chat {
     }
 
     fn scroll_to_bottom(self) {
-        document::eval("const s = document.querySelector('.message-scroller'); if (s) s.scrollTop = 0");
+        document::eval(&format!("const s = document.querySelector('{}'); if (s) s.scrollTop = 0", self.selector(".message-scroller")));
     }
 
     /// Mesaj gönderildi: çizgi kalkar, liste en alta iner.
@@ -126,7 +143,7 @@ impl Chat {
 
 /// Sunucu kanalındaki sohbet.
 #[component]
-pub fn ChannelChat(channel: Channel) -> Element {
+pub fn ChannelChat(channel: Channel, thread: Option<Uuid>) -> Element {
     let store = use_store();
     let permissions = store.channel_permissions(&channel);
     let standing = store.my_standing(channel.server_id).unwrap_or_default();
@@ -154,20 +171,22 @@ pub fn ChannelChat(channel: Channel) -> Element {
         intro_text.push_str(topic);
     }
     rsx! {
-        ChatView { id: channel.id, server_id: channel.server_id,
+        ChatView { id: channel.id, thread, server_id: channel.server_id,
             intro_title: t!("#{0} kanalına hoş geldin!", "Welcome to #{0}!", channel.name),
             intro_text,
-            placeholder: t!("#{0} kanalına mesaj gönder", "Message #{0}", channel.name),
+            placeholder: if thread.is_some() { ts!("Diziye yanıt yaz", "Reply in thread").to_string() } else { t!("#{0} kanalına mesaj gönder", "Message #{0}", channel.name) },
             disabled, permissions, show_author: true }
     }
 }
 
 /// Mesajlaşma alanı. `id` bir kanal ya da DM sohbeti olabilir.
+/// `thread`: doluysa oradaki yanıt dizisi. `key` ile kullanılmalı; ikisi sonradan değişmez.
 /// `disabled`: yazma kutusu yerine gösterilecek açıklama.
 /// `show_author`: birden fazla kişinin yazdığı yerlerde doğru.
 #[component]
 pub fn ChatView(
     id: Uuid,
+    thread: Option<Uuid>,
     server_id: Option<Uuid>,
     intro_title: String,
     intro_text: String,
@@ -180,6 +199,7 @@ pub fn ChatView(
     let can_write = disabled.is_none();
     let mut chat = use_context_provider(|| Chat {
         id,
+        thread,
         server_id,
         can_write: Signal::new(can_write),
         permissions: Signal::new(permissions),
@@ -202,11 +222,13 @@ pub fn ChatView(
     }));
     use_mark_read(chat);
     use_read_receipts(id, server_id);
+    let spot = chat.spot();
+    let key = spot.key();
     // Yanıt alıntısı, arama ya da sabitlenenlerden gelen "şu mesaja git".
     let mut jump = store.jump;
     use_effect(move || {
-        if let Some((_, target)) = jump().filter(|(place, _)| *place == id) {
-            if store.messages.read().contains_key(&id) {
+        if let Some((_, target)) = jump().filter(|(place, _)| *place == key) {
+            if store.messages.read().contains_key(&key) {
                 jump.set(None);
                 spawn(chat.show_message(store, target));
             }
@@ -218,18 +240,18 @@ pub fn ChatView(
     let mut own_drag = use_signal(|| false);
 
     // Önbellekte yoksa yükle (ilk açılışta ve bağlantı yeniden kurulunca).
-    use_effect(use_reactive!(|id| {
-        if !store.messages.read().contains_key(&id) {
-            store.ensure_messages(id);
+    use_effect(move || {
+        if !store.messages.read().contains_key(&key) {
+            store.ensure_messages(spot);
         }
-    }));
+    });
 
-    let entry = store.messages.read().get(&id).cloned();
+    let entry = store.messages.read().get(&key).cloned();
     let has_newer = entry.as_ref().is_some_and(|e| e.has_newer);
-    let pending = store.pending.read().get(&id).cloned().unwrap_or_default();
+    let pending = store.pending.read().get(&key).cloned().unwrap_or_default();
 
     rsx! {
-        div { class: "chat",
+        div { class: "chat", id: "chat-{key}",
             ondragstart: move |_| own_drag.set(true),
             ondragend: move |_| own_drag.set(false),
             ondragenter: move |e| { e.prevent_default(); if can_write && chat.can(Perm::AttachFiles) && !own_drag() { dragging.set(true) } },
@@ -238,13 +260,13 @@ pub fn ChatView(
             match entry {
                 None => rsx! { div { class: "pane-message muted", {ts!("Mesajlar yükleniyor...", "Loading messages...")} } },
                 Some(entry) => rsx! {
-                    MessageList { channel_id: id, intro_title, intro_text, items: entry.items, pending, show_author,
+                    MessageList { intro_title, intro_text, items: entry.items, pending, show_author,
                         has_more: entry.has_more, loading_older: entry.loading_older, has_newer: entry.has_newer }
                 },
             }
             if !*chat.at_bottom.read() || has_newer {
-                button { class: "jump-latest", onclick: move |_| if has_newer { store.show_latest(id) } else { chat.scroll_to_bottom() },
-                    match store.unread_in(id).0 {
+                button { class: "jump-latest", onclick: move |_| if has_newer { store.show_latest(spot) } else { chat.scroll_to_bottom() },
+                    match if thread.is_some() { 0 } else { store.unread_in(id).0 } {
                         0 => ts!("En yeni mesajlara git", "Jump to latest").to_string(),
                         n => t!("{n} yeni mesaj", "{n} new messages"),
                     }
@@ -257,7 +279,7 @@ pub fn ChatView(
                     button { class: "icon-button", title: ts!("Kapat", "Close"), onclick: move |_| chat.notice.set(None), Icon { glyph: Glyph::Close, size: 16 } }
                 }
             }
-            TypingLine { channel: id }
+            if thread.is_none() { TypingLine { channel: id } }
             match disabled {
                 Some(reason) => rsx! { div { class: "composer-disabled muted", "{reason}" } },
                 None => rsx! { Composer { placeholder } },
@@ -341,9 +363,13 @@ fn use_mark_read(mut chat: Chat) {
     let store = use_store();
     let mut viewing = store.viewing;
     let id = chat.id;
+    let in_thread = chat.thread.is_some();
     // Çizgi, ekrana ilk bakışta konur; bakarken gelen mesajlar çizgiyi oynatmaz.
     let mut settled = use_signal(|| false);
     use_effect(move || {
+        if in_thread {
+            return;
+        }
         let watching = *store.visible.read() && *chat.at_bottom.read();
         let loaded = store.messages.read().get(&id).is_some_and(|e| !e.has_newer) && store.unread_loaded();
         let unread = store.unread.read().get(&id).cloned();
@@ -366,7 +392,7 @@ fn use_mark_read(mut chat: Chat) {
         settled.set(true);
     });
     use_drop(move || {
-        if *viewing.peek() == Some(id) {
+        if !in_thread && *viewing.peek() == Some(id) {
             viewing.set(None);
         }
     });
@@ -377,7 +403,8 @@ fn DeleteModal(message: Message, on_close: EventHandler<()>) -> Element {
     let store = use_store();
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
-    let (channel_id, message_id) = (message.channel_id, message.id);
+    let (channel_id, message_id, has_thread) = (message.channel_id, message.id, message.thread.is_some());
+    let stub = message.clone().into_deleted();
     rsx! {
         Modal { title: ts!("Mesajı sil", "Delete message"), on_close,
             div { class: "stack",
@@ -386,13 +413,17 @@ fn DeleteModal(message: Message, on_close: EventHandler<()>) -> Element {
                 crate::components::ErrorBox { message: error() }
                 div { class: "row",
                     button { class: "danger", disabled: busy(), autofocus: true,
-                        onclick: move |_| async move {
+                        onclick: move |_| { let stub = stub.clone(); async move {
                             busy.set(true);
                             match api::delete_message(message_id).await {
-                                Ok(()) => { store.apply(Event::MessageDeleted { channel_id, message_id }); on_close.call(()) }
+                                Ok(()) => {
+                                    // Altında dizi varsa yeri "silinmiş mesaj" olarak durur.
+                                    store.apply(if has_thread { Event::MessageUpdated(stub.clone()) } else { Event::MessageDeleted { channel_id, message_id } });
+                                    on_close.call(())
+                                }
                                 Err(e) => { error.set(Some(e.message)); busy.set(false) }
                             }
-                        },
+                        } },
                         {ts!("Sil", "Delete")}
                     }
                     button { onclick: move |_| on_close.call(()), {ts!("Vazgeç", "Cancel")} }
@@ -404,7 +435,6 @@ fn DeleteModal(message: Message, on_close: EventHandler<()>) -> Element {
 
 #[component]
 fn MessageList(
-    channel_id: Uuid,
     intro_title: String,
     intro_text: String,
     items: Vec<Message>,
@@ -417,8 +447,9 @@ fn MessageList(
     let store = use_store();
     let session = use_session();
     let me = session.read().me().cloned();
-    let mut at_bottom = use_context::<Chat>().at_bottom;
-    let divider = use_context::<Chat>().divider;
+    let chat = use_context::<Chat>();
+    let spot = chat.spot();
+    let (mut at_bottom, divider) = (chat.at_bottom, chat.divider);
 
     rsx! {
         // column-reverse: tarayıcı kaydırmayı en altta tutar; yeni mesaj gelince
@@ -432,17 +463,17 @@ fn MessageList(
                 if *at_bottom.peek() != bottom { at_bottom.set(bottom) }
                 let max = (e.data().scroll_height() - e.data().client_height()) as f64;
                 if max + top < 200.0 {
-                    store.load_older(channel_id);
+                    store.load_older(spot);
                 }
             },
             div { class: "message-list",
                 if has_more {
                     div { class: "history-start muted",
                         if loading_older { {ts!("Eski mesajlar yükleniyor...", "Loading older messages...")} } else {
-                            button { onclick: move |_| store.load_older(channel_id), {ts!("Daha eski mesajları yükle", "Load older messages")} }
+                            button { onclick: move |_| store.load_older(spot), {ts!("Daha eski mesajları yükle", "Load older messages")} }
                         }
                     }
-                } else {
+                } else if spot.thread.is_none() {
                     div { class: "channel-intro",
                         h2 { "{intro_title}" }
                         p { class: "muted pre-wrap", "{intro_text}" }
@@ -453,26 +484,30 @@ fn MessageList(
                         let prev = i.checked_sub(1).map(|p| &items[p]);
                         let new_day = prev.is_none_or(|p| local_date(p.created_at) != local_date(m.created_at));
                         let first_new = *divider.read() == Some(m.id);
-                        let grouped = !new_day && !first_new && m.reply.is_none() && prev.is_some_and(|p| {
+                        let grouped = !new_day && spot.thread != prev.map(|p| p.id) && !first_new && m.reply.is_none() && prev.is_some_and(|p| {
                             p.author.id == m.author.id
                                 && m.created_at - p.created_at < Duration::minutes(GROUP_WINDOW_MINUTES)
                         });
                         let mine = me.as_ref().is_some_and(|me| me.id == m.author.id);
                         let day = new_day.then(|| day_label(m.created_at));
-                        rsx! { MessageItem { key: "{m.id}", message: m.clone(), grouped, mine, show_author, day, first_new } }
+                        let thread_start = spot.thread == Some(m.id);
+                        rsx! {
+                            MessageItem { key: "{m.id}", message: m.clone(), grouped, mine, show_author, day, first_new, thread_start }
+                        }
                     }
                 }
                 if has_newer {
                     div { class: "history-start muted",
                         button { onclick: move |_| async move {
                                 // Bakılan mesaj yerinde kalsın.
-                                let eval = document::eval(
-                                    "const s = document.querySelector('.message-scroller'), m = [...s.querySelectorAll('article.message')].pop();
+                                let eval = document::eval(&format!(
+                                    "const s = document.querySelector('{}'), m = [...s.querySelectorAll('article.message')].pop();
                                      const y = m.getBoundingClientRect().top; await dioxus.recv();
                                      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
                                      s.scrollTop += m.getBoundingClientRect().top - y;",
-                                );
-                                store.load_newer(channel_id).await;
+                                    chat.selector(".message-scroller")
+                                ));
+                                store.load_newer(spot).await;
                                 let _ = eval.send(true);
                                 let _ = eval.join::<()>().await;
                             },
@@ -494,8 +529,8 @@ fn MessageList(
                                     if let Some(error) = &p.error {
                                         div { class: "message-failed",
                                             span { "{error}" }
-                                            button { class: "link-button", onclick: move |_| store.retry_message(channel_id, nonce), {ts!("Tekrar dene", "Try again")} }
-                                            button { class: "link-button", onclick: move |_| store.discard_message(channel_id, nonce), {ts!("Sil", "Delete")} }
+                                            button { class: "link-button", onclick: move |_| store.retry_message(spot, nonce), {ts!("Tekrar dene", "Try again")} }
+                                            button { class: "link-button", onclick: move |_| store.discard_message(spot, nonce), {ts!("Sil", "Delete")} }
                                         }
                                     } else {
                                         small { class: "muted", {t!("Gönderiliyor... ({name})", "Sending... ({name})")} }
@@ -512,7 +547,8 @@ fn MessageList(
 
 /// `day`: bu mesajdan önce gösterilecek gün ayracı ("Bugün", "12 Aralık 2026").
 #[component]
-fn MessageItem(message: Message, grouped: bool, mine: bool, show_author: bool, day: Option<String>, first_new: bool) -> Element {
+fn MessageItem(message: Message, grouped: bool, mine: bool, show_author: bool, day: Option<String>, first_new: bool, thread_start: bool) -> Element {
+    let count = message.thread.as_ref().map_or(0, |t| t.count);
     rsx! {
         if let Some(day) = day {
             div { class: "day-separator", span { "{day}" } }
@@ -521,6 +557,10 @@ fn MessageItem(message: Message, grouped: bool, mine: bool, show_author: bool, d
             div { class: "day-separator new-separator", span { {ts!("Yeni mesajlar", "New messages")} } }
         }
         MessageRow { message, grouped, mine, show_author }
+        // Dizide ilk mesajı yanıtlardan ayırır.
+        if thread_start {
+            div { class: "day-separator thread-separator", span { if count == 0 { {ts!("Henüz yanıt yok", "No replies yet")} } else { {super::message_parts::reply_count(count)} } } }
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 // Çalışma alanı düzeni (Slack tarzı), kayıtta düzen seçimi ve düzenler/temalar arasında geçiş.
 import { launch, newPage, step, sleep } from './cdp.mjs';
-const OUT = process.argv[2]; const APP = 'http://localhost:8080';
+const OUT = process.argv[2]; const APP = process.env.APP ?? 'http://localhost:8080';
 const env = await launch(OUT); const n = Date.now().toString().slice(-6); const A = 'selin' + n, B = 'onur' + n;
 const size = (p, width) => p.c.cmd('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
 const visible = sel => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && e.getClientRects().length > 0; })()`;

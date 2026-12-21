@@ -20,6 +20,20 @@ docker exec dediko-db createdb -U dediko dediko_test    # bir kez
 DATABASE_URL=postgres://dediko:dediko@localhost:5432/dediko_test UPLOAD_DIR=/tmp/dediko-test cargo run -p server
 ```
 
+Demo açık kalsın istiyorsan testler için ikinci bir sunucu ve arayüz aç, adreslerini testlere ver:
+
+```bash
+DATABASE_URL=postgres://dediko:dediko@localhost:5432/dediko_test UPLOAD_DIR=/tmp/dediko-test \
+  SERVER_ADDR=127.0.0.1:3001 APP_ORIGIN=http://localhost:8081 target/debug/server
+cd crates/app && CARGO_TARGET_DIR=~/.cache/dediko-test-target DEDIKO_API=http://localhost:3001 \
+  DEDIKO_APP=http://localhost:8081 dx serve --platform web --port 8081
+API=http://localhost:3001/api APP=http://localhost:8081 tests/e2e/run.sh
+```
+
+- `DEDIKO_APP` unutulursa davet bağlantıları 8080'i, yani demoyu gösterir; testler bunu görünce durur.
+- Bu kurulumda `--restart` kullanacaksan `STOP_SERVER` ve `START_SERVER` ile test sunucusunun komutlarını ver; yoksa demo sunucusu kapanır.
+- API testleri birlikte, arayüz testleri dörderli gruplar halinde çalışır.
+
 | Dosya | Denediği |
 |---|---|
 | `api_auth.sh`, `ui_account.mjs` | Kayıt, giriş, profil, durum, ayarlar |
@@ -31,9 +45,10 @@ DATABASE_URL=postgres://dediko:dediko@localhost:5432/dediko_test UPLOAD_DIR=/tmp
 | `api_extras.mjs`, `ui_extras.mjs` | Arama, sabitleme, kayıtlılar, anket, iletme, gruplar, önizleme, dosyalar |
 | `api_settings.mjs`, `ui_settings.mjs` | Bildirim tercihleri, yazıyor, okundu, kısayollar, İngilizce, hesap silme |
 | `api_calls.mjs`, `ui_calls.mjs` | Sesli ve görüntülü arama, ekran paylaşımı, aygıt seçme (sahte kamera ve mikrofonla gerçek bağlantı) |
+| `api_threads.mjs`, `ui_threads.mjs` | Yanıt dizileri: yanıt, sayı, silme, yetki, yan panel |
 | `api_voice.mjs`, `ui_voice.mjs` | Sesli mesaj: kayıt, dinleme, oynatma |
 | `ui_layout_server.mjs` | Sunucu düzeninin kendi parçaları |
 | `ui_layout_chat.mjs` | Sohbet düzeni: liste, balonlar, topluluk, ayarlar, dar ekran |
 | `ui_layout_workspace.mjs` | Çalışma alanı düzeni, kayıtta düzen seçimi, üç düzen ve iki tema arasında geçiş |
 
-`cdp.mjs` Chromium'u yönetir, `api.mjs` API testlerinin ortak parçalarını tutar. Bir test yarıda kesilirse açık kalan test tarayıcısı sonrakileri bekletir; `pkill -f remote-debugging-port=9333` ile kapat.
+`cdp.mjs` Chromium'u yönetir, `api.mjs` API testlerinin ortak parçalarını tutar. Bir test yarıda kesilirse açık kalan test tarayıcısı sonrakileri bekletir; `pkill -f remote-debugging-port` ile kapat.

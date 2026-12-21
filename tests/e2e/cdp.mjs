@@ -1,13 +1,15 @@
 // Küçük bir Chromium DevTools istemcisi: her Page ayrı bir tarayıcı bağlamı (ayrı çerezler).
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+// Aynı anda birden fazla test çalışabilsin diye her birinin kendi portu ve profili olur.
+const PORT = process.env.CDP_PORT ?? 9333;
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export async function launch(out) {
-  const proc = spawn('chromium', ['--headless=new', '--disable-gpu', '--no-first-run', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${out}/chr-e2e`,
-    '--remote-debugging-port=9333', '--window-size=1280,800', 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn('chromium', ['--headless=new', '--disable-gpu', '--no-first-run', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${out}/chr-${PORT}`,
+    `--remote-debugging-port=${PORT}`, '--window-size=1280,800', 'about:blank'], { stdio: 'ignore' });
   let ver;
-  for (let i = 0; i < 50 && !ver; i++) { await sleep(200); try { ver = await (await fetch('http://127.0.0.1:9333/json/version')).json(); } catch {} }
+  for (let i = 0; i < 50 && !ver; i++) { await sleep(200); try { ver = await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json(); } catch {} }
   const browser = await Conn.open(ver.webSocketDebuggerUrl);
   return { proc, browser, out };
 }
@@ -23,7 +25,7 @@ class Conn {
 export async function newPage(env, name) {
   const ctx = (await env.browser.cmd('Target.createBrowserContext')).result.browserContextId;
   const tid = (await env.browser.cmd('Target.createTarget', { url: 'about:blank', browserContextId: ctx })).result.targetId;
-  const c = await Conn.open(`ws://127.0.0.1:9333/devtools/page/${tid}`);
+  const c = await Conn.open(`ws://127.0.0.1:${PORT}/devtools/page/${tid}`);
   const p = new Page(c, env.out, name); await c.cmd('Page.enable'); await c.cmd('Runtime.enable');
   await c.cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   c.handlers.push(m => {
@@ -36,7 +38,12 @@ export async function newPage(env, name) {
 class Page {
   constructor(c, out, name) { this.c = c; this.out = out; this.name = name; this.logs = []; }
   async js(expr) { const r = await this.c.cmd('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value; }
-  async goto(url) { await this.c.cmd('Page.navigate', { url }); }
+  // Test yalnız kendi arayüzünde gezer: yanlış derlenmiş bir davet bağlantısı onu demo veritabanına götürmesin.
+  async goto(url) {
+    const app = process.env.APP ?? 'http://localhost:8080';
+    if (url.startsWith('http') && new URL(url).origin !== new URL(app).origin) throw new Error(`[${this.name}] test dışı adres: ${url} (beklenen ${app}; arayüzü DEDIKO_APP=${app} ile derle)`);
+    await this.c.cmd('Page.navigate', { url });
+  }
   async shot(file) { const r = await this.c.cmd('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${this.out}/${file}.png`, Buffer.from(r.result.data, 'base64')); }
   async waitFor(sel, ms = 15000) { for (let t = 0; t < ms; t += 150) { if (await this.js(`!!document.querySelector(${JSON.stringify(sel)})`)) return; await sleep(150); } throw new Error(`[${this.name}] bulunamadı: ${sel}`); }
   async waitText(txt, ms = 15000) { for (let t = 0; t < ms; t += 150) { if (await this.js(`document.body.textContent.includes(${JSON.stringify(txt)})`)) return; await sleep(150); } throw new Error(`[${this.name}] metin yok: ${txt}`); }

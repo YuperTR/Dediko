@@ -1,7 +1,7 @@
 // Arama, sabitleme, kayıtlılar, iletme, anket, grup ve dosyalar: arayüzden. A Sunucu, B Sohbet, C Çalışma alanı düzeninde.
 import { launch, newPage, sleep, step } from './cdp.mjs';
 import { PNG, user } from './api.mjs';
-const OUT = process.argv[2], APP = 'http://localhost:8080';
+const OUT = process.argv[2], APP = process.env.APP ?? 'http://localhost:8080';
 const env = await launch(OUT);
 const fail = m => { throw new Error(m); };
 const ua = await user('exta'), ub = await user('extb'), uc = await user('extc');
@@ -18,7 +18,7 @@ await post(ua, 'İlk toplantı Salı günü saat 14:00’te, kütüphanenin ikin
 for (let i = 1; i <= 120; i++) await post(i % 3 ? ub : uc, `sohbet mesajı ${i}`);
 const open = async (name, u, url, sel) => {
   const p = await newPage(env, name); const [k, v] = u.cookie.split('=');
-  await p.c.cmd('Network.setCookie', { name: k, value: v, url: 'http://localhost:3000', httpOnly: true });
+  await p.c.cmd('Network.setCookie', { name: k, value: v, url: APP, httpOnly: true });
   await p.goto(url); await p.waitFor(sel); return p;
 };
 const q = s => JSON.stringify(s);

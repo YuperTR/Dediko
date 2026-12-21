@@ -126,7 +126,7 @@ pub async fn conversations(db: &PgPool, hub: &Hub, me: Uuid, only: Option<Uuid>)
 
     let last: Vec<MessageRow> = sqlx::query_as(select_messages!(
         "WHERE m.id IN (
-            SELECT (SELECT x.id FROM messages x WHERE x.conversation_id = c AND x.deleted_at IS NULL
+            SELECT (SELECT x.id FROM messages x WHERE x.conversation_id = c AND x.deleted_at IS NULL AND x.thread_root IS NULL
                     ORDER BY x.id DESC LIMIT 1)
             FROM unnest($1::uuid[]) c)"
     ))

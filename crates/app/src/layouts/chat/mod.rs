@@ -13,7 +13,7 @@ use super::{MemberGroups, SettingsTab, cap, use_words};
 use crate::{
     Route,
     components::{Avatar, Glyph, Icon, ServerIcon, local_time, name_hue},
-    pages::{ChannelChat, Dialog, HeaderTools, MessageActions, MessageContent, ReadMark, Reactions, ReplyQuote, channel_glyph},
+    pages::{ChannelChat, Dialog, HeaderTools, MessageActions, MessageContent, ReadMark, Reactions, ReplyQuote, ThreadLink, channel_glyph},
     session::use_session,
     store::{Connection, Rights, use_store},
 };
@@ -170,9 +170,10 @@ pub fn MessageRow(message: Message, grouped: bool, mine: bool, show_author: bool
                 MessageContent { message: message.clone() }
                 span { class: "bubble-meta",
                     time { title: "{full_time}", {local_time(message.created_at, "%H:%M")} }
-                    if mine { ReadMark { channel: message.channel_id, message: message.id } }
+                    if mine && message.thread_id.is_none() && !message.deleted { ReadMark { channel: message.channel_id, message: message.id } }
                 }
                 Reactions { message: message.clone() }
+                ThreadLink { message: message.clone() }
             }
             MessageActions { message: message.clone(), mine }
         }

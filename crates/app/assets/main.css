@@ -722,3 +722,17 @@ kbd { padding: .1em .5em; font: inherit; font-size: .85em; background: var(--sur
   .call-chat.with-screen:not(.minimized), .call-server.with-screen:not(.minimized) { width: 100vw; height: 100vh; }
   .call-workspace.with-screen:not(.minimized) { width: auto; }
 }
+
+/* ---- Yanıt dizileri (17. gün) ---- */
+.thread-link { align-self: flex-start; display: inline-flex; align-items: center; gap: .5rem; max-width: 100%; margin-top: .3rem; padding: .25rem .6rem .25rem .35rem; font-size: .86em; background: none; border: 1px solid transparent; border-radius: 8px; }
+.thread-link strong { color: var(--accent); white-space: nowrap; }
+.thread-link small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread-link:is(:hover, :focus-visible) { background: var(--surface); border-color: var(--border); }
+.thread-people { display: inline-flex; }
+.thread-people .avatar + .avatar { margin-left: -5px; }
+.thread-pane { background: var(--bg); }
+.thread-pane > header { background: var(--surface); }
+.thread-pane > header h2 { font-size: 1.05rem; margin: 0; }
+.thread-pane .message-list { padding-top: .6rem; }
+.root .thread-pane .composer .composer-hint { display: none; }
+.thread-separator { margin-top: .6rem; }

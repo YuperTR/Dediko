@@ -56,6 +56,29 @@ impl ChannelMessages {
     }
 }
 
+/// Mesajların yazıldığı yer: kanalın (ya da sohbetin) kendisi veya bir yanıt dizisi.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spot {
+    pub channel: Uuid,
+    /// Dizinin ilk mesajı.
+    pub thread: Option<Uuid>,
+}
+
+impl Spot {
+    pub fn of(message: &Message) -> Self {
+        Spot { channel: message.channel_id, thread: message.thread_id }
+    }
+
+    /// `messages` ve `pending` içindeki anahtarı.
+    pub fn key(self) -> Uuid {
+        self.thread.unwrap_or(self.channel)
+    }
+
+    fn query(self) -> MessageQuery {
+        MessageQuery { thread: self.thread, ..Default::default() }
+    }
+}
+
 /// Yandan açılan paneldeki sekme.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PanelTab {
@@ -63,6 +86,8 @@ pub enum PanelTab {
     Pins,
     Files,
     Saved,
+    /// Bu kanal ya da sohbetteki yanıt dizisi.
+    Thread { channel: Uuid, root: Uuid },
 }
 
 /// Bir sunucudaki yetkilerim. Düğmeleri göstermek için; asıl kontrol sunucudadır.
@@ -531,6 +556,10 @@ impl Store {
 
     /// Yeni mesaj: yüklenmiş sohbete ekle, DM listesinde üste taşı, okunmamışı say.
     fn add_message(mut self, message: Message) {
+        // Dizideki yanıt kanalın listesini, okunmamışını ve son mesajını etkilemez.
+        if message.thread_id.is_some() {
+            return self.keep_message(message);
+        }
         if let Some(me) = self.my_id() {
             if message.author.id == me {
                 // Sunucu, yazdığım yeri okunmuş sayar.
@@ -562,15 +591,20 @@ impl Store {
             }
             sort_conversations(&mut list);
         }
-        // Yüklenmemişse eklemeye gerek yok; açılınca zaten gelir.
+        self.keep_message(message);
+    }
+
+    /// Mesajı bulunduğu listeye ekler. Liste yüklenmemişse gerek yok; açılınca zaten gelir.
+    fn keep_message(mut self, message: Message) {
+        let key = Spot::of(&message).key();
         let mine = Some(message.author.id) == self.my_id();
         let mut map = self.messages.write();
-        match map.get_mut(&message.channel_id) {
+        match map.get_mut(&key) {
             // Araya boşluk girmesin: eski mesajlara bakarken yeni gelen eklenmez.
             // Kendim yazdıysam en yeni mesajlara dönülür.
             Some(e) if e.has_newer => {
                 if mine {
-                    map.remove(&message.channel_id);
+                    map.remove(&key);
                 }
             }
             Some(e) => e.insert(message),
@@ -578,20 +612,43 @@ impl Store {
         }
     }
 
-    /// Yüklenmiş mesajlarda, verilen kanaldaki bir mesajı değiştirir.
-    fn with_message(mut self, channel_id: Uuid, message_id: Uuid, f: impl Fn(&mut Message)) {
+    /// Yüklenmiş bir mesajı değiştirir. Dizinin ilk mesajı hem kanalda hem dizide durur.
+    fn with_message(mut self, message_id: Uuid, f: impl Fn(&mut Message)) {
         if self.saved.peek().iter().any(|m| m.id == message_id) {
             self.saved.write().iter_mut().filter(|m| m.id == message_id).for_each(&f);
         }
-        if let Some(m) = self.messages.write().get_mut(&channel_id).and_then(|e| e.items.iter_mut().find(|m| m.id == message_id)) {
-            f(m);
+        for e in self.messages.write().values_mut() {
+            e.items.iter_mut().filter(|m| m.id == message_id).for_each(&f);
         }
     }
 
     /// Verilen mesaja yazılmış yanıtların alıntısını günceller.
-    fn with_replies(mut self, channel_id: Uuid, target: Uuid, f: impl Fn(&mut shared::Reply)) {
-        if let Some(e) = self.messages.write().get_mut(&channel_id) {
-            e.items.iter_mut().filter_map(|m| m.reply.as_mut()).filter(|r| r.id == target).for_each(f);
+    fn with_replies(mut self, target: Uuid, f: impl Fn(&mut shared::Reply)) {
+        for e in self.messages.write().values_mut() {
+            e.items.iter_mut().filter_map(|m| m.reply.as_mut()).filter(|r| r.id == target).for_each(&f);
+        }
+    }
+
+    /// Silinen mesajın kayıtlılardaki, alıntılardaki ve sohbet listesindeki izlerini kaldırır.
+    fn forget_message(mut self, channel_id: Uuid, message_id: Uuid) {
+        if self.saved.peek().iter().any(|m| m.id == message_id) {
+            self.saved.write().retain(|m| m.id != message_id);
+        }
+        self.with_replies(message_id, |r| {
+            r.author = None;
+            r.summary.clear();
+        });
+        // Önceki mesaj, hemen ardından gelen ConversationUpdated ile dolar.
+        if let Some(c) = self.conversations.write().iter_mut().find(|c| c.id == channel_id) {
+            if c.last_message.as_ref().is_some_and(|m| m.id == message_id) {
+                c.last_message = None;
+            }
+        }
+        // Silinen mesaj okunmamışlardan biri olabilir; sayıyı sunucudan al.
+        let counted = self.unread.peek().get(&channel_id).is_some_and(|u| u.first_id <= message_id);
+        if counted {
+            self.unread.write().remove(&channel_id);
+            spawn_forever(self.reload_unread());
         }
     }
 
@@ -645,13 +702,13 @@ impl Store {
     }
 
     /// Kanalın son mesajları önbellekte yoksa yükler.
-    pub fn ensure_messages(mut self, channel_id: Uuid) {
-        if self.messages.peek().contains_key(&channel_id) || !self.start(channel_id) {
+    pub fn ensure_messages(mut self, spot: Spot) {
+        if self.messages.peek().contains_key(&spot.key()) || !self.start(spot.key()) {
             return;
         }
         let me = self.my_id();
         spawn_forever(async move {
-            let result = api::messages(channel_id, &MessageQuery::default()).await;
+            let result = api::messages(spot.channel, &spot.query()).await;
             if self.my_id() != me {
                 return;
             }
@@ -662,34 +719,34 @@ impl Store {
                     entry.insert(m);
                 }
                 // Yüklenirken WebSocket'ten gelmiş olanları kaybetme.
-                let existing = self.messages.peek().get(&channel_id).cloned().unwrap_or_default();
+                let existing = self.messages.peek().get(&spot.key()).cloned().unwrap_or_default();
                 if !existing.has_newer {
                     for m in existing.items {
                         entry.insert(m);
                     }
-                    self.messages.write().insert(channel_id, entry);
+                    self.messages.write().insert(spot.key(), entry);
                 }
             }
-            self.finish(channel_id);
+            self.finish(spot.key());
         });
     }
 
     /// Daha eski bir sayfa yükler.
-    pub fn load_older(mut self, channel_id: Uuid) {
+    pub fn load_older(mut self, spot: Spot) {
         let before = {
             let map = self.messages.peek();
-            let Some(entry) = map.get(&channel_id) else { return };
+            let Some(entry) = map.get(&spot.key()) else { return };
             if !entry.has_more || entry.loading_older {
                 return;
             }
             entry.items.first().map(|m| m.id)
         };
-        if let Some(e) = self.messages.write().get_mut(&channel_id) {
+        if let Some(e) = self.messages.write().get_mut(&spot.key()) {
             e.loading_older = true;
         }
         spawn_forever(async move {
-            let result = api::messages(channel_id, &MessageQuery { before, ..Default::default() }).await;
-            if let Some(e) = self.messages.write().get_mut(&channel_id) {
+            let result = api::messages(spot.channel, &MessageQuery { before, ..spot.query() }).await;
+            if let Some(e) = self.messages.write().get_mut(&spot.key()) {
                 e.loading_older = false;
                 if let Ok(items) = result {
                     e.has_more = items.len() as i64 == MESSAGE_PAGE;
@@ -702,9 +759,9 @@ impl Store {
     }
 
     /// Bir mesajı çevresiyle yükler; listede başka yerdeki mesajların yerini alır.
-    pub async fn load_around(mut self, channel_id: Uuid, message_id: Uuid) -> Result<(), String> {
-        let query = MessageQuery { around: Some(message_id), ..Default::default() };
-        let items = api::messages(channel_id, &query).await.map_err(|e| e.message)?;
+    pub async fn load_around(mut self, spot: Spot, message_id: Uuid) -> Result<(), String> {
+        let query = MessageQuery { around: Some(message_id), ..spot.query() };
+        let items = api::messages(spot.channel, &query).await.map_err(|e| e.message)?;
         let before = items.iter().filter(|m| m.id < message_id).count() as i64;
         let after = items.iter().filter(|m| m.id > message_id).count() as i64;
         let mut entry = ChannelMessages { has_more: before == AROUND_PAGE, has_newer: after == AROUND_PAGE, ..Default::default() };
@@ -713,31 +770,40 @@ impl Store {
         let mut map = self.messages.write();
         if !entry.has_newer {
             // Yüklenirken WebSocket'ten gelenler.
-            let newer = map.get(&channel_id).map(|e| e.items.clone()).unwrap_or_default();
+            let newer = map.get(&spot.key()).map(|e| e.items.clone()).unwrap_or_default();
             newer.into_iter().filter(|m| Some(m.id) > last).for_each(|m| entry.insert(m));
         }
-        map.insert(channel_id, entry);
+        map.insert(spot.key(), entry);
         Ok(())
     }
 
     /// Eski bir mesaja gidildikten sonra, sonraki sayfa.
-    pub async fn load_newer(mut self, channel_id: Uuid) {
-        let after = self.messages.peek().get(&channel_id).and_then(|e| e.items.last().map(|m| m.id));
-        let Ok(items) = api::messages(channel_id, &MessageQuery { after, ..Default::default() }).await else { return };
-        if let Some(e) = self.messages.write().get_mut(&channel_id) {
+    pub async fn load_newer(mut self, spot: Spot) {
+        let after = self.messages.peek().get(&spot.key()).and_then(|e| e.items.last().map(|m| m.id));
+        let Ok(items) = api::messages(spot.channel, &MessageQuery { after, ..spot.query() }).await else { return };
+        if let Some(e) = self.messages.write().get_mut(&spot.key()) {
             e.has_newer = items.len() as i64 == MESSAGE_PAGE;
             items.into_iter().for_each(|m| e.insert(m));
         }
     }
 
     /// Listeyi boşaltır; açık sohbet en yeni mesajları yeniden yükler.
-    pub fn show_latest(mut self, channel_id: Uuid) {
-        self.messages.write().remove(&channel_id);
+    pub fn show_latest(mut self, spot: Spot) {
+        self.messages.write().remove(&spot.key());
     }
 
     /// Mesajı (gerekirse başka bir kanalda) açar.
     pub fn go_to(self, message: &Message) {
         self.open_message(message.server_id, message.channel_id, message.id);
+        if let Some(root) = message.thread_id {
+            self.open_thread(message.channel_id, root);
+            let mut jump = self.jump;
+            jump.set(Some((root, message.id)));
+        }
+    }
+
+    pub fn open_thread(mut self, channel: Uuid, root: Uuid) {
+        self.panel.set(Some(PanelTab::Thread { channel, root }));
     }
 
     pub fn open_message(mut self, server_id: Option<Uuid>, channel_id: Uuid, message_id: Uuid) {
@@ -753,41 +819,41 @@ impl Store {
     }
 
     /// Mesaj gönderir. Onay gelene kadar "gönderiliyor" olarak görünür.
-    pub fn send_message(mut self, channel_id: Uuid, content: String, reply_to: Option<Uuid>, files: Vec<Attachment>) {
+    pub fn send_message(mut self, spot: Spot, content: String, reply_to: Option<Uuid>, files: Vec<Attachment>) {
         let nonce = new_id();
-        let request = SendMessage { content, nonce: Some(nonce), reply_to, attachments: files.iter().map(|f| f.id).collect(), poll: None };
+        let request = SendMessage { content, nonce: Some(nonce), reply_to, thread: spot.thread, attachments: files.iter().map(|f| f.id).collect(), poll: None };
         self.pending
             .write()
-            .entry(channel_id)
+            .entry(spot.key())
             .or_default()
             .push(PendingMessage { nonce, request: request.clone(), files, error: None });
-        self.deliver(channel_id, nonce, request);
+        self.deliver(spot, nonce, request);
     }
 
     /// Başarısız olan mesajı tekrar dener (aynı nonce ile, çift kayıt olmaz).
-    pub fn retry_message(mut self, channel_id: Uuid, nonce: Uuid) {
+    pub fn retry_message(mut self, spot: Spot, nonce: Uuid) {
         let request = {
             let mut map = self.pending.write();
-            let Some(p) = map.get_mut(&channel_id).and_then(|list| list.iter_mut().find(|p| p.nonce == nonce)) else {
+            let Some(p) = map.get_mut(&spot.key()).and_then(|list| list.iter_mut().find(|p| p.nonce == nonce)) else {
                 return;
             };
             p.error = None;
             p.request.clone()
         };
-        self.deliver(channel_id, nonce, request);
+        self.deliver(spot, nonce, request);
     }
 
-    pub fn discard_message(mut self, channel_id: Uuid, nonce: Uuid) {
-        if let Some(list) = self.pending.write().get_mut(&channel_id) {
+    pub fn discard_message(mut self, spot: Spot, nonce: Uuid) {
+        if let Some(list) = self.pending.write().get_mut(&spot.key()) {
             list.retain(|p| p.nonce != nonce);
         }
     }
 
-    fn deliver(mut self, channel_id: Uuid, nonce: Uuid, request: SendMessage) {
+    fn deliver(mut self, spot: Spot, nonce: Uuid, request: SendMessage) {
         spawn_forever(async move {
-            let result = api::send_message(channel_id, &request).await;
+            let result = api::send_message(spot.channel, &request).await;
             let mut pending = self.pending.write();
-            let list = pending.entry(channel_id).or_default();
+            let list = pending.entry(spot.key()).or_default();
             match result {
                 Ok(message) => {
                     list.retain(|p| p.nonce != nonce);
@@ -821,44 +887,36 @@ impl Store {
 
             ServerEvent::MessageCreated(message) => self.add_message(message),
             ServerEvent::MessageUpdated(message) => {
+                if message.deleted {
+                    self.forget_message(message.channel_id, message.id);
+                    return self.with_message(message.id, |m| *m = message.clone());
+                }
                 let channel_id = message.channel_id;
-                self.with_replies(channel_id, message.id, |r| r.summary = message.summary());
+                self.with_replies(message.id, |r| r.summary = message.summary());
                 if let Some(c) = self.conversations.write().iter_mut().find(|c| c.id == channel_id) {
                     if c.last_message.as_ref().is_some_and(|m| m.id == message.id) {
                         c.last_message = Some(message.clone());
                     }
                 }
-                self.with_message(channel_id, message.id, |m| *m = message.clone());
+                self.with_message(message.id, |m| *m = message.clone());
             }
             ServerEvent::MessageDeleted { channel_id, message_id } => {
-                if let Some(e) = self.messages.write().get_mut(&channel_id) {
-                    e.items.retain(|m| m.id != message_id);
+                {
+                    let mut map = self.messages.write();
+                    map.remove(&message_id); // altındaki dizi
+                    map.values_mut().for_each(|e| e.items.retain(|m| m.id != message_id));
                 }
-                if self.saved.peek().iter().any(|m| m.id == message_id) {
-                    self.saved.write().retain(|m| m.id != message_id);
+                if matches!(*self.panel.peek(), Some(PanelTab::Thread { root, .. }) if root == message_id) {
+                    self.panel.set(None);
                 }
-                self.with_replies(channel_id, message_id, |r| {
-                    r.author = None;
-                    r.summary.clear();
-                });
-                // Önceki mesaj, hemen ardından gelen ConversationUpdated ile dolar.
-                if let Some(c) = self.conversations.write().iter_mut().find(|c| c.id == channel_id) {
-                    if c.last_message.as_ref().is_some_and(|m| m.id == message_id) {
-                        c.last_message = None;
-                    }
-                }
-                // Silinen mesaj okunmamışlardan biri olabilir; sayıyı sunucudan al.
-                let counted = self.unread.peek().get(&channel_id).is_some_and(|u| u.first_id <= message_id);
-                if counted {
-                    self.unread.write().remove(&channel_id);
-                    spawn_forever(self.reload_unread());
-                }
+                self.forget_message(channel_id, message_id);
             }
-            ServerEvent::ReactionsUpdated { channel_id, message_id, reactions } => {
-                self.with_message(channel_id, message_id, |m| m.reactions = reactions.clone());
+            ServerEvent::ThreadUpdated { message_id, thread, .. } => self.with_message(message_id, |m| m.thread = thread.clone()),
+            ServerEvent::ReactionsUpdated { message_id, reactions, .. } => {
+                self.with_message(message_id, |m| m.reactions = reactions.clone());
             }
-            ServerEvent::PollUpdated { channel_id, message_id, poll } => {
-                self.with_message(channel_id, message_id, |m| m.poll = Some(poll.clone()));
+            ServerEvent::PollUpdated { message_id, poll, .. } => {
+                self.with_message(message_id, |m| m.poll = Some(poll.clone()));
             }
             ServerEvent::BookmarkUpdated { message_id, saved } => {
                 let known = self.saved.peek().iter().any(|m| m.id == message_id);
@@ -915,6 +973,11 @@ impl Store {
                     for m in e.items.iter_mut().filter(|m| m.author.id == user.id) {
                         m.author.display_name = user.display_name.clone();
                         m.author.avatar_url = user.avatar_url.clone();
+                    }
+                    let repliers = e.items.iter_mut().filter_map(|m| m.thread.as_mut()).flat_map(|t| &mut t.people);
+                    for a in repliers.filter(|a| a.id == user.id) {
+                        a.display_name = user.display_name.clone();
+                        a.avatar_url = user.avatar_url.clone();
                     }
                     let quoted = e.items.iter_mut().filter_map(|m| m.reply.as_mut()?.author.as_mut());
                     for a in quoted.filter(|a| a.id == user.id) {

@@ -6,7 +6,7 @@ use shared::Message;
 
 use crate::{
     components::{Avatar, local_time},
-    pages::{SeenLine, MessageActions, MessageContent, Reactions, ReplyQuote},
+    pages::{SeenLine, MessageActions, MessageContent, Reactions, ReplyQuote, ThreadLink},
     session::use_session,
     store::use_store,
 };
@@ -39,7 +39,9 @@ pub fn FlatMessage(message: Message, grouped: bool, mine: bool) -> Element {
                 }
                 MessageContent { message: message.clone() }
                 Reactions { message: message.clone() }
-                if mine { SeenLine { channel: message.channel_id, message: message.id } }
+                ThreadLink { message: message.clone() }
+                // Okundu bilgisi dizilerde tutulmaz.
+                if mine && message.thread_id.is_none() { SeenLine { channel: message.channel_id, message: message.id } }
             }
             MessageActions { message: message.clone(), mine }
         }

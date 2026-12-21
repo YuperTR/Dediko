@@ -1,6 +1,6 @@
 // Sunucu düzenine özgü parçalar: katlanan kategoriler, üye listesi, menüler, tam ekran ayarlar.
 import { launch, newPage, step, sleep } from './cdp.mjs';
-const OUT = process.argv[2]; const APP = 'http://localhost:8080';
+const OUT = process.argv[2]; const APP = process.env.APP ?? 'http://localhost:8080';
 const env = await launch(OUT); const n = Date.now().toString().slice(-6);
 try {
   const a = await newPage(env, 'A'), b = await newPage(env, 'B');

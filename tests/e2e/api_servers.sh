@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 FIX="$(cd "$(dirname "$0")" && pwd)/fixtures"; cd "${OUT:-$(mktemp -d)}"; rm -f ja jb jc
-A=localhost:3000/api; R=$RANDOM; J=(-H "Content-Type: application/json")
+A=${API:-localhost:3000/api}; R=$RANDOM; J=(-H "Content-Type: application/json")
 for i in $(seq 1 60); do curl -s $A/health >/dev/null && break; sleep 2; done
 t(){ local name="$1"; shift; printf "\n## %s\n" "$name"; curl -s -w "  [%{http_code}]" "$@" | cut -c1-400; }
 q(){ curl -s "$@"; }  # sessiz
@@ -39,6 +39,6 @@ t "B sunucuyu silmeye çalışıyor" -b jb -X DELETE $A/servers/$SID
 ICON=$(q -b ja $A/servers/$SID | js "d['icon_url']")
 t "A sunucuyu siler" -b ja -X DELETE $A/servers/$SID
 t "silinen sunucu" -b ja $A/servers/$SID
-t "ikon dosyası da silindi mi" -o /dev/null localhost:3000$ICON
+t "ikon dosyası da silindi mi" -o /dev/null ${A%/api}$ICON
 t "silinen sunucunun daveti" -b jc $A/invites/$INV
 echo

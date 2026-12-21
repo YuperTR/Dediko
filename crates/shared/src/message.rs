@@ -19,6 +19,8 @@ pub const POLL_QUESTION_MAX: usize = 300;
 pub const POLL_OPTION_MAX: usize = 100;
 pub const POLL_OPTIONS: std::ops::RangeInclusive<usize> = 2..=10;
 pub const PREVIEWS_PER_MESSAGE: usize = 3;
+/// Dizi özetinde gösterilen kişi sayısı.
+pub const THREAD_PEOPLE: usize = 3;
 pub const ATTACHMENT_MAX_BYTES: usize = 25 * 1024 * 1024;
 pub const ATTACHMENTS_PER_MESSAGE: usize = 10;
 /// Bir mesajdaki en fazla farklı tepki emojisi.
@@ -64,6 +66,15 @@ pub struct Message {
     pub poll: Option<Poll>,
     /// Mesajdaki bağlantıların önizlemeleri; gönderildikten birkaç saniye sonra gelir.
     pub previews: Vec<LinkPreview>,
+    /// Doluysa mesaj bir yanıt dizisinde: dizinin başladığı mesaj.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<Uuid>,
+    /// Bu mesajın altındaki yanıt dizisi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<ThreadSummary>,
+    /// Silinmiş ama altında yanıt dizisi olduğu için yeri duran mesaj.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
     pub edited_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -75,6 +86,24 @@ impl Message {
             && (self.mentions_everyone
                 || self.mentions.iter().any(|u| u.id == user)
                 || self.mention_roles.iter().any(|r| r.members.contains(&user)))
+    }
+
+    /// Silindikten sonra altındaki dizi için yerinde duran hali.
+    pub fn into_deleted(self) -> Self {
+        Message {
+            content: String::new(),
+            reply: None,
+            mentions: vec![],
+            mentions_everyone: false,
+            mention_roles: vec![],
+            attachments: vec![],
+            reactions: vec![],
+            pinned: false,
+            poll: None,
+            previews: vec![],
+            deleted: true,
+            ..self
+        }
     }
 
     /// Metindeki "@ad"ın gösterilecek hali: kişinin ya da rolün adı.
@@ -92,6 +121,16 @@ impl Message {
             _ => text,
         }
     }
+}
+
+/// Bir mesajın altındaki yanıt dizisinin özeti.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThreadSummary {
+    pub count: i64,
+    pub last_id: Uuid,
+    pub last_at: DateTime<Utc>,
+    /// Son yazanlar, en yenisi önce; en fazla `THREAD_PEOPLE`.
+    pub people: Vec<MessageAuthor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -327,9 +366,12 @@ pub struct SendMessage {
     /// (ör. ağ hatasından sonra tekrar deneme) sunucu ikincisini kaydetmez.
     #[serde(default)]
     pub nonce: Option<Uuid>,
-    /// Yanıtlanan mesaj; aynı kanalda olmalı.
+    /// Yanıtlanan mesaj; aynı kanalda (ve aynı dizide) olmalı.
     #[serde(default)]
     pub reply_to: Option<Uuid>,
+    /// Bu mesajın altındaki yanıt dizisine yazılır.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<Uuid>,
     /// Önceden yüklenmiş dosyalar.
     #[serde(default)]
     pub attachments: Vec<Uuid>,
@@ -349,6 +391,9 @@ pub struct MessageQuery {
     /// Bu mesaj ve çevresi (`AROUND_PAGE` önce, `AROUND_PAGE` sonra).
     #[serde(default)]
     pub around: Option<Uuid>,
+    /// Kanal yerine bu mesajın altındaki dizi; dizinin ilk mesajı da listededir.
+    #[serde(default)]
+    pub thread: Option<Uuid>,
     pub limit: Option<i64>,
 }
 

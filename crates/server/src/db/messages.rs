@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use shared::{Attachment, LinkPreview, Message, MessageAuthor, Poll, PollOption, Reaction, Reply, RoleMention, Unread, VoiceNote, markdown};
+use shared::{Attachment, LinkPreview, Message, MessageAuthor, Poll, PollOption, Reaction, Reply, RoleMention, THREAD_PEOPLE, ThreadSummary, Unread, VoiceNote, markdown};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -27,6 +27,9 @@ pub struct MessageRow {
     mention_roles: Vec<Uuid>,
     pub forwarded: bool,
     pub pinned: bool,
+    /// Bulunduğu yanıt dizisinin ilk mesajı.
+    pub thread_root: Option<Uuid>,
+    deleted: bool,
 
     pub reply_to: Option<Uuid>,
     reply_content: Option<String>,
@@ -45,7 +48,7 @@ macro_rules! select_messages {
         concat!(
             "SELECT m.id, COALESCE(m.channel_id, m.conversation_id) AS channel_id, ch.server_id, m.author_id,
                     m.content, m.edited_at, m.created_at, m.mentions, m.mentions_everyone, m.mention_roles, m.forwarded,
-                    m.pinned_at IS NOT NULL AS pinned, u.username, u.display_name, u.avatar_url,
+                    m.pinned_at IS NOT NULL AS pinned, m.thread_root, m.deleted_at IS NOT NULL AS deleted, u.username, u.display_name, u.avatar_url,
                     m.reply_to, r.content AS reply_content, ru.id AS reply_author_id, ru.username AS reply_username,
                     ru.display_name AS reply_display_name, ru.avatar_url AS reply_avatar_url
              FROM messages m JOIN users u ON u.id = m.author_id
@@ -131,6 +134,7 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
         roles.extend(list.into_iter().map(|(id, name, color, members)| (id, RoleMention { id, name, color, members })));
     }
 
+    let mut threads = threads(db, &ids).await?;
     let mut polls = polls(db, &ids).await?;
     let mut previews: HashMap<Uuid, Vec<LinkPreview>> = HashMap::new();
     let list: Vec<(Uuid, String, String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
@@ -181,6 +185,9 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
                 forwarded: r.forwarded,
                 poll: polls.remove(&r.id),
                 previews: previews.remove(&r.id).unwrap_or_default(),
+                thread_id: r.thread_root,
+                thread: threads.remove(&r.id),
+                deleted: r.deleted,
                 edited_at: r.edited_at,
                 created_at: r.created_at,
             }
@@ -191,6 +198,48 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
 /// Silinmemiş mesajı getirir.
 pub async fn find_row(db: &PgPool, id: Uuid) -> sqlx::Result<Option<MessageRow>> {
     sqlx::query_as(select_messages!("WHERE m.id = $1 AND m.deleted_at IS NULL")).bind(id).fetch_optional(db).await
+}
+
+/// Mesajı getirir; silinmişse sadece altında yanıt dizisi varsa.
+pub async fn find_row_or_stub(db: &PgPool, id: Uuid) -> sqlx::Result<Option<MessageRow>> {
+    sqlx::query_as(select_messages!(
+        "WHERE m.id = $1 AND (m.deleted_at IS NULL OR EXISTS (
+            SELECT 1 FROM messages t WHERE t.thread_root = m.id AND t.deleted_at IS NULL))"
+    ))
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Bu mesajların altındaki yanıt dizilerinin özeti.
+pub async fn threads(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<Uuid, ThreadSummary>> {
+    let rows: Vec<(Uuid, i64, Uuid, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT thread_root, count(*), (array_agg(id ORDER BY id DESC))[1], max(created_at)
+         FROM messages WHERE thread_root = ANY($1) AND deleted_at IS NULL GROUP BY thread_root",
+    )
+    .bind(messages)
+    .fetch_all(db)
+    .await?;
+    let mut map: HashMap<Uuid, ThreadSummary> =
+        rows.into_iter().map(|(root, count, last_id, last_at)| (root, ThreadSummary { count, last_id, last_at, people: vec![] })).collect();
+    if map.is_empty() {
+        return Ok(map);
+    }
+    let people: Vec<(Uuid, Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT m.thread_root, u.id, u.username, u.display_name, u.avatar_url
+         FROM messages m JOIN users u ON u.id = m.author_id
+         WHERE m.thread_root = ANY($1) AND m.deleted_at IS NULL
+         GROUP BY m.thread_root, u.id ORDER BY max(m.created_at) DESC",
+    )
+    .bind(messages)
+    .fetch_all(db)
+    .await?;
+    for (root, id, username, display_name, avatar_url) in people {
+        if let Some(t) = map.get_mut(&root).filter(|t| t.people.len() < THREAD_PEOPLE) {
+            t.people.push(MessageAuthor { id, username, display_name, avatar_url });
+        }
+    }
+    Ok(map)
 }
 
 pub async fn polls(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<Uuid, Poll>> {
@@ -234,7 +283,7 @@ pub async fn reactions(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<U
     Ok(map)
 }
 
-/// Kullanıcının kanal ve sohbetlerindeki okunmamış mesajlar. Kanalda, katılmadan
+/// Kullanıcının kanal ve sohbetlerindeki okunmamış mesajlar; dizilerdekiler hariç. Kanalda, katılmadan
 /// önce yazılanlar sayılmaz. `visible`: görebildiği kanallar.
 pub async fn unread(db: &PgPool, user: Uuid, visible: &[Uuid]) -> sqlx::Result<Vec<Unread>> {
     let rows: Vec<(Uuid, Option<Uuid>, i64, i64, Vec<Uuid>)> = sqlx::query_as(
@@ -247,14 +296,14 @@ pub async fn unread(db: &PgPool, user: Uuid, visible: &[Uuid]) -> sqlx::Result<V
             LEFT JOIN read_states rs ON rs.user_id = $1 AND rs.place_id = c.id
             JOIN messages m ON m.channel_id = c.id AND m.created_at >= sm.joined_at
              AND (rs.last_read_id IS NULL OR m.id > rs.last_read_id)
-            WHERE sm.user_id = $1 AND m.author_id <> $1 AND m.deleted_at IS NULL
+            WHERE sm.user_id = $1 AND m.author_id <> $1 AND m.deleted_at IS NULL AND m.thread_root IS NULL
             UNION ALL
             SELECT cm.conversation_id, NULL, m.id, (m.mentions_everyone OR $1 = ANY(m.mentions))
             FROM conversation_members cm
             LEFT JOIN read_states rs ON rs.user_id = $1 AND rs.place_id = cm.conversation_id
             JOIN messages m ON m.conversation_id = cm.conversation_id AND m.created_at >= cm.joined_at
              AND (rs.last_read_id IS NULL OR m.id > rs.last_read_id)
-            WHERE cm.user_id = $1 AND m.author_id <> $1 AND m.deleted_at IS NULL
+            WHERE cm.user_id = $1 AND m.author_id <> $1 AND m.deleted_at IS NULL AND m.thread_root IS NULL
          ) x GROUP BY place_id, server_id",
     )
     .bind(user)

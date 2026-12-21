@@ -1,7 +1,7 @@
 import { launch, newPage, step, sleep } from './cdp.mjs';
 import { execSync, spawn } from 'node:child_process';
 import { openSync } from 'node:fs';
-const OUT = process.argv[2]; const APP = 'http://localhost:8080'; const API = 'http://localhost:3000/api';
+const OUT = process.argv[2]; const APP = process.env.APP ?? 'http://localhost:8080'; const API = process.env.API ?? 'http://localhost:3000/api';
 const env = await launch(OUT); const n = Date.now().toString().slice(-6);
 async function register(p, user) {
   await p.waitText('Hesap oluştur');
@@ -68,15 +68,16 @@ try {
     await b.waitText('kanalına hoş geldin'); await b.waitText('Merhaba Ali!');
     const all = (await msgs(b)).length; if (all !== 64) throw new Error('toplam ' + all); }, b);
   // Çalışan sunucuyu kapatıp yeniden başlatır; sadece istenirse (run.sh --restart).
+  // Test sunucusu ayrıysa STOP_SERVER ve START_SERVER onun komutlarını verir.
   if (process.env.RESTART_SERVER) {
   await step('Sunucu kapanınca uyarı çıkar; kopukken gönderilen mesaj "Gönderilemedi" olur', async () => {
     await a.goto(channelUrl); await a.waitText('toplu 60');
-    execSync('pkill -f "target/debug/server$"');
+    execSync(process.env.STOP_SERVER ?? 'pkill -f "target/debug/server$"');
     await a.waitText('Bağlantı koptu'); await say(a, 'kopukken yazdım'); await a.waitText('Gönderilemedi');
     await a.shot('realtime-02-baglanti-koptu'); }, a);
   await step('Sunucu geri gelince otomatik bağlanır; "Tekrar dene" mesajı iletir', async () => {
     const log = openSync(`${OUT}/server-restart.log`, 'a');
-    spawn('cargo', ['run', '-q', '-p', 'server'], { cwd: new URL('../..', import.meta.url).pathname, detached: true, stdio: ['ignore', log, log] }).unref();
+    spawn('sh', ['-c', process.env.START_SERVER ?? 'exec cargo run -q -p server'], { cwd: new URL('../..', import.meta.url).pathname, detached: true, stdio: ['ignore', log, log] }).unref();
     await a.waitGone('Bağlantı koptu', 90000);
     await a.click('Tekrar dene', 'button'); await a.waitGone('Gönderilemedi');
     await b.waitText('kopukken yazdım', 20000); }, a);
