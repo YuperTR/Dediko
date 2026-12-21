@@ -9,7 +9,7 @@ use super::super::ServerMenu;
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon, Menu, presence_of},
-    pages::{MutedIcon, Dialog, GroupModal, SavedButton, StatusPicker, channel_glyph},
+    pages::{MutedIcon, Dialog, GroupModal, SavedButton, ThreadsButton, StatusPicker, channel_glyph},
     session::use_session,
     store::{Rights, use_store},
 };
@@ -40,6 +40,7 @@ pub fn HomeLayout() -> Element {
                         Icon { glyph: Glyph::People } span { {ts!("Arkadaşlar", "Friends")} }
                         if incoming > 0 { span { class: "badge", title: ts!("Bekleyen istek", "Pending requests"), "{incoming}" } }
                     }
+                    ThreadsButton { class: "home-link" }
                     SavedButton { class: "home-link" }
                 }
                 div { class: "category-header dm-heading",

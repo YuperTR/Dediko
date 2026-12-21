@@ -86,7 +86,9 @@ pub fn MutedIcon(target: Uuid) -> Element {
 /// Mesajı okuyanların adları ve hepsinin okuyup okumadığı.
 fn use_seen(channel: Uuid, message: Uuid) -> Option<(String, bool)> {
     let store = use_store();
-    let readers = store.readers(channel, message);
+    // Okundu bilgisi sohbetin kendisi içindir; dizideki yanıtın okunduğu bilinmez.
+    let in_thread = use_context::<super::chat::Chat>().thread.is_some();
+    let readers = if in_thread { vec![] } else { store.readers(channel, message) };
     let conversations = store.conversations.read();
     let c = conversations.iter().find(|c| c.id == channel)?;
     let names: Vec<&str> = c.members.iter().filter(|m| readers.contains(&m.id)).map(|m| m.name()).collect();

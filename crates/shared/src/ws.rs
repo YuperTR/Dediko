@@ -18,6 +18,9 @@ pub enum ServerEvent {
     MessageDeleted { channel_id: Uuid, message_id: Uuid },
     /// Mesajın altındaki yanıt dizisi değişti. `None`: dizide yanıt kalmadı.
     ThreadUpdated { channel_id: Uuid, message_id: Uuid, thread: Option<ThreadSummary> },
+    /// Takip ettiğim ya da anıldığım dizide başkasının yeni yanıtı. Mesajın kendisi
+    /// herkese `MessageCreated` ile gider; bu, okunmamış sayısı ve bildirim içindir.
+    ThreadActivity(Message),
     /// Mesajın bütün tepkilerinin son hali.
     ReactionsUpdated { channel_id: Uuid, message_id: Uuid, reactions: Vec<Reaction> },
     /// Anketin son hali.
@@ -25,10 +28,10 @@ pub enum ServerEvent {
     /// Mesajı kaydettim ya da kayıtlardan çıkardım (diğer sekmelerim için).
     BookmarkUpdated { message_id: Uuid, saved: bool },
     /// Bu kullanıcı, kanalı bu mesaja kadar okudu (diğer sekmeleri için).
-    ReadUpdated { channel_id: Uuid, message_id: Uuid },
+    ReadUpdated { channel_id: Uuid, thread: Option<Uuid>, message_id: Uuid },
 
     /// Biri yazıyor. Birkaç saniye içinde yenisi gelmezse yazmayı bırakmıştır.
-    Typing { channel_id: Uuid, user_id: Uuid },
+    Typing { channel_id: Uuid, thread: Option<Uuid>, user_id: Uuid },
     /// Sohbetteki biri bu mesaja kadar okudu (iki taraf da okundu bilgisini açtıysa).
     ReadReceipt { channel_id: Uuid, user_id: Uuid, message_id: Uuid },
     /// Bildirim tercihim değişti (diğer sekmelerim için). `None`: ayrı tercih yok.

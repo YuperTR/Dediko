@@ -6,7 +6,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use shared::{
     ApiError, Attachment, Ban, BanMember, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateGroup, CreateInvite, CreateRole, CreateServer, CallMessage, DeleteAccount, EditMessage, ForwardMessage,
     Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, MuteMember, NotifyLevel, NotifyOverride, OpenConversation, Poll, PublicUser, Reaction, ReadReceipt, RegisterRequest, Relationship,
-    Role, RoleOrder, SearchQuery, SendMessage, ServerDetail, SetNotify, ServerSummary, Unread,
+    Role, RoleOrder, SearchQuery, SendMessage, ServerDetail, SetNotify, ServerSummary, ThreadState, TypingQuery, Unread,
     UpdateCategory, UpdateChannel, UpdateGroup, UpdateProfile, UpdateRole, UpdateServer, UpdateSettings, UpdateStatus, UploadQuery, UserSearchQuery, Vote,
 };
 use uuid::Uuid;
@@ -286,8 +286,17 @@ pub async fn unread() -> ApiResult<Vec<Unread>> {
     send(request(Method::GET, "/unread")).await
 }
 
-pub async fn mark_read(channel_id: Uuid, message_id: Uuid) -> ApiResult<()> {
-    send_empty(request(Method::PUT, &format!("/channels/{channel_id}/read")).json(&MarkRead { message_id })).await
+pub async fn mark_read(channel_id: Uuid, thread: Option<Uuid>, message_id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::PUT, &format!("/channels/{channel_id}/read")).json(&MarkRead { message_id, thread })).await
+}
+
+/// Takip ettiğim yanıt dizilerinin ilk mesajları.
+pub async fn threads() -> ApiResult<Vec<Message>> {
+    send(request(Method::GET, "/threads")).await
+}
+
+pub async fn thread(root: Uuid) -> ApiResult<ThreadState> {
+    send(request(Method::GET, &format!("/threads/{root}"))).await
 }
 
 pub async fn pin(id: Uuid, on: bool) -> ApiResult<Message> {
@@ -331,8 +340,8 @@ pub async fn set_notify(target: Uuid, level: Option<NotifyLevel>) -> ApiResult<(
     send_empty(request(Method::PUT, &format!("/notifications/{target}")).json(&SetNotify { level })).await
 }
 
-pub async fn typing(channel_id: Uuid) -> ApiResult<()> {
-    send_empty(request(Method::POST, &format!("/channels/{channel_id}/typing"))).await
+pub async fn typing(channel_id: Uuid, thread: Option<Uuid>) -> ApiResult<()> {
+    send_empty(request(Method::POST, &format!("/channels/{channel_id}/typing")).query(&TypingQuery { thread })).await
 }
 
 pub async fn reads(channel_id: Uuid) -> ApiResult<Vec<ReadReceipt>> {

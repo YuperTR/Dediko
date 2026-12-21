@@ -10,7 +10,7 @@ use axum::{
 use shared::{
     AROUND_PAGE, ATTACHMENTS_PER_MESSAGE, Channel, ChannelKind, ConversationKind, CreatePoll, EditMessage, MESSAGE_PAGE, POLL_OPTION_MAX,
     POLL_OPTIONS, POLL_QUESTION_MAX, MarkRead, Message, MessageQuery, Perm, ReadReceipt,
-    REACTIONS_PER_MESSAGE, Reaction, SendMessage, ServerEvent, Unread, clean_message, is_reaction_emoji, markdown, role_handle,
+    REACTIONS_PER_MESSAGE, Reaction, SendMessage, ServerEvent, ThreadState, TypingQuery, Unread, clean_message, is_reaction_emoji, markdown, role_handle,
 };
 use uuid::Uuid;
 
@@ -368,6 +368,11 @@ pub async fn create_message(state: &AppState, me: Uuid, place: &Place, new: NewM
     place.broadcast(state, &ServerEvent::MessageCreated(message.clone())).await;
     if let Some(root) = new.thread {
         broadcast_thread(state, place, root).await?;
+        let mut people = place.viewers(state).await;
+        people.retain(|id| *id != me);
+        let followers = messages::thread_followers(&state.db, root, &people).await?;
+        people.retain(|id| followers.contains(id) || message.mentions(*id));
+        state.hub.send_to(&people, &ServerEvent::ThreadActivity(message.clone()));
     }
     if message.poll.is_none() {
         previews::fetch_in_background(state, &message);
@@ -610,6 +615,21 @@ async fn broadcast_reactions(state: &AppState, place: &Place, id: Uuid) -> AppRe
     Ok(Json(reactions))
 }
 
+/// Dizinin ilk mesajı var ve kullanıcı görebiliyor mu?
+pub async fn check_thread_visible(state: &AppState, root: Uuid, user: Uuid) -> AppResult<()> {
+    let not_found = || AppError::not_found(ts!("Mesaj bulunamadı.", "Message not found."));
+    let row = messages::find_row_or_stub(&state.db, root).await?.filter(|r| r.thread_root.is_none()).ok_or_else(not_found)?;
+    place_for_user(state, row.channel_id, user).await.map_err(|_| not_found())?;
+    Ok(())
+}
+
+/// `GET /api/threads/{id}`
+pub async fn thread(State(state): State<AppState>, auth: AuthUser, Path(root): Path<Uuid>) -> AppResult<Json<ThreadState>> {
+    check_thread_visible(&state, root, auth.user.id).await?;
+    let following = !messages::thread_followers(&state.db, root, &[auth.user.id]).await?.is_empty();
+    Ok(Json(ThreadState { following }))
+}
+
 /// `GET /api/unread`
 pub async fn unread(State(state): State<AppState>, auth: AuthUser) -> AppResult<Json<Vec<Unread>>> {
     let visible = access::visible_channels(&state.db, auth.user.id).await?;
@@ -626,17 +646,21 @@ pub async fn mark_read(
     let place = place_for_user(&state, channel_id, auth.user.id).await?;
     // Var olmayan (ör. gelecekteki) bir id ile sonraki mesajlar okunmuş sayılmasın.
     let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND thread_root IS NULL AND COALESCE(channel_id, conversation_id) = $2)")
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND thread_root IS NOT DISTINCT FROM $3 AND COALESCE(channel_id, conversation_id) = $2)")
             .bind(req.message_id)
             .bind(channel_id)
+            .bind(req.thread)
             .fetch_one(&state.db)
             .await?;
     if !exists {
         return Err(AppError::not_found(ts!("Mesaj bulunamadı.", "Message not found.")));
     }
-    messages::mark_read(&state.db, auth.user.id, channel_id, req.message_id).await?;
-    state.hub.send_to_user(auth.user.id, &ServerEvent::ReadUpdated { channel_id, message_id: req.message_id });
-    send_receipt(&state, &auth.user, &place, req.message_id).await?;
+    messages::mark_read(&state.db, auth.user.id, req.thread.unwrap_or(channel_id), req.message_id).await?;
+    state.hub.send_to_user(auth.user.id, &ServerEvent::ReadUpdated { channel_id, thread: req.thread, message_id: req.message_id });
+    // Okundu bilgisi sohbetin kendisi içindir; dizilerde gösterilmez.
+    if req.thread.is_none() {
+        send_receipt(&state, &auth.user, &place, req.message_id).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -678,11 +702,14 @@ pub async fn reads(State(state): State<AppState>, auth: AuthUser, Path(id): Path
 }
 
 /// `POST /api/channels/{id}/typing`. Ayarı kapalı olanınki hiç kimseye gitmez.
-pub async fn typing(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+pub async fn typing(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>, Query(q): Query<TypingQuery>) -> AppResult<StatusCode> {
     let place = place_for_user(&state, id, auth.user.id).await?;
     if auth.user.show_typing {
         check_can_write(&state, &place).await?;
-        place.broadcast_except(&state, auth.user.id, &ServerEvent::Typing { channel_id: id, user_id: auth.user.id }).await;
+        if let Some(root) = q.thread {
+            check_thread(&state, id, root).await?;
+        }
+        place.broadcast_except(&state, auth.user.id, &ServerEvent::Typing { channel_id: id, thread: q.thread, user_id: auth.user.id }).await;
     }
     Ok(StatusCode::NO_CONTENT)
 }

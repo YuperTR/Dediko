@@ -10,7 +10,7 @@ use super::super::{ServerMenu, cap, use_words};
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon, Menu, ServerIcon, presence_of, short_date},
-    pages::{MutedIcon, CreateServerModal, Dialog, GroupModal, JoinServerModal, SavedButton, StatusPicker, channel_glyph},
+    pages::{MutedIcon, CreateServerModal, Dialog, GroupModal, JoinServerModal, SavedButton, ThreadsButton, StatusPicker, channel_glyph},
     session::{use_servers, use_session},
     store::{Rights, use_store},
 };
@@ -101,6 +101,7 @@ pub fn ChatList(active: Option<Uuid>) -> Element {
                 }
             }
             h1 { {ts!("Sohbetler", "Chats")} }
+            ThreadsButton { class: "icon-button", compact: true }
             SavedButton { class: "icon-button", compact: true }
             div { class: "new-menu",
                 button { class: "icon-button", title: ts!("Yeni", "New"), aria_expanded: popup() == Some(Popup::New),

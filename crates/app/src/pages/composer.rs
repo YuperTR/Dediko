@@ -136,11 +136,10 @@ pub fn Composer(placeholder: String) -> Element {
     let mut tell_typing = move || {
         let on = session.peek().me().is_some_and(|m| m.settings.show_typing);
         let now = chrono::Utc::now().timestamp_millis();
-        // Dizide yazarken kanalda "yazıyor" görünmesin.
-        if on && chat.thread.is_none() && now - *last_typing.peek() > 3000 {
+        if on && now - *last_typing.peek() > 3000 {
             last_typing.set(now);
             spawn(async move {
-                let _ = api::typing(chat.id).await;
+                let _ = api::typing(chat.id, chat.thread).await;
             });
         }
     };

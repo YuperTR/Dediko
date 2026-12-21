@@ -1,4 +1,4 @@
-// Yanıt dizileri: yazma, sayım, canlı olaylar, silme, izinler, okunmamışlar. Kanalda ve sohbette.
+// Yanıt dizileri: yazma, sayım, canlı olaylar, silme, izinler, takip, okunmamışlar, yazıyor. Kanalda ve sohbette.
 import { user, connect, waitEv, got, ok, finish, ready, sleep, PNG } from './api.mjs';
 await ready();
 const a = await user('diza'), b = await user('dizb'), c = await user('dizc');
@@ -9,7 +9,7 @@ const sid = s.id ?? s.server.id, detail = (await a.call('GET', `/servers/${sid}`
 await Promise.all([connect(a), connect(b), connect(c)]);
 const say = (u, content, extra = {}, where = ch) => u.call('POST', `/channels/${where}/messages`, { content, ...extra });
 const list = async (u, q = '', where = ch) => (await u.call('GET', `/channels/${where}/messages${q}`)).body;
-const unread = async (u, where = ch) => (await u.call('GET', '/unread')).body.find(x => x.channel_id === where)?.count ?? 0;
+const unread = async (u, where = ch) => (await u.call('GET', '/unread')).body.find(x => x.channel_id === where && !x.thread)?.count ?? 0;
 
 const root = (await say(a, 'Sunum ne zaman?')).body, other = (await say(a, 'başka konu')).body;
 const before = await unread(b);
@@ -54,4 +54,33 @@ const dm = (await a.call('POST', '/conversations', { user_id: b.id })).body.id, 
 ok((await say(b, 'dizide', { thread: d1.id }, dm)).status === 201 && (await list(a, `?thread=${d1.id}`, dm)).length === 2, 'Birebir sohbette dizi');
 ok((await a.call('GET', '/conversations')).body.find(x => x.id === dm).last_message.id === d1.id && await unread(a, dm) === 0, 'Sohbet listesinde son mesaj değişmez');
 await a.call('PUT', `/blocks/${b.id}`); ok((await say(b, 'x', { thread: d1.id }, dm)).status === 403, 'Engellenen diziye de yazamaz');
+
+// Takip, okunmamış ve bildirim olayı
+await c.call('POST', `/invites/${inv.code}/accept`); const d = await user('dizd'); await d.call('POST', `/invites/${inv.code}/accept`); await connect(d);
+const fresh = async (u, id) => (await u.call('GET', '/unread')).body.find(x => x.thread === id), follows = async (u, id) => (await u.call('GET', `/threads/${id}`)).body.following;
+const mine = async u => (await u.call('GET', '/threads')).body.map(m => m.id), told = (u, id) => waitEv(u, 'thread_activity', m => m.id === id), quiet = async (u, id) => { await sleep(250); return !got(u, 'thread_activity', m => m.id === id); };
+const top = (await say(a, 'Yeni konu')).body, t1 = (await say(b, 'ilk yanıt', { thread: top.id })).body;
+ok(await told(a, t1.id) && await quiet(b, t1.id) && await quiet(c, t1.id), 'Diziyi başlatan haber alır; yazan ve ilgisiz üye almaz');
+let u = await fresh(a, top.id); ok(u?.count === 1 && u.channel_id === ch && u.server_id === sid && u.first_id === t1.id && !await fresh(c, top.id) && !await fresh(b, top.id), 'Okunmamış yanıt sadece takip edende', u);
+ok(await follows(a, top.id) && await follows(b, top.id) && !await follows(c, top.id), 'Başlatan ve yanıtlayan takip eder');
+const t2 = (await say(a, `@${c.name} sen de bak`, { thread: top.id })).body;
+u = await fresh(c, top.id); ok(await told(c, t2.id) && await told(b, t2.id) && u?.mentions === 1 && u.count === 2 && await follows(c, top.id), 'Anılan kişi takibe başlar', u);
+ok(!await fresh(a, top.id), 'Yazan, diziyi okumuş sayılır');
+const all = (await say(a, 'herkes @herkes', { thread: top.id })).body; u = await fresh(d, top.id);
+ok(await told(d, all.id) && u?.count === 1 && u.mentions === 1 && !await follows(d, top.id) && (await mine(d)).includes(top.id), '@herkes takip etmeyene sadece o yanıtı sayar', u);
+ok((await b.call('PUT', `/channels/${ch}/read`, { message_id: all.id, thread: top.id })).status === 204 && !await fresh(b, top.id) && await waitEv(b, 'read_updated', e => e.thread === top.id && e.message_id === all.id), 'Dizi okununca sayı kalkar, diğer sekmeler duyar');
+ok((await b.call('PUT', `/channels/${ch}/read`, { message_id: top.id, thread: top.id })).status === 404 && (await b.call('PUT', `/channels/${ch}/read`, { message_id: other.id, thread: top.id })).status === 404, 'Dizide olmayan mesajla okunmaz');
+ok((await b.call('PUT', `/notifications/${top.id}`, { level: 'none' })).status === 204 && !await follows(b, top.id) && !(await mine(b)).includes(top.id), 'Takip bırakılır');
+const t4 = (await say(a, 'b duymasın', { thread: top.id })).body; ok(await quiet(b, t4.id) && !await fresh(b, top.id), 'Bırakana sayılmaz');
+const t5 = (await say(a, `@${b.name} ama bunu duy`, { thread: top.id })).body; u = await fresh(b, top.id); ok(await told(b, t5.id) && u?.count === 1 && u.mentions === 1, 'Bırakan yine de anılınca duyar', u);
+await d.call('PUT', `/notifications/${other.id}`, { level: 'all' }); const t6 = (await say(a, 'elle takip', { thread: other.id })).body; ok(await told(d, t6.id) && (await fresh(d, other.id))?.count === 1, 'Hiç yazmadığı diziyi elle takip eder');
+ok((await mine(d))[0] === other.id && (await mine(a)).slice(0, 2).join() === [other.id, top.id].join(), 'Dizi listesi: son yanıtlanan önce');
+await a.call('DELETE', `/messages/${t6.id}`); ok(!await fresh(d, other.id) && !(await mine(d)).includes(other.id), 'Yanıt silinince sayı ve liste düşer');
+await b.call('PATCH', '/users/me/settings', { show_typing: true });
+ok((await b.call('POST', `/channels/${ch}/typing?thread=${top.id}`)).status === 204 && await waitEv(a, 'typing', e => e.thread === top.id && e.user_id === b.id), 'Dizide yazıyor bilgisi');
+ok((await b.call('POST', `/channels/${ch}/typing?thread=${t5.id}`)).status === 404, 'Dizi olmayan yerde yazıyor gönderilmez');
+const out = await user('dize'); ok((await out.call('GET', `/threads/${top.id}`)).status === 404 && (await out.call('PUT', `/notifications/${top.id}`, { level: 'all' })).status === 404 && (await a.call('GET', `/threads/${t5.id}`)).status === 404, 'Göremeyen takip edemez');
+await c.call('POST', `/servers/${sid}/leave`); const t7 = (await say(a, 'c ayrıldı', { thread: top.id })).body; ok(await quiet(c, t7.id) && !await fresh(c, top.id) && !(await mine(c)).includes(top.id), 'Sunucudan ayrılana gitmez');
+await a.call('DELETE', `/blocks/${b.id}`); await b.call('PUT', `/notifications/${d1.id}`, { level: null }); const d2 = (await say(a, 'dm dizisi', { thread: d1.id }, dm)).body;
+u = await fresh(b, d1.id); ok(await told(b, d2.id) && u?.count >= 1 && u.server_id === null && u.channel_id === dm, 'Birebir sohbetteki dizide okunmamış', u);
 finish();

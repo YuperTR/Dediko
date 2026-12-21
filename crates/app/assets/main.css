@@ -580,7 +580,8 @@ label.pick-row:hover { background: var(--surface-2); }
   background: var(--surface); border-left: 1px solid var(--border); box-shadow: -8px 0 24px rgb(0 0 0 / .25);
 }
 .side-drawer > header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .7rem .8rem; border-bottom: 1px solid var(--border); }
-.side-drawer .segmented button { padding: .35em .7em; font-size: .88em; }
+.side-drawer .segmented { gap: .2rem; }
+.side-drawer .segmented button { padding: .35em .5em; font-size: .84em; white-space: nowrap; }
 /* Geniş ekranda panel içeriğin üstünü örtmez, yanında durur. */
 @media (min-width: 1000px) { .root:has(.side-drawer) .shell { margin-right: 400px; } .side-drawer { box-shadow: none; } }
 .drawer-search { display: flex; flex-direction: column; gap: .6rem; padding: .8rem; border-bottom: 1px solid var(--border); }
@@ -736,3 +737,7 @@ kbd { padding: .1em .5em; font: inherit; font-size: .85em; background: var(--sur
 .thread-pane .message-list { padding-top: .6rem; }
 .root .thread-pane .composer .composer-hint { display: none; }
 .thread-separator { margin-top: .6rem; }
+.thread-link.unread { background: var(--surface); border-color: var(--border); }
+.icon-button.threads-button { position: relative; }
+.icon-button.threads-button .badge { position: absolute; top: -.15rem; right: -.25rem; font-size: .68rem; }
+.thread-pane > header .member-text { flex: 1; min-width: 0; }

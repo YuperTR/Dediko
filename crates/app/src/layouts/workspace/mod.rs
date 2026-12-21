@@ -14,7 +14,7 @@ use super::{MemberGroups, SettingsTab, cap, use_words};
 use crate::{
     Route,
     components::{Avatar, CountBadge, Glyph, Icon, Menu, ServerIcon, presence_of},
-    pages::{ChannelChat, CreateServerModal, Dialog, HeaderTools, JoinServerModal, SavedButton, ServerDialogs, StatusPicker, channel_glyph},
+    pages::{ChannelChat, CreateServerModal, Dialog, HeaderTools, JoinServerModal, SavedButton, ThreadsButton, ServerDialogs, StatusPicker, channel_glyph},
     session::{use_servers, use_session},
     store::{Connection, Rights, use_store},
 };
@@ -84,6 +84,7 @@ pub fn Shell() -> Element {
                     Icon { glyph: Glyph::People } {ts!("Kişiler", "People")}
                     if incoming > 0 { span { class: "badge", title: ts!("Bekleyen arkadaşlık isteği", "Pending friend requests"), "{incoming}" } }
                 }
+                ThreadsButton { class: "rail-link" }
                 SavedButton { class: "rail-link" }
                 div { class: "rail-space" }
                 Link { class: "rail-link", to: Route::Settings {}, title: ts!("Ayarlar", "Settings"), Icon { glyph: Glyph::Gear } {ts!("Ayarlar", "Settings")} }

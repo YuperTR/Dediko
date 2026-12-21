@@ -299,7 +299,7 @@ pub fn on_signal(store: Store, conversation: Uuid, from: Uuid, msg: CallMessage)
         *CALL.write() = Some(new_call(id, conversation, peer, false, video));
         if status != Status::Dnd {
             let body = if video { ts!("Görüntülü arama", "Video call") } else { ts!("Sesli arama", "Voice call") };
-            show_notification(&title, body, id, &(None, conversation, Uuid::nil()));
+            show_notification(&title, body, id, &(None, conversation, Uuid::nil(), None));
         }
         // Arayanın bağlantısı koparsa sonsuza dek çalmasın.
         spawn_forever(async move {

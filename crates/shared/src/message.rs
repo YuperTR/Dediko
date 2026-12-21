@@ -324,10 +324,12 @@ impl Attachment {
     }
 }
 
-/// Bir kanaldaki ya da sohbetteki okunmamış mesajlar. Hepsi okunmuşsa kayıt olmaz.
+/// Bir kanaldaki, sohbetteki ya da takip edilen dizideki okunmamış mesajlar. Hepsi okunmuşsa kayıt olmaz.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Unread {
     pub channel_id: Uuid,
+    /// Yanıt dizisiyse ilk mesajı.
+    pub thread: Option<Uuid>,
     pub server_id: Option<Uuid>,
     pub count: i64,
     /// Bunların kaçında anıldım.
@@ -336,10 +338,34 @@ pub struct Unread {
     pub last_id: Uuid,
 }
 
+impl Unread {
+    /// Aynı yerin kaydını bulmak için: dizi ya da kanal.
+    pub fn key(&self) -> Uuid {
+        self.thread.unwrap_or(self.channel_id)
+    }
+}
+
+/// `POST /api/channels/{id}/typing?thread=...`
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TypingQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<Uuid>,
+}
+
+/// `GET /api/threads/{ilk mesaj}`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ThreadState {
+    /// Yeni yanıtlar bana okunmamış sayılıyor ve bildiriliyor mu?
+    pub following: bool,
+}
+
 /// `PUT /api/channels/{id}/read`: bu mesaja kadar (dahil) okundu.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MarkRead {
     pub message_id: Uuid,
+    /// Yanıt dizisi okunduysa ilk mesajı.
+    #[serde(default)]
+    pub thread: Option<Uuid>,
 }
 
 /// `PATCH /api/messages/{id}`

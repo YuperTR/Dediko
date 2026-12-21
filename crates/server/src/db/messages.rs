@@ -283,8 +283,8 @@ pub async fn reactions(db: &PgPool, messages: &[Uuid]) -> sqlx::Result<HashMap<U
     Ok(map)
 }
 
-/// Kullanıcının kanal ve sohbetlerindeki okunmamış mesajlar; dizilerdekiler hariç. Kanalda, katılmadan
-/// önce yazılanlar sayılmaz. `visible`: görebildiği kanallar.
+/// Kullanıcının kanal ve sohbetlerindeki okunmamış mesajlar; takip ettiği diziler ayrı kayıttır. Kanalda,
+/// katılmadan önce yazılanlar sayılmaz. `visible`: görebildiği kanallar.
 pub async fn unread(db: &PgPool, user: Uuid, visible: &[Uuid]) -> sqlx::Result<Vec<Unread>> {
     let rows: Vec<(Uuid, Option<Uuid>, i64, i64, Vec<Uuid>)> = sqlx::query_as(
         "SELECT place_id, server_id, count(*), count(*) FILTER (WHERE mentioned), array_agg(id ORDER BY id)
@@ -310,12 +310,53 @@ pub async fn unread(db: &PgPool, user: Uuid, visible: &[Uuid]) -> sqlx::Result<V
     .bind(visible)
     .fetch_all(db)
     .await?;
-    Ok(rows
+    let mut list: Vec<Unread> = rows
         .into_iter()
         .filter_map(|(channel_id, server_id, count, mentions, ids)| {
-            Some(Unread { channel_id, server_id, count, mentions, first_id: *ids.first()?, last_id: *ids.last()? })
+            Some(Unread { channel_id, thread: None, server_id, count, mentions, first_id: *ids.first()?, last_id: *ids.last()? })
+        })
+        .collect();
+    list.extend(unread_threads(db, user, visible).await?);
+    Ok(list)
+}
+
+/// Takip ettiği dizilerdeki okunmamış yanıtlar. Takip etmediği dizide sadece anıldıkları sayılır.
+async fn unread_threads(db: &PgPool, user: Uuid, visible: &[Uuid]) -> sqlx::Result<Vec<Unread>> {
+    let rows: Vec<(Uuid, Uuid, Option<Uuid>, i64, i64, Vec<Uuid>)> = sqlx::query_as(
+        "WITH replies AS MATERIALIZED (
+            SELECT m.id, m.thread_root, COALESCE(m.channel_id, m.conversation_id) AS place_id, c.server_id,
+                   (m.mentions_everyone OR $1 = ANY(m.mentions) OR m.mention_roles && ARRAY(
+                        SELECT role_id FROM member_roles r WHERE r.server_id = sm.server_id AND r.user_id = $1)) AS mentioned
+            FROM messages m
+            LEFT JOIN channels c ON c.id = m.channel_id AND c.id = ANY($2)
+            LEFT JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $1
+            LEFT JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = $1
+            LEFT JOIN read_states rs ON rs.user_id = $1 AND rs.place_id = m.thread_root
+            WHERE m.thread_root IS NOT NULL AND m.author_id <> $1 AND m.deleted_at IS NULL
+              AND m.created_at >= COALESCE(sm.joined_at, cm.joined_at)
+              AND (rs.last_read_id IS NULL OR m.id > rs.last_read_id)
+         ), followed AS MATERIALIZED (
+            SELECT root FROM (SELECT DISTINCT thread_root AS root FROM replies) r WHERE thread_followed(root, $1)
+         )
+         SELECT thread_root, place_id, server_id, count(*), count(*) FILTER (WHERE mentioned), array_agg(id ORDER BY id)
+         FROM replies WHERE mentioned OR thread_root IN (SELECT root FROM followed)
+         GROUP BY thread_root, place_id, server_id",
+    )
+    .bind(user)
+    .bind(visible)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(root, channel_id, server_id, count, mentions, ids)| {
+            Some(Unread { channel_id, thread: Some(root), server_id, count, mentions, first_id: *ids.first()?, last_id: *ids.last()? })
         })
         .collect())
+}
+
+/// Bu kişilerden diziyi takip edenler.
+pub async fn thread_followers(db: &PgPool, root: Uuid, people: &[Uuid]) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar("SELECT p FROM unnest($2::uuid[]) p WHERE thread_followed($1, p)").bind(root).bind(people).fetch_all(db).await
 }
 
 /// Okunma durumunu ileri alır; geri gitmez.

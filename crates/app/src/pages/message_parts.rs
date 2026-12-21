@@ -232,12 +232,14 @@ pub fn ThreadLink(message: Message) -> Element {
     let chat = use_context::<Chat>();
     let Some(thread) = message.thread.filter(|_| chat.thread.is_none()) else { return rsx! {} };
     let (channel, root) = (message.channel_id, message.id);
+    let unread = store.unread_in(root).0;
     rsx! {
-        button { class: "thread-link", title: ts!("Yanıt dizisini aç", "Open thread"), onclick: move |_| store.open_thread(channel, root),
+        button { class: if unread > 0 { "thread-link unread" } else { "thread-link" }, title: ts!("Yanıt dizisini aç", "Open thread"), onclick: move |_| store.open_thread(channel, root),
             span { class: "thread-people",
                 for p in thread.people { Avatar { key: "{p.id}", name: p.name().to_string(), url: p.avatar_url.clone(), size: 20 } }
             }
             strong { {reply_count(thread.count)} }
+            if unread > 0 { span { class: "badge", {t!("{unread} yeni", "{unread} new")} } }
             small { class: "muted", {t!("Son yanıt: {0}", "Last reply: {0}", short_date(thread.last_at))} }
         }
     }

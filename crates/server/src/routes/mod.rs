@@ -83,6 +83,8 @@ pub fn router(state: AppState) -> Router {
         .route("/calls/{id}", post(calls::signal))
         .route("/channels/{id}/typing", post(messages::typing))
         .route("/unread", get(messages::unread))
+        .route("/threads", get(message_extras::threads))
+        .route("/threads/{id}", get(messages::thread))
         .route("/messages/{id}", patch(messages::edit).delete(messages::delete))
         .route("/messages/{id}/reactions/{emoji}", put(messages::add_reaction).delete(messages::remove_reaction))
         .route("/messages/{id}/pin", put(message_extras::pin).delete(message_extras::unpin))

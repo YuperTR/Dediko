@@ -8,7 +8,7 @@ use axum::{
 use shared::{NotifyLevel, NotifyOverride, ServerEvent, SetNotify};
 use uuid::Uuid;
 
-use super::place_for_user;
+use super::{messages::check_thread_visible, place_for_user};
 use crate::{AppState, auth::AuthUser, db::servers::ServerRow, error::AppResult};
 
 /// `GET /api/notifications`
@@ -20,10 +20,10 @@ pub async fn list(State(state): State<AppState>, auth: AuthUser) -> AppResult<Js
     Ok(Json(rows.into_iter().filter_map(|(target_id, l)| Some(NotifyOverride { target_id, level: NotifyLevel::parse(&l)? })).collect()))
 }
 
-/// `PUT /api/notifications/{id}`: `id` sunucu, kanal ya da sohbet olabilir.
+/// `PUT /api/notifications/{id}`: `id` sunucu, kanal, sohbet ya da dizinin ilk mesajı olabilir.
 pub async fn set(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>, Json(req): Json<SetNotify>) -> AppResult<StatusCode> {
     let me = auth.user.id;
-    if ServerRow::for_member(&state.db, id, me).await.is_err() {
+    if ServerRow::for_member(&state.db, id, me).await.is_err() && check_thread_visible(&state, id, me).await.is_err() {
         place_for_user(&state, id, me).await?;
     }
     match req.level {

@@ -196,8 +196,8 @@ fn Realtime() -> Element {
             "removeEventListener('dediko-open', window.__dedikoOpen);
              window.__dedikoOpen = e => dioxus.send(e.detail); addEventListener('dediko-open', window.__dedikoOpen); await new Promise(() => {});",
         );
-        while let Ok(place) = eval.recv::<(Option<Uuid>, Uuid, Uuid)>().await {
-            store.open_message(place.0, place.1, place.2);
+        while let Ok(place) = eval.recv::<(Option<Uuid>, Uuid, Uuid, Option<Uuid>)>().await {
+            store.open_message(place.0, place.1, place.2, place.3);
         }
     });
     // Sekme başlığında okunmamış DM ve anma sayısı.

@@ -98,6 +98,25 @@ pub async fn bookmarks(State(state): State<AppState>, auth: AuthUser) -> AppResu
     Ok(Json(messages::load(&state.db, rows).await?))
 }
 
+/// `GET /api/threads`: takip ettiğim ve okunmamış anmam olan dizilerin ilk mesajları; son yanıtlanan önce.
+pub async fn threads(State(state): State<AppState>, auth: AuthUser) -> AppResult<Json<Vec<Message>>> {
+    let me = auth.user.id;
+    let visible = access::visible_channels(&state.db, me).await?;
+    let unread: Vec<Uuid> = messages::unread(&state.db, me, &visible).await?.into_iter().filter_map(|u| u.thread).collect();
+    let rows: Vec<MessageRow> = sqlx::query_as(select_messages!(
+        "JOIN (SELECT t.thread_root, max(t.id::text) AS last FROM messages t
+               WHERE t.thread_root IS NOT NULL AND t.deleted_at IS NULL GROUP BY t.thread_root) t ON t.thread_root = m.id
+         WHERE COALESCE(m.channel_id, m.conversation_id) = ANY($2) AND (m.id = ANY($3) OR thread_followed(m.id, $1))
+         ORDER BY t.last DESC LIMIT 100"
+    ))
+    .bind(me)
+    .bind(my_places(&state, me).await?)
+    .bind(unread)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(messages::load(&state.db, rows).await?))
+}
+
 /// `PUT /api/bookmarks/{id}`
 pub async fn save(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     message_for_user(&state, id, auth.user.id).await?;

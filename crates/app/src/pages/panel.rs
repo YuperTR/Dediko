@@ -5,16 +5,16 @@ use shared::t;
 use shared::ts;
 use chrono::{Days, Local, NaiveDate, TimeZone, Utc};
 use dioxus::prelude::*;
-use shared::{AttachmentKind, Message, SEARCH_PAGE, SearchQuery};
+use shared::{AttachmentKind, Message, NotifyLevel, SEARCH_PAGE, SearchQuery};
 use uuid::Uuid;
 
-use super::message_parts::file_size;
+use super::message_parts::{file_size, reply_count};
 use crate::{
     Route, api,
-    components::{Avatar, ErrorBox, Glyph, Icon, short_date},
-    layouts::use_words,
+    components::{Avatar, CountBadge, ErrorBox, Glyph, Icon, short_date},
+    layouts::{Ui, use_ui, use_words},
     session::use_session,
-    store::{PanelTab, use_store},
+    store::{Event, PanelTab, Spot, use_store},
 };
 
 /// Açık olan (kanal ya da sohbet, sunucu).
@@ -31,9 +31,12 @@ fn use_place() -> Option<(Uuid, Option<Uuid>)> {
 pub fn HeaderTools() -> Element {
     let place = use_place();
     let mut panel = use_store().panel;
+    // Çalışma alanı düzeninde ve sohbet listesinde bu düğme zaten sol tarafta durur.
+    let threads_here = use_ui() != Ui::Workspace && place.is_some_and(|(_, server)| server.is_some());
     rsx! {
         div { class: "header-tools",
             if let Some((id, None)) = place { super::CallButtons { conversation: id } }
+            if threads_here { ThreadsButton { class: "icon-button", compact: true } }
             for (tab, glyph, title) in [(PanelTab::Pins, Glyph::Pin, ts!("Sabitlenen mesajlar", "Pinned messages")), (PanelTab::Search, Glyph::Search, ts!("Mesajlarda ara", "Search messages"))] {
                 button { key: "{title}", class: if panel() == Some(tab) { "icon-button active" } else { "icon-button" }, title, aria_pressed: panel() == Some(tab),
                     onclick: move |_| panel.set(if panel() == Some(tab) { None } else { Some(tab) }),
@@ -57,6 +60,21 @@ pub fn SavedButton(class: &'static str, #[props(default)] compact: bool) -> Elem
     }
 }
 
+/// Takip edilen yanıt dizilerini açan düğme; yeni yanıt sayısı üzerinde görünür.
+#[component]
+pub fn ThreadsButton(class: &'static str, #[props(default)] compact: bool) -> Element {
+    let store = use_store();
+    let mut panel = store.panel;
+    let on = panel() == Some(PanelTab::Threads);
+    rsx! {
+        button { class: "{class} threads-button", title: ts!("Yanıt dizileri", "Threads"), aria_pressed: on, onclick: move |_| panel.set(if on { None } else { Some(PanelTab::Threads) }),
+            Icon { glyph: Glyph::Thread }
+            if !compact { span { {ts!("Diziler", "Threads")} } }
+            CountBadge { count: store.unread_threads(), label: ts!("yeni yanıt", "new replies") }
+        }
+    }
+}
+
 #[component]
 pub fn SidePanel() -> Element {
     let store = use_store();
@@ -72,7 +90,7 @@ pub fn SidePanel() -> Element {
     if place.is_some() {
         tabs.extend([(PanelTab::Pins, ts!("Sabitlenen", "Pinned")), (PanelTab::Files, ts!("Dosyalar", "Files"))]);
     }
-    tabs.push((PanelTab::Saved, ts!("Kayıtlı", "Saved")));
+    tabs.extend([(PanelTab::Threads, ts!("Diziler", "Threads")), (PanelTab::Saved, ts!("Kayıtlı", "Saved"))]);
     let tab = if tabs.iter().any(|(t, _)| *t == tab) { tab } else { PanelTab::Search };
     rsx! {
         aside { class: "side-drawer", role: "dialog", aria_label: ts!("Mesaj paneli", "Message panel"),
@@ -88,6 +106,7 @@ pub fn SidePanel() -> Element {
             match (tab, place) {
                 (PanelTab::Pins, Some((id, _))) => rsx! { Pins { key: "{id}", place: id } },
                 (PanelTab::Files, Some((id, _))) => rsx! { Files { key: "{id}", place: id } },
+                (PanelTab::Threads, _) => rsx! { Threads {} },
                 (PanelTab::Saved, _) => rsx! { Results { items: store.saved.read().clone(), empty: ts!("Kayıtlı mesajın yok. Bir mesajın \"Diğer işlemler\" menüsünden kaydedebilirsin.", "You have no saved messages. Save one from its \"More actions\" menu.") } },
                 _ => rsx! { Search { place } },
             }
@@ -107,6 +126,7 @@ fn ThreadPane(channel: Uuid, server: Option<Uuid>, root: Uuid) -> Element {
         aside { class: "side-drawer thread-pane", aria_label: ts!("Yanıt dizisi", "Thread"),
             header {
                 div { class: "member-text", h2 { {ts!("Yanıt dizisi", "Thread")} } small { class: "muted ellipsis", "{place}" } }
+                FollowButton { channel, root }
                 button { class: "icon-button", title: ts!("Diziyi kapat", "Close thread"), onclick: move |_| panel.set(None), Icon { glyph: Glyph::Close } }
             }
             if let Some(channel) = found {
@@ -115,6 +135,63 @@ fn ThreadPane(channel: Uuid, server: Option<Uuid>, root: Uuid) -> Element {
                 super::social::ConversationChat { conversation, thread: root }
             }
         }
+    }
+}
+
+/// Diziyi takip etme: yeni yanıtlar okunmamış sayılır ve bildirilir. Seçilmemişse
+/// diziyi başlatan, yanıtlayan ve orada anılan kendiliğinden takip eder.
+#[component]
+fn FollowButton(channel: Uuid, root: Uuid) -> Element {
+    let store = use_store();
+    let session = use_session();
+    // Diziye yazınca kendiliğinden takip başlar; o zaman yeniden sorulur.
+    let my_last = use_memo(move || {
+        let me = session.read().me().map(|m| m.id);
+        store.messages.read().get(&root).and_then(|e| e.items.iter().rev().find(|m| Some(m.author.id) == me).map(|m| m.id))
+    });
+    let state = use_resource(move || {
+        let _ = (my_last(), store.notify_override(root));
+        api::thread(root)
+    });
+    let Some(Ok(following)) = state.read().as_ref().map(|r| r.as_ref().map(|t| t.following)) else { return rsx! {} };
+    let toggle = move |_| async move {
+        let level = Some(if following { NotifyLevel::None } else { NotifyLevel::All });
+        if api::set_notify(root, level).await.is_ok() {
+            store.apply(Event::NotifyUpdated { target_id: root, level });
+            // Takibe alınca eski yanıtlar okunmamış görünmesin.
+            let last = store.messages.peek().get(&root).and_then(|e| e.items.last().map(|m| m.id)).filter(|id| !following && *id != root);
+            if let Some(last) = last {
+                store.mark_read(Spot { channel, thread: Some(root) }, last);
+            }
+        }
+    };
+    rsx! {
+        button { class: "icon-button", aria_pressed: following, onclick: toggle,
+            title: if following { ts!("Takibi bırak", "Unfollow") } else { ts!("Diziyi takip et", "Follow thread") },
+            Icon { glyph: if following { Glyph::Bell } else { Glyph::BellOff } }
+        }
+    }
+}
+
+/// Takip ettiğim diziler, bütün kanal ve sohbetlerden; son yanıtlanan önce.
+#[component]
+fn Threads() -> Element {
+    let store = use_store();
+    // Yeni yanıt gelince ya da takip değişince liste yenilensin.
+    let latest = use_memo(move || store.unread.read().values().filter(|u| u.thread.is_some()).map(|u| u.last_id).max());
+    let list = use_resource(move || {
+        let _ = (latest(), store.unread_loaded());
+        api::threads()
+    });
+    match &*list.read() {
+        Some(Ok(items)) => rsx! {
+            div { class: "drawer-body",
+                if items.is_empty() { p { class: "muted", {ts!("Takip ettiğin yanıt dizisi yok. Bir mesajın \"Dizide yanıtla\" düğmesiyle başlatabilirsin.", "You're not following any threads. Start one with \"Reply in thread\" on a message.")} } }
+                for m in items.iter().cloned() { ResultRow { key: "{m.id}", message: m, thread: true } }
+            }
+        },
+        Some(Err(e)) => rsx! { ErrorBox { message: e.message.clone() } },
+        None => rsx! { p { class: "muted drawer-body", {ts!("Yükleniyor...", "Loading...")} } },
     }
 }
 
@@ -129,8 +206,9 @@ fn Results(items: Vec<Message>, empty: String) -> Element {
 }
 
 /// Bulunan mesaj: kim, nerede, ne zaman. Tıklayınca mesaja gider.
+/// `thread`: mesajın altındaki dizi listeleniyor; tıklayınca o açılır.
 #[component]
-fn ResultRow(message: Message) -> Element {
+fn ResultRow(message: Message, #[props(default)] thread: bool) -> Element {
     let store = use_store();
     let mut panel = store.panel;
     let channel = message.channel_id;
@@ -148,10 +226,21 @@ fn ResultRow(message: Message) -> Element {
         None => store.conversations.read().iter().find(|c| c.id == channel).map(|c| c.title()),
     };
     let name = message.author.name().to_string();
+    // Dizideki bir yanıt bulunduysa nerede olduğu belli olsun.
+    let in_thread = message.thread_id.is_some();
+    let summary = if message.deleted { ts!("Bu mesaj silindi", "This message was deleted").to_string() } else { message.summary() };
+    let replies = message.thread.clone().filter(|_| thread);
+    let unread = if thread { store.unread_in(message.id).0 } else { 0 };
     rsx! {
-        button { class: "result", title: ts!("Mesaja git", "Go to message"),
+        button { class: "result", title: if thread { ts!("Yanıt dizisini aç", "Open thread") } else { ts!("Mesaja git", "Go to message") },
             onclick: move |_| {
                 store.go_to(&message);
+                if thread {
+                    return store.open_thread(message.channel_id, message.id);
+                }
+                if message.thread_id.is_some() {
+                    return;
+                }
                 // Dar ekranda panel mesajın üstünü örter.
                 spawn(async move {
                     if document::eval("return innerWidth < 900").join::<bool>().await.unwrap_or(false) { panel.set(None) }
@@ -160,8 +249,14 @@ fn ResultRow(message: Message) -> Element {
             Avatar { name: name.clone(), url: message.author.avatar_url.clone(), size: 32 }
             span { class: "result-text",
                 span { class: "row-top", strong { class: "ellipsis", "{name}" } time { class: "muted", {short_date(message.created_at)} } }
-                span { "{message.summary()}" }
-                if let Some(place) = place { small { class: "muted ellipsis", "{place}" } }
+                span { "{summary}" }
+                if let Some(place) = place { small { class: "muted ellipsis", if in_thread { {ts!("Yanıt dizisi · ", "Thread · ")} } "{place}" } }
+                if let Some(t) = replies {
+                    span { class: "row-top",
+                        small { strong { {reply_count(t.count)} } span { class: "muted", {t!(" · Son yanıt: {0}", " · Last reply: {0}", short_date(t.last_at))} } }
+                        if unread > 0 { span { class: "badge", {t!("{unread} yeni", "{unread} new")} } }
+                    }
+                }
             }
         }
     }

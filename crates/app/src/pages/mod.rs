@@ -31,7 +31,7 @@ pub use invite::InvitePage;
 pub use message_parts::{MessageActions, MessageContent, Reactions, ReplyQuote, ThreadLink};
 pub use call::{CallButtons, CallOverlay, on_signal as on_call_signal, reset as reset_call};
 pub use notifications::{MutedIcon, ReadMark, SeenLine};
-pub use panel::{HeaderTools, SavedButton, SidePanel};
+pub use panel::{HeaderTools, SavedButton, SidePanel, ThreadsButton};
 pub use server::{Dialog, ServerDialogs, ServerPage, ServerPane, channel_glyph};
 pub use server_modals::{CreateServerModal, JoinServerModal};
 pub use server_settings::ServerSettingsPage;

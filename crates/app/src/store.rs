@@ -86,6 +86,8 @@ pub enum PanelTab {
     Pins,
     Files,
     Saved,
+    /// Takip ettiğim yanıt dizileri.
+    Threads,
     /// Bu kanal ya da sohbetteki yanıt dizisi.
     Thread { channel: Uuid, root: Uuid },
 }
@@ -136,11 +138,12 @@ pub struct Store {
     pub pending: Signal<HashMap<Uuid, Vec<PendingMessage>>>,
     /// Yüklenemeyen sunucular: sunucu id → hata mesajı.
     pub errors: Signal<HashMap<Uuid, String>>,
-    /// Kanal ya da sohbet id → okunmamışlar. Hepsi okunduysa kayıt yoktur.
+    /// `Unread::key()` (kanal, sohbet ya da dizi) → okunmamışlar. Hepsi okunduysa kayıt yoktur.
     pub unread: Signal<HashMap<Uuid, Unread>>,
     unread_loaded: Signal<bool>,
-    /// Şu an ekranda olan ve en altı görünen yer: gelen mesaj hemen okunmuş sayılır.
-    pub viewing: Signal<Option<Uuid>>,
+    /// Şu an ekranda olan ve en altı görünen yerler (kanal ve yanındaki dizi):
+    /// gelen mesaj hemen okunmuş sayılır.
+    pub viewing: Signal<HashSet<Uuid>>,
     /// Tarayıcı sekmesi görünür mü?
     pub visible: Signal<bool>,
     pub connection: Signal<Connection>,
@@ -148,7 +151,7 @@ pub struct Store {
     pub saved: Signal<Vec<Message>>,
     /// Sunucu, kanal ya da sohbet id → ayrı bildirim tercihi.
     notify: Signal<HashMap<Uuid, NotifyLevel>>,
-    /// Kanal ya da sohbet id → yazmakta olanlar ve göstergenin kalkacağı zaman.
+    /// `Spot::key()` → yazmakta olanlar ve göstergenin kalkacağı zaman.
     typing: Signal<HashMap<Uuid, Vec<(Uuid, i64)>>>,
     /// Sohbet id → kişi → son okuduğu mesaj (okundu bilgisi).
     reads: Signal<HashMap<Uuid, HashMap<Uuid, Uuid>>>,
@@ -183,7 +186,7 @@ impl Store {
             errors: Signal::new(HashMap::new()),
             unread: Signal::new(HashMap::new()),
             unread_loaded: Signal::new(false),
-            viewing: Signal::new(None),
+            viewing: Signal::new(HashSet::new()),
             visible: Signal::new(true),
             connection: Signal::new(Connection::Connecting),
             saved: Signal::new(Vec::new()),
@@ -256,8 +259,8 @@ impl Store {
         let mut map = self.unread.write();
         for u in list {
             // İstek sürerken WebSocket'ten daha yeni mesaj geldiyse onu ezme.
-            if map.get(&u.channel_id).is_none_or(|old| old.last_id <= u.last_id) {
-                map.insert(u.channel_id, u);
+            if map.get(&u.key()).is_none_or(|old| old.last_id <= u.last_id) {
+                map.insert(u.key(), u);
             }
         }
         drop(map);
@@ -268,9 +271,9 @@ impl Store {
         *self.unread_loaded.read()
     }
 
-    /// Bir kanal ya da sohbetteki (okunmamış, anma) sayısı.
-    pub fn unread_in(self, channel_id: Uuid) -> (i64, i64) {
-        self.unread.read().get(&channel_id).map_or((0, 0), |u| {
+    /// Bir kanal, sohbet ya da dizideki (okunmamış, anma) sayısı.
+    pub fn unread_in(self, key: Uuid) -> (i64, i64) {
+        self.unread.read().get(&key).map_or((0, 0), |u| {
             // Sohbetler satırında sayı görünmeye devam eder, toplama girmez.
             let hide = u.server_id.is_some() && self.is_muted(u);
             (if hide { 0 } else { u.count }, u.mentions)
@@ -279,38 +282,48 @@ impl Store {
 
     /// Bir sunucudaki toplam (okunmamış, anma) sayısı.
     pub fn unread_in_server(self, server_id: Uuid) -> (i64, i64) {
-        self.sum_unread(|u| u.server_id == Some(server_id))
+        self.sum_unread(|u| u.thread.is_none() && u.server_id == Some(server_id))
     }
 
     /// DM'lerdeki toplam okunmamış mesaj.
     pub fn unread_dms(self) -> i64 {
-        self.sum_unread(|u| u.server_id.is_none()).0
+        self.sum_unread(|u| u.thread.is_none() && u.server_id.is_none()).0
+    }
+
+    /// Takip ettiğim dizilerdeki okunmamış yanıtlar. Sessize alınmış yerde sadece anmalar.
+    pub fn unread_threads(self) -> i64 {
+        self.unread.read().values().filter(|u| u.thread.is_some()).map(|u| if self.is_muted(u) { u.mentions } else { u.count }).sum()
     }
 
     fn sum_unread(self, f: impl Fn(&Unread) -> bool) -> (i64, i64) {
         self.unread.read().values().filter(|u| f(u)).fold((0, 0), |(c, m), u| (c + if self.is_muted(u) { 0 } else { u.count }, m + u.mentions))
     }
 
-    /// Beni ilgilendiren okunmamışlar: DM'ler ve anıldığım mesajlar.
+    /// Beni ilgilendiren okunmamışlar: DM'ler, anıldığım mesajlar ve takip ettiğim diziler.
     pub fn unread_total(self) -> i64 {
-        self.unread_dms() + self.sum_unread(|u| u.server_id.is_some()).1
+        self.unread_dms() + self.sum_unread(|u| u.thread.is_none() && u.server_id.is_some()).1 + self.unread_threads()
     }
 
     /// Buradaki her şey okundu; `last`: görülen son mesaj.
-    pub fn mark_read(mut self, channel_id: Uuid, last: Uuid) {
-        if self.unread.peek().contains_key(&channel_id) {
-            self.unread.write().remove(&channel_id);
-        }
+    pub fn mark_read(self, spot: Spot, last: Uuid) {
+        self.clear_unread(spot.key());
         spawn_forever(async move {
-            let _ = api::mark_read(channel_id, last).await;
+            let _ = api::mark_read(spot.channel, spot.thread, last).await;
         });
+    }
+
+    fn clear_unread(mut self, key: Uuid) {
+        if self.unread.peek().contains_key(&key) {
+            self.unread.write().remove(&key);
+        }
     }
 
     fn count_unread(mut self, message: &Message, me: Uuid) {
         let mentioned = message.mentions(me) as i64;
         let mut map = self.unread.write();
-        let u = map.entry(message.channel_id).or_insert_with(|| Unread {
+        let u = map.entry(Spot::of(message).key()).or_insert_with(|| Unread {
             channel_id: message.channel_id,
+            thread: message.thread_id,
             server_id: message.server_id,
             count: 0,
             mentions: 0,
@@ -393,6 +406,7 @@ impl Store {
             return;
         }
         let name = message.author.name();
+        let thread = if message.thread_id.is_some() { t!("yanıt dizisi, ", "thread, ") } else { String::new() };
         let title = match message.server_id {
             Some(id) => {
                 // Kanal adı henüz bilinmiyorsa bir sonraki bildirimde yazar.
@@ -401,29 +415,30 @@ impl Store {
                 let channel = details.get(&id).and_then(|d| d.channels.iter().find(|c| c.id == message.channel_id)).map(|c| c.name.clone());
                 let server = self.servers.peek().iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_default();
                 match channel {
-                    Some(c) => format!("{name} (#{c}, {server})"),
-                    None => format!("{name} ({server})"),
+                    Some(c) => format!("{name} ({thread}#{c}, {server})"),
+                    None => format!("{name} ({thread}{server})"),
                 }
             }
+            None if direct && message.thread_id.is_some() => t!("{name} (yanıt dizisi)", "{name} (thread)"),
             None if direct => name.to_string(),
             None => {
                 let group = self.conversations.peek().iter().find(|c| c.id == message.channel_id).map(|c| c.title()).unwrap_or_default();
-                format!("{name} ({group})")
+                format!("{name} ({thread}{group})")
             }
         };
-        show_notification(&title, &message.summary(), message.id, &(message.server_id, message.channel_id, message.id));
+        show_notification(&title, &message.summary(), message.id, &(message.server_id, message.channel_id, message.id, message.thread_id));
     }
 
     /// Şu an burada yazanlar.
-    pub fn typing_in(self, channel_id: Uuid) -> Vec<Uuid> {
-        self.typing.read().get(&channel_id).map(|l| l.iter().map(|(id, _)| *id).collect()).unwrap_or_default()
+    pub fn typing_in(self, spot: Spot) -> Vec<Uuid> {
+        self.typing.read().get(&spot.key()).map(|l| l.iter().map(|(id, _)| *id).collect()).unwrap_or_default()
     }
 
-    fn set_typing(mut self, channel_id: Uuid, user_id: Uuid) {
+    fn set_typing(mut self, key: Uuid, user_id: Uuid) {
         const SHOW_MS: i64 = 6000;
         let until = chrono::Utc::now().timestamp_millis() + SHOW_MS;
         let mut map = self.typing.write();
-        let list = map.entry(channel_id).or_default();
+        let list = map.entry(key).or_default();
         list.retain(|(id, _)| *id != user_id);
         list.push((user_id, until));
         drop(map);
@@ -431,17 +446,17 @@ impl Store {
             #[cfg(target_arch = "wasm32")]
             gloo_timers::future::TimeoutFuture::new(SHOW_MS as u32 + 50).await;
             // Bu arada yenisi geldiyse onun zamanlayıcısı kaldırır.
-            let old = self.typing.peek().get(&channel_id).is_some_and(|l| l.contains(&(user_id, until)));
+            let old = self.typing.peek().get(&key).is_some_and(|l| l.contains(&(user_id, until)));
             if old {
-                self.stop_typing(channel_id, user_id);
+                self.stop_typing(key, user_id);
             }
         });
     }
 
-    fn stop_typing(mut self, channel_id: Uuid, user_id: Uuid) {
-        let shown = self.typing.peek().get(&channel_id).is_some_and(|l| l.iter().any(|(id, _)| *id == user_id));
+    fn stop_typing(mut self, key: Uuid, user_id: Uuid) {
+        let shown = self.typing.peek().get(&key).is_some_and(|l| l.iter().any(|(id, _)| *id == user_id));
         if shown {
-            if let Some(l) = self.typing.write().get_mut(&channel_id) {
+            if let Some(l) = self.typing.write().get_mut(&key) {
                 l.retain(|(id, _)| *id != user_id);
             }
         }
@@ -557,22 +572,20 @@ impl Store {
     /// Yeni mesaj: yüklenmiş sohbete ekle, DM listesinde üste taşı, okunmamışı say.
     fn add_message(mut self, message: Message) {
         // Dizideki yanıt kanalın listesini, okunmamışını ve son mesajını etkilemez.
-        if message.thread_id.is_some() {
+        // Dizinin okunmamışı `ThreadActivity` ile gelir.
+        if let Some(root) = message.thread_id {
+            self.stop_typing(root, message.author.id);
+            if Some(message.author.id) == self.my_id() {
+                self.clear_unread(root);
+            }
             return self.keep_message(message);
         }
         if let Some(me) = self.my_id() {
             if message.author.id == me {
                 // Sunucu, yazdığım yeri okunmuş sayar.
-                if self.unread.peek().contains_key(&message.channel_id) {
-                    self.unread.write().remove(&message.channel_id);
-                }
-            } else if *self.viewing.peek() == Some(message.channel_id) {
-                self.mark_read(message.channel_id, message.id);
+                self.clear_unread(message.channel_id);
             } else {
-                self.count_unread(&message, me);
-            }
-            if message.author.id != me && *self.viewing.peek() != Some(message.channel_id) {
-                self.notify_message(&message, me);
+                self.receive(&message, me);
             }
             self.stop_typing(message.channel_id, message.author.id);
             // Yazan kişi önceki her şeyi okumuş demektir.
@@ -592,6 +605,17 @@ impl Store {
             sort_conversations(&mut list);
         }
         self.keep_message(message);
+    }
+
+    /// Başkasından yeni mesaj: o yere bakıyorsam okundu, değilse okunmamış say ve bildir.
+    fn receive(self, message: &Message, me: Uuid) {
+        let spot = Spot::of(message);
+        if self.viewing.peek().contains(&spot.key()) {
+            self.mark_read(spot, message.id);
+        } else {
+            self.count_unread(message, me);
+            self.notify_message(message, me);
+        }
     }
 
     /// Mesajı bulunduğu listeye ekler. Liste yüklenmemişse gerek yok; açılınca zaten gelir.
@@ -644,10 +668,10 @@ impl Store {
                 c.last_message = None;
             }
         }
-        // Silinen mesaj okunmamışlardan biri olabilir; sayıyı sunucudan al.
-        let counted = self.unread.peek().get(&channel_id).is_some_and(|u| u.first_id <= message_id);
-        if counted {
-            self.unread.write().remove(&channel_id);
+        // Silinen mesaj buradaki ya da dizilerindeki okunmamışlardan biri olabilir; sayıyı sunucudan al.
+        let counted = |u: &Unread| u.channel_id == channel_id && u.first_id <= message_id;
+        if self.unread.peek().values().any(counted) {
+            self.unread.write().retain(|_, u| !counted(u));
             spawn_forever(self.reload_unread());
         }
     }
@@ -794,22 +818,21 @@ impl Store {
 
     /// Mesajı (gerekirse başka bir kanalda) açar.
     pub fn go_to(self, message: &Message) {
-        self.open_message(message.server_id, message.channel_id, message.id);
-        if let Some(root) = message.thread_id {
-            self.open_thread(message.channel_id, root);
-            let mut jump = self.jump;
-            jump.set(Some((root, message.id)));
-        }
+        self.open_message(message.server_id, message.channel_id, message.id, message.thread_id);
     }
 
     pub fn open_thread(mut self, channel: Uuid, root: Uuid) {
         self.panel.set(Some(PanelTab::Thread { channel, root }));
     }
 
-    pub fn open_message(mut self, server_id: Option<Uuid>, channel_id: Uuid, message_id: Uuid) {
+    /// `thread`: mesaj bir yanıt dizisindeyse ilk mesajı; dizi de açılır.
+    pub fn open_message(mut self, server_id: Option<Uuid>, channel_id: Uuid, message_id: Uuid, thread: Option<Uuid>) {
         // Arama bildiriminde mesaj yoktur; sadece sohbet açılır.
         if !message_id.is_nil() {
-            self.jump.set(Some((channel_id, message_id)));
+            self.jump.set(Some((thread.unwrap_or(channel_id), message_id)));
+        }
+        if let Some(root) = thread {
+            self.open_thread(channel_id, root);
         }
         let nav = navigator();
         match server_id {
@@ -886,6 +909,11 @@ impl Store {
             ServerEvent::MeUpdated(me) => session.set(Session::User(me)),
 
             ServerEvent::MessageCreated(message) => self.add_message(message),
+            ServerEvent::ThreadActivity(message) => {
+                if let Some(me) = self.my_id() {
+                    self.receive(&message, me);
+                }
+            }
             ServerEvent::MessageUpdated(message) => {
                 if message.deleted {
                     self.forget_message(message.channel_id, message.id);
@@ -926,7 +954,7 @@ impl Store {
                     spawn_forever(self.reload_saved());
                 }
             }
-            ServerEvent::Typing { channel_id, user_id } => self.set_typing(channel_id, user_id),
+            ServerEvent::Typing { channel_id, thread, user_id } => self.set_typing(Spot { channel: channel_id, thread }.key(), user_id),
             ServerEvent::ReadReceipt { channel_id, user_id, message_id } => {
                 let mut reads = self.reads.write();
                 let last = reads.entry(channel_id).or_default().entry(user_id).or_insert(message_id);
@@ -940,9 +968,10 @@ impl Store {
                 };
             }
             ServerEvent::Call { conversation_id, from, message } => crate::pages::on_call_signal(self, conversation_id, from, message),
-            ServerEvent::ReadUpdated { channel_id, message_id } => {
-                if self.unread.peek().get(&channel_id).is_some_and(|u| u.last_id <= message_id) {
-                    self.unread.write().remove(&channel_id);
+            ServerEvent::ReadUpdated { channel_id, thread, message_id } => {
+                let key = Spot { channel: channel_id, thread }.key();
+                if self.unread.peek().get(&key).is_some_and(|u| u.last_id <= message_id) {
+                    self.unread.write().remove(&key);
                 }
             }
 
@@ -957,7 +986,7 @@ impl Store {
             ServerEvent::ConversationRemoved { conversation_id } => {
                 self.conversations.write().retain(|c| c.id != conversation_id);
                 self.messages.write().remove(&conversation_id);
-                self.unread.write().remove(&conversation_id);
+                self.unread.write().retain(|_, u| u.channel_id != conversation_id);
             }
 
             ServerEvent::PresenceUpdated { user_id, presence, custom_status } => {
@@ -1042,7 +1071,7 @@ impl Store {
             ServerEvent::ChannelDeleted { server_id, channel_id } => {
                 self.with_detail(server_id, |d| d.channels.retain(|c| c.id != channel_id));
                 self.messages.write().remove(&channel_id);
-                self.unread.write().remove(&channel_id);
+                self.unread.write().retain(|_, u| u.channel_id != channel_id);
             }
 
             ServerEvent::ChannelsSynced { server_id, channels } => {
@@ -1052,7 +1081,7 @@ impl Store {
                 self.with_detail(server_id, |d| d.channels = channels);
                 // Artık göremediğim kanallardan bir şey kalmasın.
                 self.messages.write().retain(|id, _| !old.contains(id) || new.contains(id));
-                self.unread.write().retain(|id, u| u.server_id != Some(server_id) || new.contains(id));
+                self.unread.write().retain(|_, u| u.server_id != Some(server_id) || new.contains(&u.channel_id));
                 if !new.is_subset(&old) {
                     spawn_forever(self.reload_unread());
                 }
@@ -1111,7 +1140,7 @@ fn sort_conversations(list: &mut [Conversation]) {
 
 /// Bildirimler bu tarayıcıda açıldıysa (`pages/notifications.rs`) gösterir.
 /// Aynı mesajın bildirimi, birden çok sekme açık olsa da bir kez görünür (`tag`).
-pub fn show_notification(title: &str, body: &str, tag: Uuid, open: &(Option<Uuid>, Uuid, Uuid)) {
+pub fn show_notification(title: &str, body: &str, tag: Uuid, open: &(Option<Uuid>, Uuid, Uuid, Option<Uuid>)) {
     let data = serde_json::json!([title, body, tag, open]);
     document::eval(&format!(
         "const [title, body, tag, open] = {data};

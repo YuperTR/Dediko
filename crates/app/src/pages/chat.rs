@@ -266,7 +266,7 @@ pub fn ChatView(
             }
             if !*chat.at_bottom.read() || has_newer {
                 button { class: "jump-latest", onclick: move |_| if has_newer { store.show_latest(spot) } else { chat.scroll_to_bottom() },
-                    match if thread.is_some() { 0 } else { store.unread_in(id).0 } {
+                    match store.unread_in(key).0 {
                         0 => ts!("En yeni mesajlara git", "Jump to latest").to_string(),
                         n => t!("{n} yeni mesaj", "{n} new messages"),
                     }
@@ -279,7 +279,7 @@ pub fn ChatView(
                     button { class: "icon-button", title: ts!("Kapat", "Close"), onclick: move |_| chat.notice.set(None), Icon { glyph: Glyph::Close, size: 16 } }
                 }
             }
-            if thread.is_none() { TypingLine { channel: id } }
+            TypingLine {}
             match disabled {
                 Some(reason) => rsx! { div { class: "composer-disabled muted", "{reason}" } },
                 None => rsx! { Composer { placeholder } },
@@ -341,10 +341,10 @@ fn use_read_receipts(id: Uuid, server_id: Option<Uuid>) {
 
 /// "Bora yazıyor..."
 #[component]
-fn TypingLine(channel: Uuid) -> Element {
+fn TypingLine() -> Element {
     let store = use_store();
     let chat = use_context::<Chat>();
-    let ids = store.typing_in(channel);
+    let ids = store.typing_in(chat.spot());
     let people = chat.people(store);
     let names: Vec<String> = ids.iter().filter_map(|id| people.iter().find(|p| p.id == *id)).map(|p| p.name().to_string()).collect();
     let text = match &names[..] {
@@ -362,38 +362,37 @@ fn TypingLine(channel: Uuid) -> Element {
 fn use_mark_read(mut chat: Chat) {
     let store = use_store();
     let mut viewing = store.viewing;
-    let id = chat.id;
-    let in_thread = chat.thread.is_some();
+    let spot = chat.spot();
+    let key = spot.key();
     // Çizgi, ekrana ilk bakışta konur; bakarken gelen mesajlar çizgiyi oynatmaz.
     let mut settled = use_signal(|| false);
     use_effect(move || {
-        if in_thread {
-            return;
-        }
         let watching = *store.visible.read() && *chat.at_bottom.read();
-        let loaded = store.messages.read().get(&id).is_some_and(|e| !e.has_newer) && store.unread_loaded();
-        let unread = store.unread.read().get(&id).cloned();
+        let loaded = store.messages.read().get(&key).is_some_and(|e| !e.has_newer) && store.unread_loaded();
+        let unread = store.unread.read().get(&key).cloned();
         if !watching || !loaded {
             if !watching {
                 settled.set(false);
             }
-            if *viewing.peek() == Some(id) {
-                viewing.set(None);
+            if viewing.peek().contains(&key) {
+                viewing.write().remove(&key);
             }
             return;
         }
-        viewing.set(Some(id));
+        if !viewing.peek().contains(&key) {
+            viewing.write().insert(key);
+        }
         if let Some(u) = unread {
             if !*settled.peek() {
                 chat.divider.set(Some(u.first_id));
             }
-            store.mark_read(id, u.last_id);
+            store.mark_read(spot, u.last_id);
         }
         settled.set(true);
     });
     use_drop(move || {
-        if !in_thread && *viewing.peek() == Some(id) {
-            viewing.set(None);
+        if viewing.peek().contains(&key) {
+            viewing.write().remove(&key);
         }
     });
 }

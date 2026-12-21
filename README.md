@@ -37,7 +37,7 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Süreli ya da kullanım sınırlı davet bağlantıları
 - Gerçek zamanlı mesajlaşma ve mesaj geçmişi; bağlantı koparsa kendiliğinden yeniden bağlanma
 - Mesaj düzenleme, silme, yanıt, emoji tepkileri, @anma ve Markdown
-- Yanıt dizileri (thread): bir mesajın altında, yan panelde ayrı konuşma
+- Yanıt dizileri (thread): bir mesajın altında, yan panelde ayrı konuşma; takip etme, okunmamış sayısı ve bildirim
 - Sesli mesaj: kaydetme, göndermeden dinleme, hızlı oynatma
 - Resim, video ve dosya gönderme; sürükleyip bırakarak da eklenir
 - Mesaj arama, sabitleme, kaydetme ve iletme, anket, bağlantı önizlemesi

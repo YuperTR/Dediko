@@ -45,7 +45,7 @@ API=http://localhost:3001/api APP=http://localhost:8081 tests/e2e/run.sh
 | `api_extras.mjs`, `ui_extras.mjs` | Arama, sabitleme, kayıtlılar, anket, iletme, gruplar, önizleme, dosyalar |
 | `api_settings.mjs`, `ui_settings.mjs` | Bildirim tercihleri, yazıyor, okundu, kısayollar, İngilizce, hesap silme |
 | `api_calls.mjs`, `ui_calls.mjs` | Sesli ve görüntülü arama, ekran paylaşımı, aygıt seçme (sahte kamera ve mikrofonla gerçek bağlantı) |
-| `api_threads.mjs`, `ui_threads.mjs` | Yanıt dizileri: yanıt, sayı, silme, yetki, yan panel |
+| `api_threads.mjs`, `ui_threads.mjs` | Yanıt dizileri: yanıt, sayı, silme, yetki, yan panel, takip, okunmamış, bildirim, yazıyor |
 | `api_voice.mjs`, `ui_voice.mjs` | Sesli mesaj: kayıt, dinleme, oynatma |
 | `ui_layout_server.mjs` | Sunucu düzeninin kendi parçaları |
 | `ui_layout_chat.mjs` | Sohbet düzeni: liste, balonlar, topluluk, ayarlar, dar ekran |
