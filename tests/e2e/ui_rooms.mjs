@@ -48,6 +48,7 @@ try {
     await b.clickSel('.voice-bar [title="Mikrofonu aç"]'); await a.until(`!${tileOf(a, 'Bora')}?.querySelector('.voice-label .icon')`, 'mikrofon açıldı'); }, b);
   await step('B kamerasını açar, A görür', async () => {
     await b.clickSel('.voice-bar [title="Kamerayı aç"]'); await playing(a, 'Bora', 'video.voice-video'); await playing(b, 'Bora', 'video.voice-video');
+    await b.until(`(() => { const v = document.querySelector('video.voice-video.mirror'); return v.muted && v.srcObject.getAudioTracks().length === 0; })()`, 'kendi önizlemesinde ses yok');
     await a.shot('oda-03-kamera-sunucu'); }, a);
   await step('A ekranını paylaşır; B görür, kenar çubuğunda CANLI yazar', async () => {
     await a.tap('.voice-bar [title="Ekranı paylaş"]'); await playing(b, 'Ayla', 'video.voice-screen');
@@ -65,6 +66,15 @@ try {
     await b.c.cmd('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });
     await b.until(`!window.__dedikoRoom.live()`, 'bırakınca susar');
     await b.clickSel('.voice-bar .ptt'); await b.until(`window.__dedikoRoom.live()`, 'bas-konuş kapanınca açık'); }, b);
+  await step('Cem kulaklığını kapatır: kimseyi duymaz, mikrofonu kapanır; açınca geri gelir', async () => {
+    await c.clickSel('.voice-bar [title="Kulaklığı kapat"]');
+    await c.until(`[...window.__dedikoRoom.peers.values()].every(p => p.audio.muted) && !window.__dedikoRoom.live()`, 'Cem duymaz ve konuşmaz');
+    await a.until(`${tileOf(a, 'Cem')}?.querySelector('.deafened')`, 'Ayla kulaklık işaretini görür');
+    await b.until(`[...document.querySelectorAll('.voice-member')].some(m => m.textContent.includes('Cem') && m.querySelector('[title="Kulaklığı kapalı"]'))`, 'kenar çubuğunda da görünür');
+    await c.shot('oda-11-kulaklik-calisma'); await a.shot('oda-11-kulaklik-sunucu');
+    await c.clickSel('.voice-bar [title="Kulaklığı aç"]');
+    await c.until(`[...window.__dedikoRoom.peers.values()].every(p => !p.audio.muted) && window.__dedikoRoom.live()`, 'Cem yine duyar ve konuşur');
+    await a.until(`!${tileOf(a, 'Cem')}?.querySelector('.deafened')`, 'işaret kalkar'); }, c);
   await step('A, Bora\'nın sesini kısar (yalnız kendi bilgisayarında)', async () => {
     await a.js(`(() => { const t = ${tileOf(a, 'Bora')}; t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
       const r = t.querySelector('.voice-volume input'); r.value = '30'; r.dispatchEvent(new Event('input', { bubbles: true })); })()`);

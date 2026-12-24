@@ -59,7 +59,7 @@ pub async fn join(State(state): State<AppState>, auth: AuthUser, Path(room): Pat
     let me = auth.user.id;
     require_conn(&state, me, req.conn)?;
     let (_, server_id) = room_place(&state, room, me).await?;
-    let member = VoiceMember { conn: req.conn, user_id: me, mic: req.mic, camera: req.camera, screen: false, silenced: false };
+    let member = VoiceMember { conn: req.conn, user_id: me, mic: req.mic, camera: req.camera, screen: false, deafened: false, silenced: false };
     let left = state.hub.voice_join(room, server_id, member, VOICE_ROOM_MAX).map_err(|_| {
         AppError::bad_request("room_full", t!("Oda dolu: en fazla {VOICE_ROOM_MAX} kişi.", "The room is full: at most {VOICE_ROOM_MAX} people."))
     })?;
@@ -82,7 +82,7 @@ pub async fn leave(State(state): State<AppState>, auth: AuthUser, Json(req): Jso
 /// `PUT /api/voice/media`: mikrofon, kamera, ekran durumu.
 pub async fn media(State(state): State<AppState>, auth: AuthUser, Json(req): Json<VoiceMedia>) -> AppResult<StatusCode> {
     require_conn(&state, auth.user.id, req.conn)?;
-    if let Some(room) = state.hub.voice_media(req.conn, req.mic, req.camera, req.screen) {
+    if let Some(room) = state.hub.voice_media(req.conn, req.mic, req.camera, req.screen, req.deafened) {
         announce(&state, room, auth.user.id).await;
     }
     Ok(StatusCode::NO_CONTENT)

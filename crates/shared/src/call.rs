@@ -37,6 +37,9 @@ pub enum CallSignal {
         camera: bool,
         #[serde(default)]
         screen: bool,
+        /// Kulaklığı kapalı: kimseyi duymuyor.
+        #[serde(default)]
+        deafened: bool,
     },
 }
 
@@ -71,6 +74,9 @@ pub struct VoiceMember {
     pub mic: bool,
     pub camera: bool,
     pub screen: bool,
+    /// Kulaklığını kapattı: odadakileri duymuyor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deafened: bool,
     /// Yetkili odada susturdu: mikrofonunu kendisi açamaz.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub silenced: bool,
@@ -110,6 +116,8 @@ pub struct VoiceMedia {
     pub camera: bool,
     #[serde(default)]
     pub screen: bool,
+    #[serde(default)]
+    pub deafened: bool,
 }
 
 /// `POST /api/voice/signal`: odadaki bir kişiye bağlantı bilgisi (teklif, yanıt, adres).

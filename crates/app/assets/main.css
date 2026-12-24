@@ -886,3 +886,4 @@ label.switch-row { flex-direction: row; align-items: flex-start; gap: .6rem; mar
 .switch-row input { margin-top: .2rem; }
 .switch-row span { display: grid; gap: .1rem; }
 @media (hover: none) { .voice-tile-tools { opacity: 1; } }
+.deafened { display: inline-flex; }

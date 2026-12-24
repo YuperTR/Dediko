@@ -6,20 +6,23 @@ const local = new MediaStream(), remote = new MediaStream(), localScreen = new M
 const pc = new RTCPeerConnection({ iceServers: [] });
 // Üç yol baştan açılır; kamera ya da ekran sonradan açılınca yeniden anlaşmak gerekmez.
 const SLOTS = ['audio', 'video', 'screen'], tracks = {};
+let deaf = false, micBefore = true; // kulaklık kapalı: karşı duyulmaz, mikrofon da kapanır
+window.__dedikoCall = { tracks }; // testler mikrofonu buradan okur (önizlemede ses yok)
 const waiting = []; // karşı tarafın bilgisi gelmeden ulaşan adresler
 let closed = false, picking = false, lost;
 
 const attach = () => {
   for (const [id, stream] of [['call-remote', remote], ['call-local', local], ['call-remote-screen', remoteScreen], ['call-local-screen', localScreen]]) {
     const el = document.getElementById(id);
-    if (el && el.srcObject !== stream) { el.srcObject = stream; el.play().catch(() => {}); }
+    if (el && el.srcObject !== stream) { el.muted = id !== 'call-remote' || deaf; el.srcObject = stream; el.play().catch(() => {}); } // karşının sesi yalnız call-remote'tan çalar
   }
 };
 const track = kind => tracks[kind] ?? null;
 const sender = kind => pc.getTransceivers()[SLOTS.indexOf(kind)]?.sender;
-const report = (t = 'media') => say(t, { mic: !!track('audio')?.enabled, camera: !!track('video'), screen: !!track('screen'), can_share: !!navigator.mediaDevices?.getDisplayMedia });
+const hear = () => { const el = document.getElementById('call-remote'); if (el) el.muted = deaf; };
+const report = (t = 'media') => say(t, { mic: !!track('audio')?.enabled, deaf, camera: !!track('video'), screen: !!track('screen'), can_share: !!navigator.mediaDevices?.getDisplayMedia });
 const put = async (kind, t) => {
-  tracks[kind] = t; (kind === 'screen' ? localScreen : local).addTrack(t);
+  tracks[kind] = t; if (kind !== 'audio') (kind === 'screen' ? localScreen : local).addTrack(t); // önizlemeye ses girmez: kişi kendini duymasın
   // Aygıt çıkarıldı ya da paylaşım tarayıcının kendi düğmesiyle bitirildi.
   t.onended = async () => { if (tracks[kind] === t) { await drop(kind); report(); } };
   await sender(kind)?.replaceTrack(t); attach();
@@ -81,7 +84,14 @@ try {
         const c = JSON.parse(m.data);
         if (pc.remoteDescription) await pc.addIceCandidate(c).catch(() => {}); else waiting.push(c);
       } else if (m.t === 'attach') attach();
+      else if (m.t === 'deafen') {
+        deaf = m.on;
+        if (deaf) { micBefore = !!track('audio')?.enabled; const t = track('audio'); if (t) t.enabled = false; }
+        else if (micBefore) { if (!track('audio')) await open('audio'); const t = track('audio'); if (t) t.enabled = true; }
+        hear(); report();
+      }
       else if (m.t === 'mic') {
+        if (m.on && deaf) { deaf = false; hear(); } // mikrofonu açan kulaklığını da açar
         if (m.on && !track('audio')) await open('audio');
         const t = track('audio'); if (t) t.enabled = m.on;
         report();

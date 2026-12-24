@@ -32,6 +32,12 @@ ok(r.status === 204 && await waitEv(a, 'voice_state', s => s.room === voice && !
 r = await m.call('PUT', `/voice/${voice}/members/999999/silence`, { on: true });
 ok(r.status === 404, 'odada olmayan susturulamaz', r);
 
+// Kulaklığı kapatma herkese görünür
+r = await c.call('PUT', '/voice/media', { conn: c.conn, mic: false, camera: false, screen: false, deafened: true });
+ok(r.status === 204 && await waitEv(a, 'voice_state', s => s.room === voice && member(s, c)?.deafened && !member(s, c).mic), 'kulaklığı kapatan görünür');
+await c.call('PUT', '/voice/media', { conn: c.conn, mic: true, camera: false, screen: false });
+ok(await waitEv(a, 'voice_state', s => s.room === voice && member(s, c) && !member(s, c).deafened), 'kulaklık açılır');
+
 // Odadan çıkarma
 c.events.length = 0;
 r = await b.call('DELETE', `/voice/${voice}/members/${c.conn}`);

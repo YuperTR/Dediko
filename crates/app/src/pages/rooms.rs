@@ -34,6 +34,8 @@ struct Joined {
     confirmed: bool,
     /// Yetkili beni odada susturdu.
     silenced: bool,
+    /// Kulaklığım kapalı: kimseyi duymuyorum.
+    deaf: bool,
 }
 
 /// Odalar: oda id → katılanlar. Boşalan oda silinir.
@@ -68,6 +70,8 @@ struct Report {
     #[serde(default)]
     ptt: bool,
     #[serde(default)]
+    deaf: bool,
+    #[serde(default)]
     on: bool,
     #[serde(default)]
     can_share: bool,
@@ -100,7 +104,7 @@ fn members(room: Uuid) -> Vec<VoiceMember> {
 }
 
 fn media(j: &Joined) -> VoiceMedia {
-    VoiceMedia { conn: *CONN.peek(), mic: j.mic, camera: j.camera, screen: j.screen }
+    VoiceMedia { conn: *CONN.peek(), mic: j.mic, camera: j.camera, screen: j.screen, deafened: j.deaf }
 }
 
 /// Odaya girer (başka odadaysam oradan çıkarım).
@@ -114,7 +118,7 @@ pub fn join(room: Uuid, server_id: Option<Uuid>, video: bool) {
     }
     leave();
     *ERROR.write() = None;
-    *JOINED.write() = Some(Joined { room, server_id, mic: true, camera: video, screen: false, can_share: false, ptt: false, held: false, confirmed: false, silenced: false });
+    *JOINED.write() = Some(Joined { room, server_id, mic: true, camera: video, screen: false, can_share: false, ptt: false, held: false, confirmed: false, silenced: false, deaf: false });
     run_engine(room, video);
 }
 
@@ -174,8 +178,8 @@ fn run_engine(room: Uuid, video: bool) {
                     let changed = {
                         let mut joined = JOINED.write();
                         let Some(j) = joined.as_mut() else { break };
-                        let changed = (j.mic, j.camera, j.screen) != (r.mic, r.camera, r.screen);
-                        (j.mic, j.camera, j.screen, j.ptt, j.can_share) = (r.mic, r.camera, r.screen, r.ptt, r.can_share);
+                        let changed = (j.mic, j.camera, j.screen, j.deaf) != (r.mic, r.camera, r.screen, r.deaf);
+                        (j.mic, j.camera, j.screen, j.ptt, j.can_share, j.deaf) = (r.mic, r.camera, r.screen, r.ptt, r.can_share, r.deaf);
                         changed.then(|| media(j))
                     };
                     if let Some(req) = changed {
@@ -368,6 +372,7 @@ pub fn VoiceMembers(room: Uuid, server_id: Option<Uuid>) -> Element {
                         if m.camera { span { class: "muted", title: ts!("Kamera açık", "Camera on"), Icon { glyph: Glyph::Camera, size: 14 } } }
                         if m.silenced { span { class: "silenced", title: ts!("Yetkili susturdu", "Muted by a moderator"), Icon { glyph: Glyph::MicOff, size: 14 } } }
                         else if !m.mic { span { class: "muted", title: ts!("Mikrofon kapalı", "Muted"), Icon { glyph: Glyph::MicOff, size: 14 } } }
+                        if m.deafened { span { class: "muted", title: ts!("Kulaklığı kapalı", "Deafened"), Icon { glyph: Glyph::HeadphonesOff, size: 14 } } }
                     }
                 }
             }
@@ -447,6 +452,7 @@ fn VoiceTile(member: VoiceMember, user: PublicUser, speaking: bool, mine: bool, 
             div { class: "voice-label",
                 if member.silenced { span { class: "silenced", title: ts!("Yetkili susturdu", "Muted by a moderator"), Icon { glyph: Glyph::MicOff, size: 14 } } }
                 else if !member.mic { Icon { glyph: Glyph::MicOff, size: 14 } }
+                if member.deafened { span { class: "deafened", title: ts!("Kulaklığı kapalı", "Deafened"), Icon { glyph: Glyph::HeadphonesOff, size: 14 } } }
                 span { class: "ellipsis", if mine { {t!("{name} (sen)", "{name} (you)")} } else { "{name}" } }
             }
             if live && !mine {
@@ -507,6 +513,10 @@ pub fn VoiceBar() -> Element {
                         onclick: move |_| tell(serde_json::json!({ "t": "screen", "on": !j.screen })),
                         Icon { glyph: Glyph::Screen } }
                 }
+                button { class: if j.deaf { "icon-button off" } else { "icon-button" }, aria_pressed: j.deaf,
+                    title: if j.deaf { ts!("Kulaklığı aç", "Undeafen") } else { ts!("Kulaklığı kapat", "Deafen") },
+                    onclick: move |_| tell(serde_json::json!({ "t": "deafen", "on": !j.deaf })),
+                    Icon { glyph: if j.deaf { Glyph::HeadphonesOff } else { Glyph::Headphones } } }
                 button { class: if j.ptt { "icon-button ptt on" } else { "icon-button ptt" }, aria_pressed: j.ptt,
                     title: if j.ptt { ts!("Bas-konuş açık: konuşmak için V tuşunu basılı tut", "Push to talk is on: hold V to talk") } else { ts!("Bas-konuşu aç (V)", "Turn on push to talk (V)") },
                     onclick: move |_| tell(serde_json::json!({ "t": "ptt", "on": !j.ptt })),

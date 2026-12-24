@@ -163,12 +163,12 @@ impl Hub {
     }
 
     /// Mikrofon, kamera, ekran durumunu günceller. Dönen: odası.
-    pub fn voice_media(&self, conn_id: u64, mic: bool, camera: bool, screen: bool) -> Option<Uuid> {
+    pub fn voice_media(&self, conn_id: u64, mic: bool, camera: bool, screen: bool, deafened: bool) -> Option<Uuid> {
         let mut map = self.voice.lock().unwrap();
         for (room, (_, m)) in map.iter_mut() {
             if let Some(x) = m.iter_mut().find(|x| x.conn == conn_id) {
                 // Susturulan mikrofonunu açamaz.
-                (x.mic, x.camera, x.screen) = (mic && !x.silenced, camera, screen);
+                (x.mic, x.camera, x.screen, x.deafened) = (mic && !x.silenced, camera, screen, deafened);
                 return Some(*room);
             }
         }

@@ -58,7 +58,7 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Tarayıcı bildirimleri, sessize alma, "yazıyor" ve okundu bilgisi
 - Birebir sesli ve görüntülü arama; ekran paylaşımı, mikrofon ve kamera seçme
 - Sesli kanallar ve grup sohbetinde sesli oda (8 kişiye kadar): kimin içeride olduğu, konuşanın işareti, kamera, ekran paylaşımı ve bas-konuş (V)
-- Sesli odada yetkililer: susturma ve odadan çıkarma; atılan ya da gruptan çıkarılan kişi odadan düşer. Herkes için kişi bazında ses seviyesi ve gürültü engelleme ayarı
+- Sesli odada yetkililer: susturma ve odadan çıkarma; atılan ya da gruptan çıkarılan kişi odadan düşer. Herkes için kişi bazında ses seviyesi, gürültü engelleme ayarı ve kulaklığı kapatma (odada ve aramada)
 - Türkçe ve İngilizce arayüz, klavye kısayolları, hızlı geçiş (Ctrl+K)
 - Açık ve koyu tema, yazı boyutu ve sıkışık görünüm
 

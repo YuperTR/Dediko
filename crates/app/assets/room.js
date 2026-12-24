@@ -13,15 +13,17 @@ const volume = conn => { const p = peers.get(conn), v = Number(localStorage.getI
 let closed = false, picking = false, micOn = true;
 let ptt = localStorage.getItem('dediko-ptt') === '1', held = false;
 let silenced = false; // yetkili susturdu: mikrofon açılamaz
+let deaf = false, micBefore = true; // kulaklık kapalı: kimse duyulmaz, mikrofon da kapanır
 
 const track = kind => tracks[kind] ?? null;
 // Bas-konuş açıksa mikrofon yalnız tuş basılıyken gider.
 const live = () => micOn && !silenced && (!ptt || held);
 const applyMic = () => { const t = track('audio'); if (t) t.enabled = live(); };
-const report = () => say('media', { mic: micOn, camera: !!track('video'), screen: !!track('screen'), ptt, can_share: !!navigator.mediaDevices?.getDisplayMedia });
+const report = () => say('media', { mic: micOn, deaf, camera: !!track('video'), screen: !!track('screen'), ptt, can_share: !!navigator.mediaDevices?.getDisplayMedia });
+const applyDeaf = () => { for (const p of peers.values()) p.audio.muted = deaf; };
 
 // Görüntüler, ekranda o an duran kutulara bağlanır (sayfa değişince kutular yeniden çizilir).
-const bind = (id, stream) => { const el = document.getElementById(id); if (el && el.srcObject !== stream) { el.srcObject = stream; el.play().catch(() => {}); } };
+const bind = (id, stream) => { const el = document.getElementById(id); if (el && el.srcObject !== stream) { el.muted = true; el.srcObject = stream; el.play().catch(() => {}); } };
 const attach = () => {
   bind(`room-v-${me}`, local); bind(`room-s-${me}`, localScreen);
   for (const [conn, p] of peers) { bind(`room-v-${conn}`, p.cam); bind(`room-s-${conn}`, p.screen); }
@@ -38,7 +40,7 @@ const open = async (kind, id = localStorage.getItem(CHOICE[kind])) => {
   } catch { return false; }
 };
 const put = async (kind, t) => {
-  tracks[kind] = t; (kind === 'screen' ? localScreen : local).addTrack(t);
+  tracks[kind] = t; if (kind !== 'audio') (kind === 'screen' ? localScreen : local).addTrack(t); // önizlemeye ses girmez: kişi kendini duymasın
   if (kind === 'audio') { t.enabled = live(); watch(me, new MediaStream([t])); }
   t.onended = async () => { if (tracks[kind] === t) { await drop(kind); report(); } };
   for (const p of peers.values()) await p.pc.getTransceivers()[SLOTS.indexOf(kind)]?.sender.replaceTrack(t);
@@ -94,7 +96,7 @@ const peer = conn => {
   if (p) return p;
   const pc = new RTCPeerConnection({ iceServers: [] });
   p = { pc, cam: new MediaStream(), screen: new MediaStream(), audio: new Audio(), waiting: [] };
-  p.audio.autoplay = true;
+  p.audio.autoplay = true; p.audio.muted = deaf;
   peers.set(conn, p);
   pc.ontrack = e => {
     const i = pc.getTransceivers().indexOf(e.transceiver);
@@ -154,8 +156,14 @@ try {
         if (p.pc.remoteDescription) await p.pc.addIceCandidate(c).catch(() => {}); else p.waiting.push(c);
       } else if (m.t === 'silence') {
         silenced = m.on; if (silenced) micOn = false; applyMic(); report();
+      } else if (m.t === 'deafen') {
+        deaf = m.on;
+        if (deaf) { micBefore = micOn; micOn = false; }
+        else if (micBefore && !silenced) { if (!track('audio')) await open('audio'); micOn = !!track('audio'); }
+        applyMic(); applyDeaf(); report();
       } else if (m.t === 'mic') {
         if (silenced && m.on) { report(); continue; }
+        if (m.on && deaf) { deaf = false; applyDeaf(); } // mikrofonu açan kulaklığını da açar
         if (m.on && !track('audio')) await open('audio');
         micOn = m.on && !!track('audio'); applyMic(); report();
       } else if (m.t === 'camera') {

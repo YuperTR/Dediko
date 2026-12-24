@@ -35,6 +35,14 @@ try {
     await a.clickSel('.call-window [title="Mikrofonu kapat"]'); await b.waitFor('.call-tile:not(.own) .call-name .icon');
     await a.clickSel('.call-window [title="Mikrofonu aç"]'); await b.until(`!document.querySelector('.call-tile:not(.own) .call-name .icon')`, 'mikrofon açıldı');
     await b.clickSel('.call-window [title="Kamerayı aç"]'); await video(a); await a.shot('arama-04-kamera-sunucu');
+    await b.until(`(() => { const v = document.getElementById('call-local'); return v.muted && v.srcObject.getAudioTracks().length === 0 && v.srcObject.getVideoTracks().length === 1; })()`, 'kendi önizlemesinde ses yok');
+    await a.until(`!document.getElementById('call-remote').muted && document.getElementById('call-remote').srcObject.getAudioTracks().length === 1`, 'karşının sesi çalar');
+    await a.clickSel('.call-window [title="Kulaklığı kapat"]');
+    await a.until(`document.getElementById('call-remote').muted && !window.__dedikoCall.tracks.audio?.enabled`, 'kulaklık kapalıyken duymaz ve konuşmaz');
+    await b.until(`document.querySelector('.call-name [title="Kulaklığı kapalı"]')`, 'karşı taraf görür'); await b.shot('arama-05-kulaklik');
+    await a.clickSel('.call-window [title="Kulaklığı aç"]');
+    await a.until(`!document.getElementById('call-remote').muted && window.__dedikoCall.tracks.audio?.enabled`, 'kulaklık açılınca geri gelir');
+    await b.until(`!document.querySelector('.call-name [title="Kulaklığı kapalı"]')`, 'işaret kalkar');
     await b.clickSel('.call-window [title="Kamerayı kapat"]'); await a.until(`document.getElementById('call-remote').classList.contains('off')`, 'kamera kapandı'); }, a);
   await step('A ekranını paylaşır, B görür; B’nin kamerası aynı anda açık kalır', async () => {
     await a.tap('.call-window [title="Ekranı paylaş"]'); await a.waitFor('#call-local-screen'); await screen(b); await b.waitText('Ayla ekranını paylaşıyor');
@@ -49,9 +57,9 @@ try {
   await step('Arama sürerken mikrofon ve kamera değişir', async () => {
     await a.clickSel('.call-window [title="Kamerayı aç"]'); await video(b); await a.clickSel('.call-window [title="Mikrofon ve kamera seç"]');
     await a.until(`document.querySelectorAll('.call-devices [aria-label="Mikrofon"] option').length > 1`, 'mikrofon listesi'); await a.shot('arama-10-aygit');
-    const before = await a.js(`document.getElementById('call-local').srcObject.getAudioTracks()[0].id`);
+    const before = await a.js(`window.__dedikoCall.tracks.audio.id`);
     const mic = await a.js(`[...document.querySelectorAll('.call-devices [aria-label="Mikrofon"] option')].at(-1).value`); await a.select('.call-devices [aria-label="Mikrofon"]', mic);
-    await a.until(`(() => { const t = document.getElementById('call-local').srcObject.getAudioTracks(); return t.length === 1 && t[0].id !== ${JSON.stringify(before)} && t[0].getSettings().deviceId === ${JSON.stringify(mic)}; })()`, 'yeni mikrofon');
+    await a.until(`(() => { const t = window.__dedikoCall.tracks.audio; return t && t.id !== ${JSON.stringify(before)} && t.readyState === 'live' && t.getSettings().deviceId === ${JSON.stringify(mic)}; })()`, 'yeni mikrofon');
     await audio(b); await a.clickSel('.call-window [title="Mikrofon ve kamera seç"]'); await a.clickSel('.call-window [title="Kamerayı kapat"]'); await b.until(`document.getElementById('call-remote').classList.contains('off')`, 'kamera kapandı'); }, a);
   await step('Arama sırasında gezilebilir ve küçültülebilir; üçüncü kişi meşgul görür', async () => {
     await a.click('Arkadaşlar', 'a'); await a.until(`location.pathname === '/friends'`, 'arkadaşlar'); await talking(a); await audio(a);

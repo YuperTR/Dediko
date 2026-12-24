@@ -51,6 +51,9 @@ struct Call {
     /// Karşı tarafınkiler.
     their_mic: bool,
     their_camera: bool,
+    /// Kulaklığım ve karşının kulaklığı kapalı mı?
+    deaf: bool,
+    their_deaf: bool,
     their_screen: bool,
     minimized: bool,
 }
@@ -75,6 +78,8 @@ struct Report {
     screen: bool,
     #[serde(default)]
     can_share: bool,
+    #[serde(default)]
+    deaf: bool,
 }
 
 fn now() -> i64 {
@@ -182,6 +187,8 @@ fn new_call(id: Uuid, conversation: Uuid, peer: PublicUser, outgoing: bool, vide
         can_share: false,
         their_mic: true,
         their_camera: false,
+        deaf: false,
+        their_deaf: false,
         their_screen: false,
         minimized: false,
     }
@@ -238,12 +245,13 @@ fn run_engine(id: Uuid, conversation: Uuid, video: bool, first: CallSignal) {
             let data = report.data.unwrap_or_default();
             let signals = match report.t.as_str() {
                 "ready" | "media" => {
-                    let media = CallSignal::Media { mic: report.mic, camera: report.camera, screen: report.screen };
+                    let media = CallSignal::Media { mic: report.mic, camera: report.camera, screen: report.screen, deafened: report.deaf };
                     update(id, |c| {
                         c.mic = report.mic;
                         c.camera = report.camera;
                         c.screen = report.screen;
                         c.can_share = report.can_share;
+                        c.deaf = report.deaf;
                     });
                     if report.t == "ready" { vec![first.clone(), media] } else { vec![media] }
                 }
@@ -257,7 +265,7 @@ fn run_engine(id: Uuid, conversation: Uuid, video: bool, first: CallSignal) {
                         }
                     });
                     // Aranan, kabul edene kadarki `Media` mesajını kaçırmış olabilir.
-                    current().map(|c| CallSignal::Media { mic: c.mic, camera: c.camera, screen: c.screen }).into_iter().collect()
+                    current().map(|c| CallSignal::Media { mic: c.mic, camera: c.camera, screen: c.screen, deafened: c.deaf }).into_iter().collect()
                 }
                 "failed" => {
                     post(conversation, id, CallSignal::End);
@@ -331,7 +339,8 @@ pub fn on_signal(store: Store, conversation: Uuid, from: Uuid, msg: CallMessage)
         CallSignal::Decline => finish(id, ts!("Arama reddedildi", "Call declined")),
         CallSignal::Busy => finish(id, ts!("Başka bir aramada", "On another call")),
         CallSignal::End => finish(id, if ringing { ts!("Cevapsız arama", "Missed call") } else { ts!("Arama bitti", "Call ended") }),
-        CallSignal::Media { mic, camera, screen } => update(id, |c| {
+        CallSignal::Media { mic, camera, screen, deafened } => update(id, |c| {
+            c.their_deaf = deafened;
             c.their_mic = mic;
             c.their_camera = camera;
             c.their_screen = screen;
@@ -467,7 +476,7 @@ fn CallWindow(call: Call, place: &'static str) -> Element {
                     // Karşı tarafın sesi de bu elemandan çalar; kamerası kapalıyken gizli kalır.
                     video { id: "call-remote", autoplay: true, "playsinline": true, class: if !(active && call.their_camera) { "off" }, onmounted: move |_| tell_engine(serde_json::json!({ "t": "attach" })) }
                     if !(active && call.their_camera) { Avatar { name: name.clone(), url: call.peer.avatar_url.clone(), size: 84 } }
-                    span { class: "call-name", if !call.their_mic { Icon { glyph: Glyph::MicOff, size: 14 } } "{name}" }
+                    span { class: "call-name", if call.their_deaf { span { title: ts!("Kulaklığı kapalı", "Deafened"), Icon { glyph: Glyph::HeadphonesOff, size: 14 } } } if !call.their_mic { Icon { glyph: Glyph::MicOff, size: 14 } } "{name}" }
                 }
                 div { class: "call-tile own",
                     video { id: "call-local", autoplay: true, muted: true, "playsinline": true, class: if !call.camera { "off" }, onmounted: move |_| tell_engine(serde_json::json!({ "t": "attach" })) }
@@ -480,6 +489,8 @@ fn CallWindow(call: Call, place: &'static str) -> Element {
                 div { class: "call-controls",
                     button { class: if call.mic { "call-button" } else { "call-button off" }, aria_pressed: !call.mic, title: if call.mic { ts!("Mikrofonu kapat", "Mute microphone") } else { ts!("Mikrofonu aç", "Unmute microphone") },
                         onclick: move |_| tell_engine(serde_json::json!({ "t": "mic", "on": !call.mic })), Icon { glyph: if call.mic { Glyph::Mic } else { Glyph::MicOff } } }
+                    button { class: if call.deaf { "call-button off" } else { "call-button" }, aria_pressed: call.deaf, title: if call.deaf { ts!("Kulaklığı aç", "Undeafen") } else { ts!("Kulaklığı kapat", "Deafen") },
+                        onclick: move |_| tell_engine(serde_json::json!({ "t": "deafen", "on": !call.deaf })), Icon { glyph: if call.deaf { Glyph::HeadphonesOff } else { Glyph::Headphones } } }
                     button { class: if call.camera { "call-button" } else { "call-button off" }, aria_pressed: call.camera, title: if call.camera { ts!("Kamerayı kapat", "Turn camera off") } else { ts!("Kamerayı aç", "Turn camera on") },
                         onclick: move |_| tell_engine(serde_json::json!({ "t": "camera", "on": !call.camera })), Icon { glyph: if call.camera { Glyph::Camera } else { Glyph::CameraOff } } }
                     if active && call.can_share {
