@@ -128,7 +128,8 @@
   width: 240px; flex-shrink: 0; background: var(--surface); padding: .75rem .5rem; overflow-y: auto; scrollbar-width: thin;
 }
 .ui-server .member { border-radius: 8px; }
-@media (max-width: 900px) { .ui-server :is(.member-list, .members-toggle) { display: none; } }
+/* Dar pencerede liste yazma alanını sıkıştırmasın. */
+@media (max-width: 1100px) { .ui-server :is(.member-list, .members-toggle) { display: none; } }
 
 /* ---------- Tam ekran ayarlar ---------- */
 .ui-server .settings-frame { display: flex; height: 100vh; outline: none; background: var(--bg); }

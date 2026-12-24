@@ -1,7 +1,7 @@
 // Yerel deneme hesaplarını ve örnek verileri oluşturur: node demo/seed.mjs
 // Hesap bilgileri hesaplar.json'da. Tekrar çalıştırmak güvenli, veriler çoğalmaz.
 import { readFileSync } from 'node:fs';
-const API = 'http://localhost:3000/api';
+const API = process.env.API ?? 'http://localhost:3000/api'; // test ortamı için: API=http://localhost:3001/api
 const accounts = JSON.parse(readFileSync(new URL('./hesaplar.json', import.meta.url)));
 
 async function request(method, path, body, cookie) {

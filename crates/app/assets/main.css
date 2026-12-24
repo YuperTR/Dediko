@@ -615,7 +615,7 @@ label.pick-row:hover { background: var(--surface-2); }
 button:is(.home-link, .rail-link):not(:hover, [aria-pressed=true]) { background: none; }
 button:is(.home-link, .rail-link) { border-color: transparent; font-weight: inherit; }
 .dm-heading > span { flex: 1; }
-.composer textarea:placeholder-shown { overflow: hidden; }
+.composer textarea:placeholder-shown { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 1500px) { .root:has(.side-drawer) .member-list { display: none; } }
 
 /* ---- Bildirim, yazıyor, okundu, kısayollar (12. gün) ---- */

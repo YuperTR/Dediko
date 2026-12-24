@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 24. günün sonu (1. dönem planı tamam, sırada kapanış günü).
+> Son güncelleme: 25. günün sonu (1. dönemin bütün planı tamam; sırada teslim).
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -39,7 +39,7 @@
 | 22 | ✅ | Erişilebilirlik (yüksek kontrast tema, içeriğe atlama, ekran okuyucu için mesaj akışı, azaltılmış hareket) ve Sunucu düzeninin telefona uyması |
 | 23 | ✅ | Sesli kanallar: girip çıkma, içeride kimler var, konuşan kişi |
 | 24 | ✅ | Grup araması: sesli kanalda ve grup sohbetinde kamera ve ekran, bas-konuş (V) |
-| **25** | **sıradaki** | **Kapanış: hata düzeltme, demo verisi ve adımlarına yeni özellikler, prova (atlanmaz)** |
+| 25 | ✅ | Kapanış: Chromium'da gerçek kullanıcı gibi deneme (eklentiyle), orta genişlikte yazma kutusu düzeltmesi, boş veritabanında kurulum provası |
 
 15-25. günlerin ayrıntısı [PROJE.md](PROJE.md)'nin 8. bölümünde. Üç düzen de telefon genişliğine uyuyor.
 
@@ -156,6 +156,8 @@ Sesli odalar için migration yok (bellekte tutuluyor). Sıradaki migration: `001
 - **`cargo add` workspace bağımlılıklarına özellik ekleyemiyor.** Kök `Cargo.toml`'u elle düzenle.
 - **WASM'da `getrandom` RUSTFLAGS istiyor.** Arayüzde rastgelelik için `js-sys` kullanılıyor.
 - **`pages/voice.rs` sesli mesaj, `pages/rooms.rs` sesli oda.** İsimleri karıştırma.
+- **Demo verisi başka sunucuya da yüklenebilir:** `API=http://localhost:3001/api node demo/seed.mjs` (test ortamı). Varsayılan demo (3000).
+- **Bilinen küçük kusur:** Çalışma alanı düzeninde `/settings` adresi doğrudan açılırsa (sayfa ayarlardayken yenilenirse) pencerenin arkası boş görünür.
 - **Arayüz testinde `p.goto` sayfayı baştan yükler** ve sesli odadan çıkarır. Odada kalarak gezinmek için uygulamanın içindeki bir bağlantıya tıkla.
 - Sistemdeki Rust Arch paketinden geliyor (rustup yok). WASM hedefi `rust-wasm` paketiyle.
 
