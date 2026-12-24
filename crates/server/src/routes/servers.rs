@@ -160,6 +160,7 @@ pub async fn remove(state: &AppState, server: ServerRow) -> AppResult<()> {
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&state.db).await?;
     uploads::remove(state, server.icon_url.as_deref()).await;
     state.hub.send_to(&members, &ServerEvent::ServerRemoved { server_id: id });
+    super::voice::server_deleted(state, id);
     tracing::info!(server = %server.name, "sunucu silindi");
     Ok(())
 }
@@ -223,6 +224,7 @@ pub async fn leave(State(state): State<AppState>, auth: AuthUser, Path(id): Path
         .hub
         .send_to_server(&state.db, id, &ServerEvent::MemberLeft { server_id: id, user_id: auth.user.id })
         .await;
+    super::voice::left_server(&state, id, auth.user.id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

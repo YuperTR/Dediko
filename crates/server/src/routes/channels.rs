@@ -312,6 +312,7 @@ pub async fn delete_channel(State(state): State<AppState>, auth: AuthUser, Path(
     let (channel, access) = channel_to_manage(&state, id, auth.user.id).await?;
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(id).execute(&state.db).await?;
     super::audit::log(&state, channel.server_id, Some(auth.user.id), AuditAction::ChannelDeleted, Some(&format!("#{}", channel.name)), None, None).await;
+    super::voice::room_deleted(&state, id);
     let event = ServerEvent::ChannelDeleted { server_id: channel.server_id, channel_id: id };
     send_to_viewers(&state, &access, &channel, &event).await?;
     Ok(StatusCode::NO_CONTENT)

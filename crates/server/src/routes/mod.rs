@@ -75,6 +75,8 @@ pub fn router(state: AppState) -> Router {
         .route("/voice/leave", post(voice::leave))
         .route("/voice/media", put(voice::media))
         .route("/voice/signal", post(voice::signal))
+        .route("/voice/{room}/members/{conn}", delete(voice::disconnect))
+        .route("/voice/{room}/members/{conn}/silence", put(voice::silence))
         .route("/admin/stats", get(admin::stats))
         .route("/admin/users", get(admin::users))
         .route("/admin/users/{id}/suspend", put(admin::suspend).delete(admin::unsuspend))

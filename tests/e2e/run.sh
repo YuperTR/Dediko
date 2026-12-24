@@ -34,7 +34,7 @@ all() { # testler
   for t in "$@"; do one "$t" & pids+=($!); sleep .1; done
   for t in "$@"; do wait "${pids[$i]}"; report "$t" $?; i=$((i + 1)); done
 }
-all api_ws api_social api_messages api_threads api_roles api_extras api_settings api_calls api_voice api_audit api_discover api_admin api_rooms api_account
+all api_ws api_social api_messages api_threads api_roles api_extras api_settings api_calls api_voice api_audit api_discover api_admin api_rooms api_room_mod api_account
 
 # Arayüz testleri dörderli gruplar halinde; her biri kendi tarayıcı portunu kullanır.
 all4() {

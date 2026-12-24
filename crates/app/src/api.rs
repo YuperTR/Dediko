@@ -532,3 +532,11 @@ pub async fn end_other_sessions() -> ApiResult<()> {
 pub async fn admin_reset_password(id: Uuid) -> ApiResult<shared::TempPassword> {
     send(request(Method::POST, &format!("/admin/users/{id}/password"))).await
 }
+
+pub async fn voice_silence(room: Uuid, conn: u64, on: bool) -> ApiResult<()> {
+    send_empty(request(Method::PUT, &format!("/voice/{room}/members/{conn}/silence")).json(&shared::VoiceSilence { on })).await
+}
+
+pub async fn voice_disconnect(room: Uuid, conn: u64) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/voice/{room}/members/{conn}"))).await
+}

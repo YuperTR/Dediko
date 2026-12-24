@@ -41,6 +41,8 @@ pub fn DeviceSettings(#[props(default)] in_call: bool) -> Element {
     let mut error = use_signal(|| None::<&'static str>);
 
     let engine: Eval = use_hook(|| document::eval(DEVICES_JS));
+    // Gürültü engelleme: bu bilgisayara özel, varsayılan açık.
+    let mut noise = use_signal(|| crate::layouts::local_get("dediko-noise").as_deref() != Some("off"));
     use_future(move || async move {
         let mut engine = engine;
         while let Ok(report) = engine.recv::<Report>().await {
@@ -95,6 +97,18 @@ pub fn DeviceSettings(#[props(default)] in_call: bool) -> Element {
                     span { style: "width: {(level() * 100.0).round()}%" } }
             }
             if mic_test() { small { class: "muted", {ts!("Konuş; çubuk hareket ediyorsa mikrofonun çalışıyor.", "Speak; if the bar moves, your microphone works.")} } }
+            label { class: "switch-row",
+                input { r#type: "checkbox", checked: noise(), onchange: move |e| {
+                    let on = e.checked();
+                    noise.set(on);
+                    crate::layouts::local_set("dediko-noise", if on { "on" } else { "off" });
+                    // Süren arama ya da odada mikrofon yeni ayarla yeniden açılır.
+                    let mic = devices.peek().mic.clone();
+                    super::call::use_device("audio", &mic);
+                } }
+                span { {ts!("Gürültü engelleme", "Noise suppression")}
+                    small { class: "muted", {ts!("Klavye, fan gibi arka plan seslerini azaltır. Müzik çalarken kapatabilirsin.", "Reduces background noise like keyboards and fans. Turn it off when playing music.")} } }
+            }
         }
         section { class: "card",
             h3 { {ts!("Kamera", "Camera")} }

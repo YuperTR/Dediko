@@ -875,3 +875,14 @@ img.sticker { display: block; width: 150px; height: 150px; margin: .2rem 0; user
 .session-row.current { border-color: var(--accent); }
 .admin-actions { display: flex; gap: .4rem; justify-content: flex-end; flex-wrap: wrap; }
 .temp-password { display: inline-block; font-size: 1.25rem; letter-spacing: .08em; padding: .4rem .7rem; border-radius: 8px; background: var(--surface-2); user-select: all; }
+.voice-tile-tools { position: absolute; top: .4rem; right: .4rem; z-index: 3; display: flex; align-items: center; gap: .25rem; padding: .2rem .35rem; border-radius: 8px; background: rgb(0 0 0 / .6); color: #fff; opacity: 0; transition: opacity .15s; }
+.voice-tile:hover .voice-tile-tools, .voice-tile:focus-within .voice-tile-tools { opacity: 1; }
+.voice-tile-tools .icon-button { color: #fff; width: 28px; height: 28px; }
+.voice-tile-tools .icon-button.danger { color: #ff8a8a; }
+label.voice-volume { flex-direction: row; align-items: center; gap: .3rem; font-weight: 400; }
+.voice-volume input { width: 80px; accent-color: #2b9a63; }
+.silenced { color: var(--err); display: inline-flex; }
+label.switch-row { flex-direction: row; align-items: flex-start; gap: .6rem; margin-top: .8rem; cursor: pointer; }
+.switch-row input { margin-top: .2rem; }
+.switch-row span { display: grid; gap: .1rem; }
+@media (hover: none) { .voice-tile-tools { opacity: 1; } }

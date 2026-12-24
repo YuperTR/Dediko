@@ -170,6 +170,26 @@ fn channel_id(channel: &Option<Channel>) -> Option<Uuid> {
 }
 
 /// Ekran telefon genişliğinde mi (düzenlerin tek panel gösterdiği genişlik)?
+/// Bu tarayıcıda saklanan küçük bir ayar.
+pub fn local_get(key: &str) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::eval(&format!("localStorage.getItem({key:?})")).ok().and_then(|v| v.as_string())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = key;
+        None
+    }
+}
+
+pub fn local_set(key: &str, value: &str) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = js_sys::eval(&format!("localStorage.setItem({key:?}, {value:?})"));
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (key, value);
+}
+
 pub fn narrow_screen() -> bool {
     js_sys::eval("innerWidth <= 720").ok().and_then(|v| v.as_bool()).unwrap_or(false)
 }

@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 26. günün sonu. Sırada 27 (sesli oda yetkileri), sonra teslim.
+> Son güncelleme: 27. günün sonu. Plandaki bütün günler bitti; sırada teslim.
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -41,7 +41,7 @@
 | 24 | ✅ | Grup araması: sesli kanalda ve grup sohbetinde kamera ve ekran, bas-konuş (V) |
 | 25 | ✅ | Kapanış: Chromium'da gerçek kullanıcı gibi deneme (eklentiyle), orta genişlikte yazma kutusu düzeltmesi, boş veritabanında kurulum provası |
 | 26 | ✅ | Hesap güvenliği: şifre değiştirme, yöneticinin şifre sıfırlaması, açık oturumlar, giriş denemesi sınırı |
-| **27** | **sıradaki** | **Sesli oda yetkileri: atılan odadan düşer, susturma ve odadan çıkarma, kişi bazında ses, gürültü engelleme ayarı |
+| 27 | ✅ | Sesli oda yetkileri: atılan odadan düşer, susturma ve odadan çıkarma, kişi bazında ses, gürültü engelleme ayarı |
 
 15-25. günlerin ayrıntısı [PROJE.md](PROJE.md)'nin 8. bölümünde. Üç düzen de telefon genişliğine uyuyor.
 
@@ -112,6 +112,7 @@ crates/
 - **Arama** ([crates/app/src/pages/call.rs](crates/app/src/pages/call.rs), [crates/app/assets/call.js](crates/app/assets/call.js)): kararlar Rust'ta, WebRTC'ye dokunan küçük kısım JS'te. Ses ve görüntü tarayıcılar arasında doğrudan akar; sunucu sadece sinyalleri taşır (`POST /api/calls/{sohbet}`, `ServerEvent::Call`), hiçbir şey saklamaz. Sadece birebir sohbette. STUN/TURN sunucusu tanımlı değil: aynı bilgisayarda ve aynı yerel ağda çalışır, internet üzerinden çalışması 2. dönemde yayınla birlikte eklenecek. Tarayıcı kamera ve mikrofonu sadece `localhost` ya da HTTPS'te açar.
 - **Ekran paylaşımı**: ses, kamera ve ekran için üç yol arama kurulurken baştan açılır; sonradan açıp kapatmak yeniden anlaşma gerektirmez. Kamera ve ekran birlikte açık kalabilir. Bilgisayarın sesi paylaşılmaz.
 - **Sesli odalar** ([crates/server/src/routes/voice.rs](crates/server/src/routes/voice.rs), [crates/app/src/pages/rooms.rs](crates/app/src/pages/rooms.rs), [crates/app/assets/room.js](crates/app/assets/room.js)): oda ya bir sesli kanal ya da bir grup sohbetidir (birebir sohbette arama var). Kim hangi odada, sadece sunucunun belleğinde (`Hub::voice`) durur; veritabanında tablo yok, sunucu kapanınca odalar boşalır. Odadaki her kişi bir WebSocket bağlantısıdır: numarası `Ready { conn }` ile gelir, bağlantı kopunca kişi odadan çıkar (sayfayı yenileyen de çıkar). Her katılımcı diğerleriyle ayrı bağlantı kurar (en fazla 8 kişi, `VOICE_ROOM_MAX`); teklifi numarası büyük olan taraf gönderir. Konuşan kişi ses yüksekliğinden bulunur. Bas-konuş tercihi `localStorage`'da (`dediko-ptt`), tuşu V; yazı kutusundayken sayılmaz. Birebir aramadayken odaya girilmez, aramaya geçen odadan çıkar.
+- **Sesli oda yetkileri** (`routes/voice.rs`: `evict`, `silence`, `disconnect`): sunucudan atılan, yasaklanan, ayrılan ya da gruptan çıkarılan kişi o yerin odalarından çıkarılır; silinen kanalın ve sunucunun odası kapanır. Susturma (`VoiceMember.silenced`) sunucuda "Üyeleri sustur" izniyle (rol sırası kuralı `moderation::check_target`), grupta yalnız grubu yöneten kişiyle yapılır; susturulanın mikrofonu sunucuda da kapalı tutulur, motor (`room.js`) da açmaz. Kişi bazında ses seviyesi ve gürültü engelleme yalnız o tarayıcıda (`localStorage`: `dediko-vol-<kullanıcı>`, `dediko-noise`).
 - **Hesap güvenliği** ([crates/server/src/auth/limit.rs](crates/server/src/auth/limit.rs), `routes/users.rs`, `routes/admin.rs`): şifre değişince diğer oturumlar silinir ve açık sekmeleri kapanır. Açık oturumlar `sessions` tablosundan (cihaz bilgisi giriş anındaki tarayıcı kimliğinden, `shared::device_label`). Giriş denemesi sınırı hesaba göre sayılır (kullanıcı adı ve e-posta aynı sayaca gider): 10 dakikada 5 hata olunca 10 dakika beklenir; sayaç bellekte, sunucu yeniden başlarsa sıfırlanır. "Şifremi unuttum" e-posta servisi gerektirdiği için yok; yerine yönetici panelinden 12 karakterlik geçici şifre verilir (bir kez gösterilir, kişinin bütün oturumları kapanır).
 - **Mikrofon ve kamera seçimi** ([crates/app/src/pages/devices.rs](crates/app/src/pages/devices.rs), [crates/app/assets/devices.js](crates/app/assets/devices.js)): bilgisayara özel olduğu için hesapta değil `localStorage`'da durur; arama ve sesli mesaj aynı seçimi okur.
 - **Sesli mesaj** ([crates/app/src/pages/voice.rs](crates/app/src/pages/voice.rs), [crates/app/assets/voice.js](crates/app/assets/voice.js)): sıradan bir ses eki, ayrıca süresi ve dalga biçimi var (`Attachment.voice`). İkisini kaydeden tarayıcı ölçer; sunucu sadece biçimini denetler. En fazla 10 dakika. Kaydedilen dosyada konum dizini olmadığı için Firefox onu ileri saramaz; oynatırken WAV'a çevrilir ([crates/app/assets/voice-player.js](crates/app/assets/voice-player.js)).

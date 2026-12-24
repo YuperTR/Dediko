@@ -77,6 +77,9 @@ try {
     const chosen = await a.js(`document.querySelector('.device-select select').value`); if (!chosen) fail('aramadaki seçim saklanmamış');
     await a.click('Denemeyi bitir'); await a.click('Mikrofonu dene'); await a.select('.device-select select', ''); await a.until(`localStorage.getItem('dediko-mic') === null`, 'varsayılana döner');
     await a.click('Denemeyi bitir'); await a.js(`localStorage.setItem('dediko-mic', 'cikarilmis-aygit')`); await a.click('Mikrofonu dene'); await a.until(`parseFloat(document.querySelector('.mic-level span').style.width) > 0`, 'çıkarılmış aygıt yerine varsayılan');
+    await a.until(`document.querySelector('.switch-row input').checked`, 'gürültü engelleme varsayılan açık');
+    await a.clickSel('.switch-row input'); await a.until(`localStorage.getItem('dediko-noise') === 'off'`, 'gürültü engelleme kapanır');
+    await a.shot('arama-13-gurultu'); await a.clickSel('.switch-row input'); await a.until(`localStorage.getItem('dediko-noise') === 'on'`, 'tekrar açılır');
     await a.click('Profil'); await a.until(`!document.getElementById('device-preview')`, 'sekme değişir'); }, a);
   for (const p of [a, b, c]) if (p.logs.length) fail(`[${p.name}] konsol: ` + p.logs.join(' | '));
   console.log('\nHepsi geçti');

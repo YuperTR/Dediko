@@ -71,6 +71,15 @@ pub struct VoiceMember {
     pub mic: bool,
     pub camera: bool,
     pub screen: bool,
+    /// Yetkili odada susturdu: mikrofonunu kendisi açamaz.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silenced: bool,
+}
+
+/// `PUT /api/voice/{room}/members/{conn}/silence`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceSilence {
+    pub on: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

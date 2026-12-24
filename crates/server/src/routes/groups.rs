@@ -151,6 +151,7 @@ pub async fn remove(State(state): State<AppState>, auth: AuthUser, Path((id, use
     }
     tx.commit().await?;
     state.hub.send_to_user(user, &ServerEvent::ConversationRemoved { conversation_id: group.id });
+    super::voice::left_group(&state, id, user).await;
     send_conversation(&state, id, &rest).await?;
     Ok(StatusCode::NO_CONTENT)
 }

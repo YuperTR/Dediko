@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// İşlemi yapanın izni var mı ve hedeften üstte mi? `true`: hedef şu an üye.
-async fn check_target(state: &AppState, server_id: Uuid, actor: Uuid, target: Uuid, perm: Perm) -> AppResult<(Access, bool)> {
+pub(super) async fn check_target(state: &AppState, server_id: Uuid, actor: Uuid, target: Uuid, perm: Perm) -> AppResult<(Access, bool)> {
     let access = Access::require(&state.db, server_id, actor, perm).await?;
     if actor == target {
         return Err(AppError::bad_request("self", ts!("Bunu kendine yapamazsın.", "You can't do that to yourself.")));
@@ -46,6 +46,7 @@ async fn remove_member(state: &AppState, server_id: Uuid, user_id: Uuid) -> AppR
         .await?;
     state.hub.send_to_user(user_id, &ServerEvent::ServerRemoved { server_id });
     state.hub.send_to_server(&state.db, server_id, &ServerEvent::MemberLeft { server_id, user_id }).await;
+    super::voice::left_server(state, server_id, user_id).await;
     Ok(())
 }
 

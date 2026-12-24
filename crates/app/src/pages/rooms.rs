@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use dioxus::{core::spawn_forever, document::Eval, prelude::*};
 use serde::Deserialize;
-use shared::{CallSignal, PublicUser, VOICE_ROOM_MAX, VoiceJoin, VoiceMedia, VoiceMember, VoiceRoom, VoiceSignal, t, ts};
+use shared::{CallSignal, Perm, PublicUser, VOICE_ROOM_MAX, VoiceJoin, VoiceMedia, VoiceMember, VoiceRoom, VoiceSignal, t, ts};
 use uuid::Uuid;
 
 use crate::{
@@ -32,6 +32,8 @@ struct Joined {
     held: bool,
     /// Sunucu beni odaya aldı.
     confirmed: bool,
+    /// Yetkili beni odada susturdu.
+    silenced: bool,
 }
 
 /// Odalar: oda id → katılanlar. Boşalan oda silinir.
@@ -112,7 +114,7 @@ pub fn join(room: Uuid, server_id: Option<Uuid>, video: bool) {
     }
     leave();
     *ERROR.write() = None;
-    *JOINED.write() = Some(Joined { room, server_id, mic: true, camera: video, screen: false, can_share: false, ptt: false, held: false, confirmed: false });
+    *JOINED.write() = Some(Joined { room, server_id, mic: true, camera: video, screen: false, can_share: false, ptt: false, held: false, confirmed: false, silenced: false });
     run_engine(room, video);
 }
 
@@ -203,8 +205,46 @@ fn run_engine(room: Uuid, video: bool) {
 /// Motora odadaki diğer kişileri söyler.
 fn tell_peers(room: &VoiceRoom) {
     let me = *CONN.peek();
-    let list: Vec<u64> = room.members.iter().map(|m| m.conn).filter(|c| *c != me).collect();
+    let list: Vec<_> = room.members.iter().filter(|m| m.conn != me).map(|m| serde_json::json!({ "conn": m.conn, "user": m.user_id })).collect();
     tell(serde_json::json!({ "t": "peers", "list": list }));
+}
+
+/// Oda artık yok ya da oraya erişimim kalmadı (sunucudan atıldım, kanal silindi...).
+pub fn room_gone(pick: impl Fn(Uuid, Option<Uuid>) -> bool) {
+    if let Some(j) = JOINED.peek().clone() {
+        if pick(j.room, j.server_id) {
+            leave();
+        }
+    }
+    if ROOMS.peek().iter().any(|(id, r)| pick(*id, r.server_id)) {
+        ROOMS.write().retain(|id, r| !pick(*id, r.server_id));
+    }
+}
+
+/// Kişinin sesi bu bilgisayarda (0-100).
+fn volume_of(user: Uuid) -> u32 {
+    crate::layouts::local_get(&format!("dediko-vol-{user}")).and_then(|v| v.parse::<f64>().ok()).map_or(100, |v| (v * 100.0).round() as u32)
+}
+
+/// Odadakilere yetkili işlemi yapabilir miyim? Sunucuda "Üyeleri sustur" izni, grupta grubu yönetmek.
+fn can_moderate(store: Store, room: Uuid, server_id: Option<Uuid>) -> bool {
+    match server_id {
+        Some(s) => store.rights(s).can(Perm::MuteMembers),
+        None => {
+            let me = store.session.peek().me().map(|m| m.id);
+            store.conversations.read().iter().any(|c| c.id == room && Some(c.owner_id) == me)
+        }
+    }
+}
+
+fn moderate(room: Uuid, conn: u64, action: &'static str) {
+    spawn_forever(async move {
+        let res = match action {
+            "kick" => api::voice_disconnect(room, conn).await,
+            on => api::voice_silence(room, conn, on == "silence").await,
+        };
+        *ERROR.write() = res.err().map(|e| e.to_string());
+    });
 }
 
 /// WebSocket bağlandı (ya da koptuktan sonra yeniden bağlandı).
@@ -236,7 +276,17 @@ pub fn on_state(room: VoiceRoom) {
     let me = *CONN.peek();
     FRESH.write().insert(room.room);
     if joined_room() == Some(room.room) {
-        if room.members.iter().any(|m| m.conn == me) {
+        if let Some(mine) = room.members.iter().find(|m| m.conn == me) {
+            let silenced = mine.silenced;
+            let was = JOINED.peek().as_ref().is_some_and(|j| j.silenced);
+            if was != silenced {
+                if let Some(j) = JOINED.write().as_mut() {
+                    j.silenced = silenced;
+                }
+            }
+            if silenced != was {
+                tell(serde_json::json!({ "t": "silence", "on": silenced }));
+            }
             tell_peers(&room);
         } else if JOINED.peek().as_ref().is_some_and(|j| j.confirmed) {
             // Başka sekmemden girdim ya da odadan çıkarıldım.
@@ -316,7 +366,8 @@ pub fn VoiceMembers(room: Uuid, server_id: Option<Uuid>) -> Element {
                         span { class: "ellipsis", {p.name().to_string()} }
                         if m.screen { span { class: "live-badge", title: ts!("Ekran paylaşıyor", "Sharing screen"), {ts!("CANLI", "LIVE")} } }
                         if m.camera { span { class: "muted", title: ts!("Kamera açık", "Camera on"), Icon { glyph: Glyph::Camera, size: 14 } } }
-                        if !m.mic { span { class: "muted", title: ts!("Mikrofon kapalı", "Muted"), Icon { glyph: Glyph::MicOff, size: 14 } } }
+                        if m.silenced { span { class: "silenced", title: ts!("Yetkili susturdu", "Muted by a moderator"), Icon { glyph: Glyph::MicOff, size: 14 } } }
+                        else if !m.mic { span { class: "muted", title: ts!("Mikrofon kapalı", "Muted"), Icon { glyph: Glyph::MicOff, size: 14 } } }
                     }
                 }
             }
@@ -334,6 +385,7 @@ pub fn VoiceStage(room: Uuid, server_id: Option<Uuid>, #[props(default)] compact
     let me = *CONN.read();
     let my_id = store.session.read().me().map(|m| m.id);
     let full = !here && list.iter().filter(|m| my_id != Some(m.user_id)).count() >= VOICE_ROOM_MAX;
+    let can_mod = can_moderate(store, room, server_id);
     // Kutular yeniden çizilince görüntüler bağlansın.
     use_effect(move || {
         let _ = ROOMS.read();
@@ -348,7 +400,7 @@ pub fn VoiceStage(room: Uuid, server_id: Option<Uuid>, #[props(default)] compact
                 div { class: "voice-tiles",
                     for m in list.clone() {
                         if let Some(p) = person(store, server_id, room, m.user_id) {
-                            VoiceTile { key: "{m.conn}", member: m.clone(), user: p, speaking: speaking.contains(&m.conn), mine: m.conn == me, live: here }
+                            VoiceTile { key: "{m.conn}", member: m.clone(), user: p, speaking: speaking.contains(&m.conn), mine: m.conn == me, live: here, room, can_mod }
                         }
                     }
                 }
@@ -370,7 +422,9 @@ pub fn VoiceStage(room: Uuid, server_id: Option<Uuid>, #[props(default)] compact
 }
 
 #[component]
-fn VoiceTile(member: VoiceMember, user: PublicUser, speaking: bool, mine: bool, live: bool) -> Element {
+fn VoiceTile(member: VoiceMember, user: PublicUser, speaking: bool, mine: bool, live: bool, room: Uuid, can_mod: bool) -> Element {
+    let mut vol = use_signal(|| volume_of(user.id));
+    let uid = user.id;
     let name = user.name().to_string();
     let mut class = String::from("voice-tile");
     if speaking {
@@ -391,8 +445,29 @@ fn VoiceTile(member: VoiceMember, user: PublicUser, speaking: bool, mine: bool, 
                 div { class: "voice-avatar", Avatar { name: name.clone(), url: user.avatar_url.clone(), size: 64 } }
             }
             div { class: "voice-label",
-                if !member.mic { Icon { glyph: Glyph::MicOff, size: 14 } }
+                if member.silenced { span { class: "silenced", title: ts!("Yetkili susturdu", "Muted by a moderator"), Icon { glyph: Glyph::MicOff, size: 14 } } }
+                else if !member.mic { Icon { glyph: Glyph::MicOff, size: 14 } }
                 span { class: "ellipsis", if mine { {t!("{name} (sen)", "{name} (you)")} } else { "{name}" } }
+            }
+            if live && !mine {
+                div { class: "voice-tile-tools",
+                    label { class: "voice-volume", title: t!("{name} kişisinin sesi: %{0}", "{name}'s volume: {0}%", vol()),
+                        Icon { glyph: Glyph::Speaker, size: 14 }
+                        input { r#type: "range", min: "0", max: "100", step: "5", value: "{vol}", aria_label: t!("{name} kişisinin sesi", "{name}'s volume"),
+                            oninput: move |e| {
+                                let v: u32 = e.value().parse().unwrap_or(100);
+                                vol.set(v);
+                                tell(serde_json::json!({ "t": "volume", "user": uid, "value": v as f64 / 100.0 }));
+                            } }
+                    }
+                    if can_mod {
+                        button { class: "icon-button", title: if member.silenced { ts!("Susturmayı kaldır", "Unmute") } else { ts!("Odada sustur", "Mute in room") },
+                            onclick: move |_| moderate(room, conn, if member.silenced { "unsilence" } else { "silence" }),
+                            Icon { glyph: if member.silenced { Glyph::Mic } else { Glyph::MicOff }, size: 16 } }
+                        button { class: "icon-button danger", title: ts!("Odadan çıkar", "Remove from room"), onclick: move |_| moderate(room, conn, "kick"),
+                            Icon { glyph: Glyph::PhoneDown, size: 16 } }
+                    }
+                }
             }
         }
     }
@@ -418,8 +493,8 @@ pub fn VoiceBar() -> Element {
                 }
             }
             div { class: "voice-controls",
-                button { class: if j.mic { "icon-button" } else { "icon-button off" }, aria_pressed: !j.mic,
-                    title: if j.mic { ts!("Mikrofonu kapat", "Mute") } else { ts!("Mikrofonu aç", "Unmute") },
+                button { class: if j.mic { "icon-button" } else { "icon-button off" }, aria_pressed: !j.mic, disabled: j.silenced,
+                    title: if j.silenced { ts!("Yetkili seni odada susturdu", "A moderator muted you in this room") } else if j.mic { ts!("Mikrofonu kapat", "Mute") } else { ts!("Mikrofonu aç", "Unmute") },
                     onclick: move |_| tell(serde_json::json!({ "t": "mic", "on": !j.mic })),
                     Icon { glyph: if j.mic { Glyph::Mic } else { Glyph::MicOff } } }
                 button { class: if j.camera { "icon-button on" } else { "icon-button" }, aria_pressed: j.camera,

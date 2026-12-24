@@ -28,7 +28,7 @@ const CHOICE = { audio: 'dediko-mic', video: 'dediko-camera' }; // seçen: devic
 // Chromium mikrofonda `ideal` tercihini yok sayar; `exact` istenir, aygıt çıkarılmışsa varsayılana dönülür.
 const open = async (kind, id = localStorage.getItem(CHOICE[kind])) => {
   try {
-    const ask = device => navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio: { echoCancellation: true, noiseSuppression: true, ...device } } : { video: { width: { ideal: 1280 }, height: { ideal: 720 }, ...device } });
+    const ask = device => navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio: { echoCancellation: true, noiseSuppression: localStorage.getItem('dediko-noise') !== 'off', ...device } } : { video: { width: { ideal: 1280 }, height: { ideal: 720 }, ...device } });
     const s = id ? await ask({ deviceId: { exact: id } }).catch(e => e.name === 'OverconstrainedError' ? ask() : Promise.reject(e)) : await ask();
     const t = s.getTracks()[0];
     if (closed) { t.stop(); return false; }

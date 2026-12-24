@@ -65,6 +65,27 @@ try {
     await b.c.cmd('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86 });
     await b.until(`!window.__dedikoRoom.live()`, 'bırakınca susar');
     await b.clickSel('.voice-bar .ptt'); await b.until(`window.__dedikoRoom.live()`, 'bas-konuş kapanınca açık'); }, b);
+  await step('A, Bora\'nın sesini kısar (yalnız kendi bilgisayarında)', async () => {
+    await a.js(`(() => { const t = ${tileOf(a, 'Bora')}; t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      const r = t.querySelector('.voice-volume input'); r.value = '30'; r.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await a.until(`localStorage.getItem('dediko-vol-${ub.id}') === '0.3'`, 'ses ayarı saklanır');
+    await a.until(`[...window.__dedikoRoom.peers.values()].filter(p => Math.abs(p.audio.volume - 0.3) < 0.01).length === 1`, 'yalnız Bora kısılır');
+    await a.shot('oda-09-ses-seviyesi'); }, a);
+  await step('Sahip Cem\'i odada susturur; Cem mikrofonunu açamaz', async () => {
+    await a.js(`${tileOf(a, 'Cem')}.querySelector('[title="Odada sustur"]').click()`);
+    await c.until(`document.querySelector('.voice-bar [title="Yetkili seni odada susturdu"]')?.disabled`, 'Cem\'in düğmesi kilitlenir');
+    await c.until(`!window.__dedikoRoom.live()`, 'Cem\'in sesi gitmez');
+    await b.until(`${tileOf(b, 'Cem')}?.querySelector('.silenced')`, 'Bora susturulduğunu görür');
+    await c.shot('oda-10-susturuldu-calisma'); await b.shot('oda-10-susturuldu-sohbet');
+    await a.js(`${tileOf(a, 'Cem')}.querySelector('[title="Susturmayı kaldır"]').click()`);
+    await c.clickSel('.voice-bar [title="Mikrofonu aç"]'); await c.until(`window.__dedikoRoom.live()`, 'susturma kalkınca konuşur'); }, c);
+  await step('Sahip Bora\'yı odadan çıkarır; Bora tekrar girer', async () => {
+    await a.js(`${tileOf(a, 'Bora')}.querySelector('[title="Odadan çıkar"]').click()`);
+    await b.until(`!document.querySelector('.voice-bar')`, 'Bora\'nın alt çubuğu kapanır');
+    await tiles(a, 2); await tiles(c, 2);
+    await b.click('Odaya katıl', '.voice-join button'); for (const p of [a, b, c]) { await tiles(p, 3); await connected(p, 2); } }, b);
+  await step('Düz üye Bora\'da yetkili düğmeleri yok', async () => {
+    await b.until(`document.querySelectorAll('.voice-volume').length === 2 && !document.querySelector('[title="Odada sustur"]')`, 'yalnız ses ayarı'); }, b);
   await step('Oda değiştirmeden gezinilir; A çıkınca diğerleri görür', async () => {
     await a.clickSel(`.channel-sidebar a[href$="/channels/${srv.channels[0].id}"]`); await a.waitFor('.composer textarea'); await a.waitFor('.voice-bar'); await sleep(1000); await connected(a, 2);
     await a.shot('oda-08-gezinirken-sunucu');

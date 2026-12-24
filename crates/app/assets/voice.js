@@ -10,7 +10,7 @@ try {
   const mic = localStorage.getItem('dediko-mic'); // seçen: devices.js
   try {
     // `ideal` yetmez, nedeni call.js'te.
-    const ask = device => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, ...device } });
+    const ask = device => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: localStorage.getItem('dediko-noise') !== 'off', ...device } });
     stream = mic ? await ask({ deviceId: { exact: mic } }).catch(e => e.name === 'OverconstrainedError' ? ask() : Promise.reject(e)) : await ask();
   } catch (e) { say('denied', { blocked: e?.name === 'NotAllowedError' }); return; }
   const type = TYPES.find(t => MediaRecorder.isTypeSupported(t)) ?? '';

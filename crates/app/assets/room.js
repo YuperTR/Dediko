@@ -7,12 +7,16 @@ const say = (t, data = {}) => dioxus.send({ t, ...data });
 const SLOTS = ['audio', 'video', 'screen'], CHOICE = { audio: 'dediko-mic', video: 'dediko-camera' };
 const tracks = {}, local = new MediaStream(), localScreen = new MediaStream();
 const peers = new Map(); // conn → { pc, cam, screen, audio, waiting }
+const users = new Map(); // conn → kullanıcı id (ses seviyesi kişiye göre saklanır)
+// Kişinin sesi bu bilgisayarda ne kadar açık (0-1).
+const volume = conn => { const p = peers.get(conn), v = Number(localStorage.getItem('dediko-vol-' + users.get(conn)) ?? 1); if (p) p.audio.volume = Math.min(1, Math.max(0, isNaN(v) ? 1 : v)); };
 let closed = false, picking = false, micOn = true;
 let ptt = localStorage.getItem('dediko-ptt') === '1', held = false;
+let silenced = false; // yetkili susturdu: mikrofon açılamaz
 
 const track = kind => tracks[kind] ?? null;
 // Bas-konuş açıksa mikrofon yalnız tuş basılıyken gider.
-const live = () => micOn && (!ptt || held);
+const live = () => micOn && !silenced && (!ptt || held);
 const applyMic = () => { const t = track('audio'); if (t) t.enabled = live(); };
 const report = () => say('media', { mic: micOn, camera: !!track('video'), screen: !!track('screen'), ptt, can_share: !!navigator.mediaDevices?.getDisplayMedia });
 
@@ -26,7 +30,7 @@ const timer = setInterval(attach, 700);
 
 const open = async (kind, id = localStorage.getItem(CHOICE[kind])) => {
   try {
-    const ask = d => navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio: { echoCancellation: true, noiseSuppression: true, ...d } } : { video: { width: { ideal: 640 }, height: { ideal: 360 }, ...d } });
+    const ask = d => navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio: { echoCancellation: true, noiseSuppression: localStorage.getItem('dediko-noise') !== 'off', ...d } } : { video: { width: { ideal: 640 }, height: { ideal: 360 }, ...d } });
     const s = id ? await ask({ deviceId: { exact: id } }).catch(e => e.name === 'OverconstrainedError' ? ask() : Promise.reject(e)) : await ask();
     const t = s.getTracks()[0];
     if (closed) { t.stop(); return false; }
@@ -94,7 +98,7 @@ const peer = conn => {
   peers.set(conn, p);
   pc.ontrack = e => {
     const i = pc.getTransceivers().indexOf(e.transceiver);
-    if (i === 0) { const s = new MediaStream([e.track]); p.audio.srcObject = s; p.audio.play().catch(() => {}); watch(conn, s); }
+    if (i === 0) { const s = new MediaStream([e.track]); p.audio.srcObject = s; volume(conn); p.audio.play().catch(() => {}); watch(conn, s); }
     else (i === 2 ? p.screen : p.cam).addTrack(e.track);
     attach();
   };
@@ -129,8 +133,10 @@ try {
     if (m.t === 'close') break;
     try {
       if (m.t === 'peers') {
-        for (const conn of [...peers.keys()]) if (!m.list.includes(conn)) forget(conn);
-        for (const conn of m.list) {
+        for (const { conn, user } of m.list) { users.set(conn, user); volume(conn); }
+        const conns = m.list.map(x => x.conn);
+        for (const conn of [...peers.keys()]) if (!conns.includes(conn)) forget(conn);
+        for (const conn of conns) {
           if (peers.has(conn) || conn > me) continue; // büyük numaralı taraf teklif eder
           const p = peer(conn);
           for (const kind of SLOTS) p.pc.addTransceiver(track(kind) ?? (kind === 'audio' ? 'audio' : 'video'), { direction: 'sendrecv' });
@@ -146,7 +152,10 @@ try {
       } else if (m.t === 'ice') {
         const p = peers.get(m.from) ?? peer(m.from), c = JSON.parse(m.data);
         if (p.pc.remoteDescription) await p.pc.addIceCandidate(c).catch(() => {}); else p.waiting.push(c);
+      } else if (m.t === 'silence') {
+        silenced = m.on; if (silenced) micOn = false; applyMic(); report();
       } else if (m.t === 'mic') {
+        if (silenced && m.on) { report(); continue; }
         if (m.on && !track('audio')) await open('audio');
         micOn = m.on && !!track('audio'); applyMic(); report();
       } else if (m.t === 'camera') {
@@ -158,6 +167,9 @@ try {
         ptt = m.on; localStorage.setItem('dediko-ptt', ptt ? '1' : '0'); held = false; applyMic(); report();
       } else if (m.t === 'device' && track(m.kind)) {
         await drop(m.kind); await open(m.kind, m.id); applyMic(); report();
+      } else if (m.t === 'volume') {
+        localStorage.setItem('dediko-vol-' + m.user, String(m.value));
+        for (const [conn, user] of users) if (user === m.user) volume(conn);
       } else if (m.t === 'attach') attach();
     } catch (e) { console.warn('sesli oda:', e); }
   }

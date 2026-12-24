@@ -999,6 +999,7 @@ impl Store {
             ServerEvent::RelationRemoved { user_id } => self.relations.write().retain(|r| r.user.id != user_id),
             ServerEvent::ConversationUpdated(c) => self.upsert_conversation(c),
             ServerEvent::ConversationRemoved { conversation_id } => {
+                crate::pages::rooms::room_gone(|room, _| room == conversation_id);
                 self.conversations.write().retain(|c| c.id != conversation_id);
                 self.messages.write().remove(&conversation_id);
                 self.unread.write().retain(|_, u| u.channel_id != conversation_id);
@@ -1046,6 +1047,7 @@ impl Store {
                 }
             }
             ServerEvent::ServerRemoved { server_id } => {
+                crate::pages::rooms::room_gone(|_, server| server == Some(server_id));
                 self.servers.write().retain(|s| s.id != server_id);
                 self.details.write().remove(&server_id);
                 self.members.write().remove(&server_id);
@@ -1084,6 +1086,7 @@ impl Store {
                 d.channels.sort_by_key(|c| c.position);
             }),
             ServerEvent::ChannelDeleted { server_id, channel_id } => {
+                crate::pages::rooms::room_gone(|room, _| room == channel_id);
                 self.with_detail(server_id, |d| d.channels.retain(|c| c.id != channel_id));
                 self.messages.write().remove(&channel_id);
                 self.unread.write().retain(|_, u| u.channel_id != channel_id);

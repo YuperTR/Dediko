@@ -114,12 +114,61 @@ impl Hub {
         Some(room)
     }
 
+    /// Kişiyi `pick` ile seçilen odalardan çıkarır. Dönen: (oda, sunucu, çıkarılan bağlantılar).
+    pub fn voice_evict(&self, user: Uuid, pick: impl Fn(Uuid, Option<Uuid>) -> bool) -> Vec<(Uuid, Option<Uuid>, Vec<u64>)> {
+        let mut map = self.voice.lock().unwrap();
+        let mut out = vec![];
+        for (room, (server, members)) in map.iter_mut() {
+            if !pick(*room, *server) {
+                continue;
+            }
+            let conns: Vec<u64> = members.iter().filter(|m| m.user_id == user).map(|m| m.conn).collect();
+            if !conns.is_empty() {
+                members.retain(|m| m.user_id != user);
+                out.push((*room, *server, conns));
+            }
+        }
+        map.retain(|_, (_, m)| !m.is_empty());
+        out
+    }
+
+    /// Sunucu silindi: odaları da gider. Dönen: içlerindekiler.
+    pub fn voice_close_server(&self, server: Uuid) -> Vec<VoiceMember> {
+        let mut map = self.voice.lock().unwrap();
+        let mut out = vec![];
+        map.retain(|_, (s, members)| {
+            if *s == Some(server) {
+                out.append(members);
+                false
+            } else {
+                true
+            }
+        });
+        out
+    }
+
+    pub fn voice_close_room(&self, room: Uuid) {
+        self.voice.lock().unwrap().remove(&room);
+    }
+
+    /// Odadaki birini susturur ya da susturmasını kaldırır. Dönen: o kişi.
+    pub fn voice_silence(&self, room: Uuid, conn: u64, on: bool) -> Option<VoiceMember> {
+        let mut map = self.voice.lock().unwrap();
+        let m = map.get_mut(&room)?.1.iter_mut().find(|m| m.conn == conn)?;
+        m.silenced = on;
+        if on {
+            m.mic = false;
+        }
+        Some(m.clone())
+    }
+
     /// Mikrofon, kamera, ekran durumunu günceller. Dönen: odası.
     pub fn voice_media(&self, conn_id: u64, mic: bool, camera: bool, screen: bool) -> Option<Uuid> {
         let mut map = self.voice.lock().unwrap();
         for (room, (_, m)) in map.iter_mut() {
             if let Some(x) = m.iter_mut().find(|x| x.conn == conn_id) {
-                (x.mic, x.camera, x.screen) = (mic, camera, screen);
+                // Susturulan mikrofonunu açamaz.
+                (x.mic, x.camera, x.screen) = (mic && !x.silenced, camera, screen);
                 return Some(*room);
             }
         }
