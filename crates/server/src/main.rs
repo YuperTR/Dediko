@@ -37,6 +37,7 @@ async fn main() -> anyhow::Result<()> {
 
     lang::init();
     let config = config::Config::from_env()?;
+    routes::admin::init(config.admin_users.clone());
 
     let db = PgPoolOptions::new()
         .max_connections(10)

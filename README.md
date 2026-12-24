@@ -38,6 +38,10 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Gerçek zamanlı mesajlaşma ve mesaj geçmişi; bağlantı koparsa kendiliğinden yeniden bağlanma
 - Mesaj düzenleme, silme, yanıt, emoji tepkileri, @anma ve Markdown
 - Yanıt dizileri (thread): bir mesajın altında, yan panelde ayrı konuşma; takip etme, okunmamış sayısı ve bildirim
+- Denetim kaydı (kim ne yaptı) ve otomatik moderasyon: yasaklı kelime, bağlantı, anma sınırı ve spam engelleme
+- Keşfet: herkese açık sunuculara davetsiz katılma; hazır çıkartmalar
+- Yönetici paneli: uygulama geneli istatistikler, hesap askıya alma, sunucu silme (`ADMIN_USERS` ayarı)
+- Erişilebilirlik: yüksek kontrast tema, klavyeyle içeriğe atlama, ekran okuyucu desteği; üç düzen de telefona uyar
 - Sesli mesaj: kaydetme, göndermeden dinleme, hızlı oynatma
 - Resim, video ve dosya gönderme; sürükleyip bırakarak da eklenir
 - Mesaj arama, sabitleme, kaydetme ve iletme, anket, bağlantı önizlemesi
@@ -52,12 +56,12 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Düzeni kayıtta seçme, ayarlardan istediğin an değiştirme
 - Tarayıcı bildirimleri, sessize alma, "yazıyor" ve okundu bilgisi
 - Birebir sesli ve görüntülü arama; ekran paylaşımı, mikrofon ve kamera seçme
+- Sesli kanallar ve grup sohbetinde sesli oda (8 kişiye kadar): kimin içeride olduğu, konuşanın işareti, kamera, ekran paylaşımı ve bas-konuş (V)
 - Türkçe ve İngilizce arayüz, klavye kısayolları, hızlı geçiş (Ctrl+K)
 - Açık ve koyu tema, yazı boyutu ve sıkışık görünüm
 
 **Sırada**
 
-- Sesli kanallar ve grup araması
 - Masaüstü ve mobil uygulamalar
 
 ## Kurulum

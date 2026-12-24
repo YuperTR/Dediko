@@ -59,6 +59,9 @@ pub fn Shell() -> Element {
                 button { class: "rail-action", title: ts!("Sunucuya katıl", "Join a server"), onclick: move |_| show_join.set(true),
                     Icon { glyph: Glyph::Door, size: 22 }
                 }
+                Link { class: "rail-action", to: Route::DiscoverPage {}, title: ts!("Herkese açık sunucuları keşfet", "Explore public servers"),
+                    Icon { glyph: Glyph::Compass, size: 22 }
+                }
             }
             div { class: "shell-content",
                 if *store.connection.read() == Connection::Reconnecting {
@@ -92,6 +95,8 @@ pub fn ServerView(
                     Some(c) => rsx! {
                         div { key: "{c.id}", class: "channel-content",
                             header { class: "channel-header",
+                                // Sadece tek panel gösteren dar ekranlarda görünür.
+                                Link { class: "icon-button back-link", to: Route::ServerPage { id: server_id }, title: ts!("Kanallara dön", "Back to channels"), Icon { glyph: Glyph::Back } }
                                 Icon { glyph: channel_glyph(c.kind) }
                                 h2 { "{c.name}" }
                                 if let Some(topic) = &c.topic { span { class: "muted topic", title: "{topic}", "{topic}" } }

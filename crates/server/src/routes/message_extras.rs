@@ -7,7 +7,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use shared::{ChannelKind, FORWARD_MAX, ForwardMessage, Message, PINS_MAX, Perm, Poll, SEARCH_PAGE, SearchQuery, ServerEvent, Vote, search_key};
+use shared::{AuditAction, ChannelKind, FORWARD_MAX, ForwardMessage, Message, PINS_MAX, Perm, Poll, SEARCH_PAGE, SearchQuery, ServerEvent, Vote, search_key};
 use uuid::Uuid;
 
 use super::messages::{
@@ -47,6 +47,10 @@ async fn set_pin(state: &AppState, me: Uuid, id: Uuid, on: bool) -> AppResult<Js
             .bind(on)
             .execute(&state.db)
             .await?;
+        if let Place::Channel(channel, _) = &place {
+            let action = if on { AuditAction::MessagePinned } else { AuditAction::MessageUnpinned };
+            super::audit::log(state, channel.server_id, Some(me), action, Some(&format!("#{}", channel.name)), Some(row.author_id), None).await;
+        }
     }
     let message = load_one(state, id).await?;
     place.broadcast(state, &ServerEvent::MessageUpdated(message.clone())).await;
@@ -237,7 +241,7 @@ pub async fn forward(
             .await?;
             attachments.push(copy);
         }
-        let new = NewMessage { content: source.content.clone(), attachments, forwarded: true, ..Default::default() };
+        let new = NewMessage { content: source.content.clone(), attachments, forwarded: true, sticker: source.sticker.clone(), ..Default::default() };
         out.push(create_message(&state, me, &place, new).await?);
     }
     Ok((StatusCode::CREATED, Json(out)))

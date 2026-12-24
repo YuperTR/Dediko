@@ -9,7 +9,7 @@ use shared::{
 use crate::{
     Route, api,
     api::ApiResult,
-    components::{Avatar, ErrorBox, Glyph, LayoutPicker, local_time, presence_of, read_image},
+    components::{Avatar, ErrorBox, Glyph, Icon, LayoutPicker, local_time, presence_of, read_image},
     layouts::{SettingsFrame, SettingsTab},
     pages::{devices::DeviceSettings, notifications::NotificationSettings, shortcuts::ShortcutList},
     session::{Session, use_session},
@@ -78,7 +78,7 @@ pub fn Settings() -> Element {
                 Tab::Notifications => rsx! { NotificationSettings {} },
                 Tab::Media => rsx! { DeviceSettings {} },
                 Tab::Shortcuts => rsx! { section { class: "card", ShortcutList {} } },
-                Tab::Account => rsx! { AccountSettings {} DeleteAccountCard {} },
+                Tab::Account => rsx! { if me.is_admin { AdminCard {} } AccountSettings {} DeleteAccountCard {} },
             }
         }
     }
@@ -227,7 +227,7 @@ fn AppearanceSettings() -> Element {
                 for t in Theme::ALL.iter().copied() {
                     button { class: if settings.theme == t { "active" },
                         onclick: move |_| update(UpdateSettings { theme: Some(t), ..Default::default() }),
-                        match t { Theme::Light => ts!("Açık", "Light"), Theme::Dark => ts!("Koyu", "Dark") }
+                        match t { Theme::Light => ts!("Açık", "Light"), Theme::Dark => ts!("Koyu", "Dark"), Theme::Contrast => ts!("Yüksek kontrast", "High contrast") }
                     }
                 }
             }
@@ -379,6 +379,18 @@ fn DeleteAccountCard() -> Element {
             } else {
                 button { class: "danger", onclick: move |_| open.set(true), {t!("Hesabı sil...", "Delete account...")} }
             }
+        }
+    }
+}
+
+/// Yöneticiye panelin yolunu gösterir.
+#[component]
+fn AdminCard() -> Element {
+    rsx! {
+        section { class: "card",
+            h3 { {ts!("Yönetici paneli", "Admin panel")} }
+            p { class: "muted", {ts!("Bütün Dediko'nun istatistikleri; hesapları askıya alma ve sunucuları silme.", "Statistics for all of Dediko; suspend accounts and delete servers.")} }
+            Link { class: "button admin-link", to: Route::AdminPage {}, Icon { glyph: Glyph::Shield } {ts!("Paneli aç", "Open the panel")} }
         }
     }
 }

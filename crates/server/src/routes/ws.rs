@@ -28,9 +28,10 @@ async fn handle(socket: WebSocket, state: AppState, auth: AuthUser) {
     let (tx, mut rx) = mpsc::unbounded_channel::<Arc<str>>();
 
     // İlk olay: Ready. Hub'a kaydolmadan önce kuyruğa koyulur ki ilk o gitsin.
-    let ready = serde_json::to_string(&ServerEvent::Ready { me: user.to_me() }).unwrap_or_default();
+    let conn_id = state.hub.next_conn_id();
+    let ready = serde_json::to_string(&ServerEvent::Ready { me: user.to_me(), conn: conn_id }).unwrap_or_default();
     let _ = tx.send(ready.into());
-    let (conn_id, first) = state.hub.register(user.id, session_id, tx);
+    let first = state.hub.register(conn_id, user.id, session_id, tx);
     tracing::debug!(user = %user.username, conn_id, "WebSocket bağlandı");
     if first {
         broadcast_presence(&state, &user).await;
@@ -67,6 +68,7 @@ async fn handle(socket: WebSocket, state: AppState, auth: AuthUser) {
     writer.abort();
 
     let last = state.hub.unregister(user.id, conn_id);
+    super::voice::disconnected(&state, user.id, conn_id).await;
     tracing::debug!(user = %user.username, conn_id, "WebSocket kapandı");
     if last {
         // Durumu güncel haliyle yayınla (bu arada değişmiş olabilir).

@@ -26,6 +26,7 @@ pub struct UserRow {
     pub send_read_receipts: bool,
     pub notify_level: String,
     pub created_at: DateTime<Utc>,
+    pub suspended_at: Option<DateTime<Utc>>,
 }
 
 impl UserRow {
@@ -74,6 +75,7 @@ impl UserRow {
                 notify_level: NotifyLevel::parse(&self.notify_level).unwrap_or(NotifyLevel::All),
             },
             created_at: self.created_at,
+            is_admin: crate::routes::admin::is_admin(&self.username),
         }
     }
 

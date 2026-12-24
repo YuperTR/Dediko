@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use shared::{
+use shared::{AuditAction, 
     CATEGORY_NAME_MAX, CHANNEL_NAME_MAX, CHANNEL_TOPIC_MAX, Category, Channel, ChannelKind,
     CreateCategory, CreateChannel, Override, Perm, Permissions, ServerEvent, UpdateCategory, UpdateChannel, normalize_channel_name,
 };
@@ -146,6 +146,7 @@ pub async fn create_category(
             .fetch_one(&state.db)
             .await?;
     let category = row.into_api();
+    super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::CategoryCreated, Some(&category.name), None, None).await;
     state.hub.send_to_server(&state.db, server_id, &ServerEvent::CategoryCreated(category.clone())).await;
     Ok((StatusCode::CREATED, Json(category)))
 }
@@ -157,7 +158,7 @@ pub async fn update_category(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateCategory>,
 ) -> AppResult<Json<Category>> {
-    category_to_manage(&state, id, auth.user.id).await?;
+    let old = category_to_manage(&state, id, auth.user.id).await?;
     let name = req.name.as_deref().map(validate_category_name).transpose()?;
     let row: CategoryRow = sqlx::query_as(
         "UPDATE categories SET name = COALESCE($2, name), position = COALESCE($3, position)
@@ -169,6 +170,10 @@ pub async fn update_category(
     .fetch_one(&state.db)
     .await?;
     let category = row.into_api();
+    // Sürükleyip sıralamak kayda geçmez.
+    if category.name != old.name {
+        super::audit::log(&state, category.server_id, Some(auth.user.id), AuditAction::CategoryUpdated, Some(&category.name), None, Some(&old.name)).await;
+    }
     state.hub.send_to_server(&state.db, category.server_id, &ServerEvent::CategoryUpdated(category.clone())).await;
     Ok(Json(category))
 }
@@ -177,6 +182,7 @@ pub async fn update_category(
 pub async fn delete_category(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     let category = category_to_manage(&state, id, auth.user.id).await?;
     sqlx::query("DELETE FROM categories WHERE id = $1").bind(id).execute(&state.db).await?;
+    super::audit::log(&state, category.server_id, Some(auth.user.id), AuditAction::CategoryDeleted, Some(&category.name), None, None).await;
     // İstemci, bu kategorideki kanalları kendisi kategorisiz yapar (veritabanındaki ON DELETE SET NULL gibi).
     let event = ServerEvent::CategoryDeleted { server_id: category.server_id, category_id: id };
     state.hub.send_to_server(&state.db, category.server_id, &event).await;
@@ -230,6 +236,7 @@ pub async fn create_channel(
     .await?;
     save_overrides(&mut tx, channel.id, &channel.overrides).await?;
     tx.commit().await?;
+    super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::ChannelCreated, Some(&format!("#{}", channel.name)), None, None).await;
     send_to_viewers(&state, &access, &channel, &ServerEvent::ChannelCreated(channel.clone())).await?;
     Ok((StatusCode::CREATED, Json(channel)))
 }
@@ -277,6 +284,20 @@ pub async fn update_channel(
         save_overrides(&mut tx, id, &new.overrides).await?;
     }
     tx.commit().await?;
+    let changed: Vec<&str> = [
+        (new.name != old.name, "name"),
+        (new.topic != old.topic, "topic"),
+        (new.category_id != old.category_id, "category"),
+        (new.is_private != old.is_private, "private"),
+        (new.overrides != old.overrides, "permissions"),
+    ]
+    .into_iter()
+    .filter_map(|(c, k)| c.then_some(k))
+    .collect();
+    if !changed.is_empty() {
+        let target = format!("#{}", new.name);
+        super::audit::log(&state, old.server_id, Some(auth.user.id), AuditAction::ChannelUpdated, Some(&target), None, Some(&changed.join(","))).await;
+    }
     if new.is_private != old.is_private || new.overrides != old.overrides {
         // Kanalı görenler değişmiş olabilir.
         super::roles::sync_channels(&state, &access.server, None).await?;
@@ -290,6 +311,7 @@ pub async fn update_channel(
 pub async fn delete_channel(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     let (channel, access) = channel_to_manage(&state, id, auth.user.id).await?;
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(id).execute(&state.db).await?;
+    super::audit::log(&state, channel.server_id, Some(auth.user.id), AuditAction::ChannelDeleted, Some(&format!("#{}", channel.name)), None, None).await;
     let event = ServerEvent::ChannelDeleted { server_id: channel.server_id, channel_id: id };
     send_to_viewers(&state, &access, &channel, &event).await?;
     Ok(StatusCode::NO_CONTENT)

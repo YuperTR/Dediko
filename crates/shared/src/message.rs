@@ -66,6 +66,9 @@ pub struct Message {
     pub poll: Option<Poll>,
     /// Mesajdaki bağlantıların önizlemeleri; gönderildikten birkaç saniye sonra gelir.
     pub previews: Vec<LinkPreview>,
+    /// Hazır çıkartma (`STICKERS`'taki ad); doluysa metin boştur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sticker: Option<String>,
     /// Doluysa mesaj bir yanıt dizisinde: dizinin başladığı mesaj.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<Uuid>,
@@ -101,6 +104,7 @@ impl Message {
             pinned: false,
             poll: None,
             previews: vec![],
+            sticker: None,
             deleted: true,
             ..self
         }
@@ -115,6 +119,9 @@ impl Message {
     /// Listelerde görünen tek satırlık özet.
     pub fn summary(&self) -> String {
         let text = markdown::plain_with(&self.content, 120, |n| self.mention_name(n));
+        if let Some(s) = self.sticker.as_deref().and_then(crate::Sticker::find) {
+            return s.label();
+        }
         match self.attachments.first() {
             _ if self.poll.is_some() => format!("📊 {text}"),
             Some(a) if text.is_empty() => a.label(),
@@ -404,6 +411,9 @@ pub struct SendMessage {
     /// Anket; `content` sorusu olur.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poll: Option<CreatePoll>,
+    /// Hazır çıkartma; metin, dosya ve anketle birlikte gönderilemez.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sticker: Option<String>,
 }
 
 /// `GET /api/channels/{id}/messages?before=...&limit=...`

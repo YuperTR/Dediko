@@ -123,6 +123,7 @@ pub fn Composer(placeholder: String) -> Element {
     let session = use_session();
     let chat = use_context::<Chat>();
     let (mut uploads, mut replying, mut editing, mut picker) = (chat.uploads, chat.replying, chat.editing, chat.picker);
+    let mut stickers = use_signal(|| None::<(f64, f64)>);
     let mut polling = chat.polling;
     let mut text = use_signal(String::new);
     let mut cursor = use_signal(|| 0usize);
@@ -306,6 +307,9 @@ pub fn Composer(placeholder: String) -> Element {
                 button { class: "icon-button", r#type: "button", title: ts!("Emoji ekle", "Add emoji"),
                     onclick: move |e: MouseEvent| { let p = e.client_coordinates(); picker.set(Some((PickerTarget::Composer, p.x, p.y))) },
                     Icon { glyph: Glyph::Smile } }
+                button { class: "icon-button sticker-button", r#type: "button", title: ts!("Çıkartma gönder", "Send a sticker"),
+                    onclick: move |e: MouseEvent| { let p = e.client_coordinates(); stickers.set(Some((p.x, p.y))) },
+                    Icon { glyph: Glyph::Sticker } }
             }
             textarea {
                 value: "{text}", rows: "{rows}", autofocus: true,
@@ -332,7 +336,7 @@ pub fn Composer(placeholder: String) -> Element {
                         // Boş kutuda yukarı ok, son mesajımı düzenler.
                         Key::ArrowUp if text.peek().is_empty() => {
                             let last = store.messages.peek().get(&chat.spot().key())
-                                .and_then(|l| l.items.iter().rev().find(|m| Some(m.author.id) == me && m.poll.is_none() && !m.deleted).map(|m| m.id));
+                                .and_then(|l| l.items.iter().rev().find(|m| Some(m.author.id) == me && m.poll.is_none() && m.sticker.is_none() && !m.deleted).map(|m| m.id));
                             if last.is_some() { e.prevent_default(); editing.set(last) }
                         }
                         _ => {}
@@ -351,6 +355,17 @@ pub fn Composer(placeholder: String) -> Element {
             }
             if !recording() { small { class: "muted composer-hint", {ts!("Enter ile gönder, Shift+Enter ile yeni satır", "Enter to send, Shift+Enter for a new line")} } }
             if over { small { class: "err", "{text.read().chars().count()} / {shared::MESSAGE_MAX}" } }
+        }
+        if let Some((x, y)) = stickers() {
+            crate::components::StickerPicker { x, y, on_close: move |_| stickers.set(None),
+                on_pick: move |id: String| {
+                    stickers.set(None);
+                    store.send_sticker(chat.spot(), replying.peek().as_ref().map(|m| m.id), id);
+                    replying.set(None);
+                    chat.sent();
+                    chat.focus_composer();
+                }
+            }
         }
         if let Some((PickerTarget::Composer, x, y)) = picker() {
             crate::components::EmojiPicker { x, y, on_close: move |_| picker.set(None),

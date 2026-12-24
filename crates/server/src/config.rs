@@ -10,6 +10,8 @@ pub struct Config {
     pub upload_dir: PathBuf,
     /// HTTPS üzerinden yayındayken `true` olmalı (2. dönem).
     pub cookie_secure: bool,
+    /// Yönetici paneline girebilen kullanıcı adları (küçük harfle).
+    pub admin_users: Vec<String>,
 }
 
 impl Config {
@@ -22,6 +24,7 @@ impl Config {
             app_origin: var("APP_ORIGIN", "http://localhost:8080"),
             upload_dir: var("UPLOAD_DIR", "uploads").into(),
             cookie_secure: var("COOKIE_SECURE", "false") == "true",
+            admin_users: var("ADMIN_USERS", "").split(',').map(|u| u.trim().to_lowercase()).filter(|u| !u.is_empty()).collect(),
         })
     }
 }

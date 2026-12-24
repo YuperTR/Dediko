@@ -30,12 +30,16 @@ fn use_place() -> Option<(Uuid, Option<Uuid>)> {
 #[component]
 pub fn HeaderTools() -> Element {
     let place = use_place();
-    let mut panel = use_store().panel;
+    let store = use_store();
+    let mut panel = store.panel;
     // Çalışma alanı düzeninde ve sohbet listesinde bu düğme zaten sol tarafta durur.
     let threads_here = use_ui() != Ui::Workspace && place.is_some_and(|(_, server)| server.is_some());
     rsx! {
         div { class: "header-tools",
             if let Some((id, None)) = place { super::CallButtons { conversation: id } }
+            if let Some((id, None)) = place.filter(|(id, _)| store.conversations.read().iter().any(|c| c.id == *id && c.peer().is_none())) {
+                super::rooms::GroupVoiceButton { conversation: id }
+            }
             if threads_here { ThreadsButton { class: "icon-button", compact: true } }
             for (tab, glyph, title) in [(PanelTab::Pins, Glyph::Pin, ts!("Sabitlenen mesajlar", "Pinned messages")), (PanelTab::Search, Glyph::Search, ts!("Mesajlarda ara", "Search messages"))] {
                 button { key: "{title}", class: if panel() == Some(tab) { "icon-button active" } else { "icon-button" }, title, aria_pressed: panel() == Some(tab),

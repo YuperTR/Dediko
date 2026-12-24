@@ -206,6 +206,7 @@ impl Store {
     /// Çıkışta her şeyi unut.
     pub fn clear(mut self) {
         crate::pages::reset_call();
+        crate::pages::rooms::reset();
         self.servers.set(Vec::new());
         self.pending.set(HashMap::new());
         self.servers_loaded.set(false);
@@ -842,9 +843,20 @@ impl Store {
     }
 
     /// Mesaj gönderir. Onay gelene kadar "gönderiliyor" olarak görünür.
-    pub fn send_message(mut self, spot: Spot, content: String, reply_to: Option<Uuid>, files: Vec<Attachment>) {
+    pub fn send_message(self, spot: Spot, content: String, reply_to: Option<Uuid>, files: Vec<Attachment>) {
         let nonce = new_id();
-        let request = SendMessage { content, nonce: Some(nonce), reply_to, thread: spot.thread, attachments: files.iter().map(|f| f.id).collect(), poll: None };
+        let request = SendMessage { content, nonce: Some(nonce), reply_to, thread: spot.thread, attachments: files.iter().map(|f| f.id).collect(), poll: None, sticker: None };
+        self.queue(spot, request, files);
+    }
+
+    /// Hazır çıkartma gönderir; o da onay gelene kadar "gönderiliyor" görünür.
+    pub fn send_sticker(self, spot: Spot, reply_to: Option<Uuid>, sticker: String) {
+        let request = SendMessage { content: String::new(), nonce: Some(new_id()), reply_to, thread: spot.thread, attachments: vec![], poll: None, sticker: Some(sticker) };
+        self.queue(spot, request, vec![]);
+    }
+
+    fn queue(mut self, spot: Spot, request: SendMessage, files: Vec<Attachment>) {
+        let nonce = request.nonce.unwrap_or_else(new_id);
         self.pending
             .write()
             .entry(spot.key())
@@ -900,8 +912,9 @@ impl Store {
     pub fn apply(mut self, event: ServerEvent) {
         let mut session = self.session;
         match event {
-            ServerEvent::Ready { me } => {
+            ServerEvent::Ready { me, conn } => {
                 session.set(Session::User(me));
+                crate::pages::rooms::on_ready(conn);
                 self.invalidate();
                 spawn(self.reload_lists());
                 self.connection.set(Connection::Online);
@@ -968,6 +981,8 @@ impl Store {
                 };
             }
             ServerEvent::Call { conversation_id, from, message } => crate::pages::on_call_signal(self, conversation_id, from, message),
+            ServerEvent::VoiceState(room) => crate::pages::rooms::on_state(room),
+            ServerEvent::VoiceSignal { room, from, signal } => crate::pages::rooms::on_signal(room, from, signal),
             ServerEvent::ReadUpdated { channel_id, thread, message_id } => {
                 let key = Spot { channel: channel_id, thread }.key();
                 if self.unread.peek().get(&key).is_some_and(|u| u.last_id <= message_id) {

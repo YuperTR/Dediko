@@ -161,6 +161,7 @@ impl Access {
             icon_url: self.server.icon_url,
             owner_id: self.server.owner_id,
             is_public: self.server.is_public,
+            description: self.server.description,
             member_count,
             created_at: self.server.created_at,
             categories,

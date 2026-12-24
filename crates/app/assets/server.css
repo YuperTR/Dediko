@@ -180,3 +180,18 @@
 .ui-server .mention-list { left: 0; }
 /* Sunucu şeridinde solda duran işaret: yeni mesaj var */
 .ui-server .rail-item.unread::before { content: ""; position: absolute; left: -12px; top: 50%; translate: 0 -50%; width: 5px; height: 10px; border-radius: 0 4px 4px 0; background: var(--fg); }
+
+/* ---------- Telefon genişliği (22. gün): bir seferde tek panel ----------
+   Kanal ya da sohbet açıkken sadece o görünür (geri düğmesiyle listeye dönülür);
+   açık değilken sunucu şeridi ve kanal listesi ekranı doldurur. */
+@media (max-width: 720px) {
+  .ui-server .shell:has(.channel-view :is(.channel-content, .friends-header)) .server-rail,
+  .ui-server .server-pane:has(> .channel-view :is(.channel-content, .friends-header)) > .channel-sidebar,
+  .ui-server .server-pane:not(:has(> .channel-view :is(.channel-content, .friends-header))) > .channel-view { display: none; }
+  .ui-server .channel-sidebar { flex: 1; width: auto; }
+  .ui-server .back-link { display: inline-grid; margin-left: -.4rem; }
+  .ui-server .channel-header { gap: .4rem; padding-inline: .6rem; }
+  .ui-server .channel-header .topic, .ui-server .composer-hint { display: none; }
+  .ui-server .message { padding-inline: .6rem; }
+  .ui-server .composer { margin: .2rem .5rem .6rem; }
+}

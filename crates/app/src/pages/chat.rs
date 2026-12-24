@@ -149,7 +149,7 @@ pub fn ChannelChat(channel: Channel, thread: Option<Uuid>) -> Element {
     let standing = store.my_standing(channel.server_id).unwrap_or_default();
     let silenced = standing.is_silenced(Utc::now()) && !permissions.has(Perm::Administrator);
     let disabled = if channel.kind == ChannelKind::Voice {
-        Some(ts!("Sesli kanallarda mesajlaşma yok. Sesli kanallar 2. dönemde eklenecek; birebir sohbetlerde arama yapabilirsin.", "Voice channels have no text chat. Voice rooms will be added later; you can call people in direct messages.").to_string())
+        Some(ts!("Sesli kanallarda mesajlaşma yok.", "Voice channels have no text chat.").to_string())
     } else if silenced {
         Some(match standing.timeout_until {
             Some(t) if !standing.muted => t!("Zaman aşımındasın: {} tarihine kadar okuyabilir ama yazamazsın.", "You're timed out: you can read but not write until {}.",
@@ -165,6 +165,9 @@ pub fn ChannelChat(channel: Channel, thread: Option<Uuid>) -> Element {
     } else {
         None
     };
+    if channel.kind == ChannelKind::Voice && thread.is_none() {
+        return rsx! { super::rooms::VoiceStage { room: channel.id, server_id: Some(channel.server_id) } };
+    }
     let mut intro_text = t!("Burası #{} kanalının başlangıcı.", "This is the beginning of #{}.", channel.name);
     if let Some(topic) = &channel.topic {
         intro_text.push('\n');
@@ -465,7 +468,8 @@ fn MessageList(
                     store.load_older(spot);
                 }
             },
-            div { class: "message-list",
+            // Ekran okuyucular yeni gelen mesajı okur.
+            div { class: "message-list", role: "log", aria_live: "polite", aria_relevant: "additions", aria_label: ts!("Mesajlar", "Messages"),
                 if has_more {
                     div { class: "history-start muted",
                         if loading_older { {ts!("Eski mesajlar yükleniyor...", "Loading older messages...")} } else {
@@ -524,6 +528,7 @@ fn MessageList(
                                     if !p.request.content.is_empty() {
                                         div { class: "message-content", Markdown { content: p.request.content.clone(), people: vec![], me: None } }
                                     }
+                                    if let Some(id) = p.request.sticker.clone() { crate::components::StickerImage { id, size: 96 } }
                                     for f in &p.files { div { key: "{f.id}", class: "muted", "📎 {f.name}" } }
                                     if let Some(error) = &p.error {
                                         div { class: "message-failed",

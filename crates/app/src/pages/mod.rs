@@ -1,8 +1,11 @@
 //! Sayfalar: veri, mantık ve içerik. Çerçeveleri `layouts/` çizer.
 
+mod admin;
+mod audit;
 mod auth;
 mod call;
 mod devices;
+mod discover;
 mod chat;
 mod composer;
 mod forward;
@@ -21,12 +24,15 @@ mod server_settings;
 mod settings;
 mod shortcuts;
 mod voice;
+pub mod rooms;
 mod social;
 
 pub use auth::{Login, Register};
 pub use chat::ChannelChat;
 pub use groups::GroupModal;
 pub use home::Home;
+pub use admin::AdminPage;
+pub use discover::DiscoverPage;
 pub use invite::InvitePage;
 pub use message_parts::{MessageActions, MessageContent, Reactions, ReplyQuote, ThreadLink};
 pub use call::{CallButtons, CallOverlay, on_signal as on_call_signal, reset as reset_call};

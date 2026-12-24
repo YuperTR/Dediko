@@ -25,7 +25,11 @@ Bir hesabın düzeni değişmişse Ayarlar > Görünüm'den geri al.
 4. **Roller ve özel kanal.** Aziz "tasarım" kanalını görür, Yusuf görmez. Mustafa, Yusuf'a "Tasarım ekibi" rolünü verince kanal Yusuf'ta anında belirir.
 5. **Arama ve kısayollar.** `Ctrl+K` ile kanala atla, `Ctrl+Shift+F` ile aramayı aç, yerini "Bu kanalda"dan "Her yerde"ye çevir, "atölye" yaz ve sonuca tıkla.
 6. **Sesli ve görüntülü arama.** Yusuf, Mustafa ile direkt mesajını açıp sağ üstteki kamera simgesine bassın. İki pencere aynı bilgisayardaysa ses yankı yapar; birinin mikrofonunu kapat. Arama sürerken ekran düğmesiyle bir pencere paylaş; karşı taraf tam ekran yapabilir.
-7. **İngilizce.** Ayarlar > Görünüm'den dili değiştir; arayüz yenilenmeden çevrilir.
+7. **Otomatik moderasyon ve denetim kaydı.** Mustafa sunucu ayarlarında "Otomatik moderasyon"a bir kelime yazıp kaydetsin. Aziz o kelimeyle mesaj atınca mesaj gitmez, altında nedeni yazar (Yusuf moderatör olduğu için kurala takılmaz). Sonra "Denetim kaydı"nda engel ve kural değişikliği görünür.
+8. **Keşfet ve çıkartma.** Aziz katılma penceresindeki "Keşfet" ile herkese açık "Oyun Geliştirme" sunucusunu bulup davetsiz katılsın. Bir sohbette yazma kutusundaki çıkartma düğmesiyle çıkartma göndersin.
+9. **Yönetici paneli.** Yusuf Ayarlar > Hesap'taki "Paneli aç" ile istatistikleri, kullanıcıları ve sunucuları görsün (`.env`'de `ADMIN_USERS=yusuf` satırı olmalı).
+10. **Sesli kanal.** Üç pencerede de Yazılım Kulübü > "Sohbet odası"nı açıp "Odaya katıl"a basın. Kenar çubuğunda içeridekiler, konuşanın yeşil çerçevesi ve alt köşede oda çubuğu görünür. Biri kamerasını, biri ekranını açsın (kenar çubuğunda CANLI yazar). Çubuktaki V düğmesiyle bas-konuş açılır: V basılıyken ses gider. Aynı bilgisayarda yankı olur; iki pencerenin mikrofonunu kapatın. Sayfa değiştirince odada kalınır, sayfayı yenileyen çıkar.
+11. **İngilizce.** Ayarlar > Görünüm'den dili değiştir; arayüz yenilenmeden çevrilir.
 
 ## Bir şey ters giderse
 

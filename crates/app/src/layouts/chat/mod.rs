@@ -152,7 +152,7 @@ pub fn MessageRow(message: Message, grouped: bool, mine: bool, show_author: bool
     let session = use_session();
     let mentioned = session.read().me().is_some_and(|me| message.mentions(me.id));
     let class =
-        super::message_class(&[(grouped, "grouped"), (mine, "mine"), (with_author, "with-author"), (mentioned, "mentioned")]);
+        super::message_class(&[(grouped, "grouped"), (mine, "mine"), (with_author, "with-author"), (mentioned, "mentioned"), (message.sticker.is_some() && message.reply.is_none(), "sticker-only")]);
 
     rsx! {
         article { class, id: "m-{message.id}",

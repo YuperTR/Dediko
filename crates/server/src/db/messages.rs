@@ -26,6 +26,7 @@ pub struct MessageRow {
     mentions_everyone: bool,
     mention_roles: Vec<Uuid>,
     pub forwarded: bool,
+    pub sticker: Option<String>,
     pub pinned: bool,
     /// Bulunduğu yanıt dizisinin ilk mesajı.
     pub thread_root: Option<Uuid>,
@@ -33,6 +34,7 @@ pub struct MessageRow {
 
     pub reply_to: Option<Uuid>,
     reply_content: Option<String>,
+    reply_sticker: Option<String>,
     /// Yanıtlanan mesaj silindiyse yazarı da boş gelir.
     reply_author_id: Option<Uuid>,
     reply_username: Option<String>,
@@ -47,9 +49,9 @@ macro_rules! select_messages {
     ($rest:literal) => {
         concat!(
             "SELECT m.id, COALESCE(m.channel_id, m.conversation_id) AS channel_id, ch.server_id, m.author_id,
-                    m.content, m.edited_at, m.created_at, m.mentions, m.mentions_everyone, m.mention_roles, m.forwarded,
+                    m.content, m.edited_at, m.created_at, m.mentions, m.mentions_everyone, m.mention_roles, m.forwarded, m.sticker,
                     m.pinned_at IS NOT NULL AS pinned, m.thread_root, m.deleted_at IS NOT NULL AS deleted, u.username, u.display_name, u.avatar_url,
-                    m.reply_to, r.content AS reply_content, ru.id AS reply_author_id, ru.username AS reply_username,
+                    m.reply_to, r.content AS reply_content, r.sticker AS reply_sticker, ru.id AS reply_author_id, ru.username AS reply_username,
                     ru.display_name AS reply_display_name, ru.avatar_url AS reply_avatar_url
              FROM messages m JOIN users u ON u.id = m.author_id
              LEFT JOIN channels ch ON ch.id = m.channel_id
@@ -159,6 +161,9 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
                     avatar_url: r.reply_avatar_url,
                 });
                 let mut summary = markdown::plain(r.reply_content.as_deref().unwrap_or_default(), REPLY_SUMMARY_MAX);
+                if let (true, Some(s)) = (summary.is_empty(), r.reply_sticker.as_deref().and_then(shared::Sticker::find)) {
+                    summary = s.label();
+                }
                 if let (true, Some(a)) = (summary.is_empty(), files.get(&id).and_then(|l| l.first())) {
                     summary = a.label();
                 }
@@ -185,6 +190,7 @@ pub async fn load(db: &PgPool, rows: Vec<MessageRow>) -> sqlx::Result<Vec<Messag
                 forwarded: r.forwarded,
                 poll: polls.remove(&r.id),
                 previews: previews.remove(&r.id).unwrap_or_default(),
+                sticker: r.sticker,
                 thread_id: r.thread_root,
                 thread: threads.remove(&r.id),
                 deleted: r.deleted,

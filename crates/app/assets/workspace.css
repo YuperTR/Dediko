@@ -138,8 +138,8 @@
 .ui-workspace .settings-window > header { display: flex; align-items: center; justify-content: space-between; padding: 1.1rem 1.4rem .7rem; }
 .ui-workspace .settings-window h1 { margin: 0; font-size: 1.3rem; }
 .ui-workspace .settings-columns { flex: 1; min-height: 0; display: flex; }
-.ui-workspace .settings-nav { width: 210px; flex-shrink: 0; display: flex; flex-direction: column; gap: .15rem; padding: .4rem .8rem; }
-.ui-workspace .settings-nav button { justify-content: flex-start; gap: .6em; padding: .4em .7em; background: none; border-color: transparent; }
+.ui-workspace .settings-nav { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; gap: .15rem; padding: .4rem .8rem; }
+.ui-workspace .settings-nav button { justify-content: flex-start; gap: .6em; padding: .4em .7em; background: none; white-space: nowrap; border-color: transparent; }
 .ui-workspace .settings-nav button:hover { background: var(--surface-2); }
 .ui-workspace .settings-nav button.active { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .ui-workspace .settings-scroll { flex: 1; min-width: 0; overflow-y: auto; padding: .4rem 1.4rem 1.4rem .6rem; }

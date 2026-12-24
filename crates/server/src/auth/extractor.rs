@@ -48,6 +48,7 @@ impl FromRequestParts<AppState> for AuthUser {
 
         let user = UserRow::find(&state.db, user_id)
             .await?
+            .filter(|u| u.suspended_at.is_none())
             .ok_or_else(AppError::unauthorized)?;
 
         Ok(AuthUser { user, session_id })

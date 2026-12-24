@@ -7,7 +7,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{Duration, Utc};
-use shared::{CreateInvite, Invite, InvitePreview, Perm, ServerDetail, ServerEvent};
+use shared::{AuditAction, CreateInvite, Invite, InvitePreview, Perm, ServerDetail};
 use uuid::Uuid;
 
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
     auth::AuthUser,
     db::{
         access::Access,
-        servers::{self, InviteRow, ServerRow},
+        servers::{InviteRow, ServerRow},
     },
     error::{AppError, AppResult},
 };
@@ -68,6 +68,7 @@ pub async fn create(
     .bind(expires_at)
     .fetch_one(&state.db)
     .await?;
+    super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::InviteCreated, Some(&row.code), None, None).await;
     Ok((StatusCode::CREATED, Json(row.into_api())))
 }
 
@@ -102,6 +103,7 @@ pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(code): P
         return Err(AppError::forbidden(ts!("Bu daveti silemezsin.", "You can't delete this invite.")));
     }
     sqlx::query("DELETE FROM invites WHERE code = $1").bind(&code).execute(&state.db).await?;
+    super::audit::log(&state, invite.server_id, Some(auth.user.id), AuditAction::InviteDeleted, Some(&code), None, None).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -167,15 +169,8 @@ pub async fn accept(State(state): State<AppState>, auth: AuthUser, Path(code): P
     }
     tx.commit().await?;
 
-    let server = ServerRow::for_member(&state.db, invite.server_id, auth.user.id).await?;
     if joined {
-        tracing::info!(server = %server.name, user = %auth.user.username, "sunucuya katıldı");
-        state.hub.send_to_user(auth.user.id, &ServerEvent::ServerAdded(server.summary()));
-        let member = servers::member(&state.db, &state.hub, &server, auth.user.id).await?;
-        state
-            .hub
-            .send_to_server(&state.db, server.id, &ServerEvent::MemberJoined { server_id: server.id, member })
-            .await;
+        super::servers::announce_join(&state, invite.server_id, auth.user.id).await?;
     }
-    Ok(Json(super::servers::detail(&state, server.id, auth.user.id).await?))
+    Ok(Json(super::servers::detail(&state, invite.server_id, auth.user.id).await?))
 }

@@ -66,6 +66,8 @@ text_enum! {
     Theme {
         Light => "light",
         Dark => "dark",
+        /// Koyu zemin üstünde yüksek kontrast: siyah, beyaz, sarı vurgu, kalın çerçeve.
+        Contrast => "contrast",
     }
 }
 
@@ -129,6 +131,9 @@ pub struct Me {
     pub custom_status: Option<String>,
     pub settings: Settings,
     pub created_at: DateTime<Utc>,
+    /// Uygulamanın yöneticisi (sunucudaki `ADMIN_USERS` ayarı).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_admin: bool,
 }
 
 impl Me {

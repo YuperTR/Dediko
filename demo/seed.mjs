@@ -70,6 +70,7 @@ if (!(await mustafa.call('GET', '/servers')).some(s => s.name === CLUB)) {
     category_id: projects.id, topic: 'Afiş ve logo çalışmaları', is_private: true,
     overrides: [{ role_id: design.id, allow: VIEW | SEND, deny: 0 }],
   });
+  await channel('Sohbet odası', 'voice');
 
   const say = (u, c, content, extra) => u.call('POST', `/channels/${c.id}/messages`, { content, ...extra });
   const react = (u, m, emoji) => u.call('PUT', `/messages/${m.id}/reactions/${encodeURIComponent(emoji)}`);
@@ -88,6 +89,15 @@ if (!(await mustafa.call('GET', '/servers')).some(s => s.name === CLUB)) {
   await say(aziz, rust, 'İlk programım çalıştı!\n```rust\nfn main() {\n    println!("Merhaba Dediko!");\n}\n```').then(m => react(mustafa, m, '🚀'));
   await say(aziz, team, 'Yeni afiş için iki renk denemesi hazırladım.');
   await say(mustafa, team, 'Harika, çarşamba birlikte bakalım.');
+}
+
+// Üçüncü sunucu herkese açık ve Aziz üye değil: Keşfet'ten davetsiz katılmayı göstermek için.
+const OPEN = 'Oyun Geliştirme';
+if (!(await mustafa.call('GET', '/servers')).some(s => s.name === OPEN)) {
+  const server = await mustafa.call('POST', '/servers', { name: OPEN });
+  await mustafa.call('PATCH', `/servers/${server.id}`, { is_public: true, description: 'Küçük oyunlar yapıyoruz: fikirler, çizimler ve haftalık oyun gecesi. Herkes katılabilir.' });
+  await mustafa.call('POST', `/channels/${server.channels[0].id}/messages`, { content: 'Hoş geldiniz! Bu hafta bir labirent oyunu yapıyoruz.' });
+  await mustafa.call('POST', `/channels/${server.channels[0].id}/messages`, { content: '', sticker: 'selam' });
 }
 
 const dm = await yusuf.call('POST', '/conversations', { user_id: mustafa.id });

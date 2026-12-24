@@ -2,6 +2,7 @@ mod emoji;
 mod icon;
 mod layout_picker;
 mod markdown;
+mod sticker;
 
 use shared::ts;
 use dioxus::prelude::*;
@@ -13,6 +14,7 @@ pub use emoji::{EmojiPicker, QUICK_EMOJI};
 pub use icon::{Glyph, Icon};
 pub use layout_picker::LayoutPicker;
 pub use markdown::Markdown;
+pub use sticker::{StickerImage, StickerPicker};
 
 /// İsimden üretilen sabit renk tonu; herkesin rengi hep aynı kalır.
 pub fn name_hue(name: &str) -> u32 {

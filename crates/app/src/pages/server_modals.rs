@@ -7,7 +7,7 @@ use shared::CreateServer;
 
 use crate::{
     Route, api,
-    components::{ErrorBox, Modal},
+    components::{ErrorBox, Glyph, Icon, Modal},
     layouts::{cap, use_words},
     session::use_session,
     store::{Event, use_store},
@@ -79,6 +79,11 @@ pub fn JoinServerModal(on_close: EventHandler<()>) -> Element {
                 }
                 ErrorBox { message: error() }
                 button { class: "primary", r#type: "submit", {ts!("Devam", "Continue")} }
+            }
+            div { class: "discover-link",
+                span { class: "muted", {t!("Davetin yok mu?", "No invite?")} }
+                Link { class: "button", to: Route::DiscoverPage {}, onclick: move |_| on_close.call(()),
+                    Icon { glyph: Glyph::Compass } {t!("Keşfet: herkese açık {0}", "Discover public {0}", w.plural)} }
             }
         }
     }

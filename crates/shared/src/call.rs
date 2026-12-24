@@ -54,3 +54,59 @@ impl CallSignal {
         }
     }
 }
+
+// ---------- Sesli odalar (23-24. gün) ----------
+// Oda bir sesli kanal ya da grup sohbetidir; id'si kanalın ya da sohbetin id'sidir.
+// Katılanlar WebSocket bağlantılarıyla (`conn`) tanınır: aynı kişi iki sekmeden
+// ayrı ayrı katılamaz, bağlantı kopunca odadan çıkar. Ses ve görüntü herkesten
+// herkese doğrudan akar (her ikili ayrı WebRTC bağlantısı); sunucu sadece aracılık eder.
+
+/// Bir odada aynı anda en fazla bu kadar kişi (her ikili ayrı bağlantı açtığı için).
+pub const VOICE_ROOM_MAX: usize = 8;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoiceMember {
+    pub conn: u64,
+    pub user_id: Uuid,
+    pub mic: bool,
+    pub camera: bool,
+    pub screen: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoiceRoom {
+    pub room: Uuid,
+    /// Sesli kanalın sunucusu; grup sohbetinde `None`.
+    pub server_id: Option<Uuid>,
+    /// Katılma sırasına göre.
+    pub members: Vec<VoiceMember>,
+}
+
+/// `POST /api/voice/{room}/join`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceJoin {
+    pub conn: u64,
+    pub mic: bool,
+    #[serde(default)]
+    pub camera: bool,
+}
+
+/// `POST /api/voice/leave` ve `PUT /api/voice/media`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceMedia {
+    pub conn: u64,
+    #[serde(default)]
+    pub mic: bool,
+    #[serde(default)]
+    pub camera: bool,
+    #[serde(default)]
+    pub screen: bool,
+}
+
+/// `POST /api/voice/signal`: odadaki bir kişiye bağlantı bilgisi (teklif, yanıt, adres).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceSignal {
+    pub conn: u64,
+    pub to: u64,
+    pub signal: CallSignal,
+}

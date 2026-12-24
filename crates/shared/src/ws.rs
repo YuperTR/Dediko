@@ -4,14 +4,19 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{CallMessage, Category, Channel, Conversation, Me, Member, Message, NotifyLevel, Poll, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary, ThreadSummary};
+use crate::{CallMessage, CallSignal, VoiceRoom, Category, Channel, Conversation, Me, Member, Message, NotifyLevel, Poll, Presence, PublicUser, Reaction, Relationship, Role, ServerSummary, ThreadSummary};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum ServerEvent {
     /// Bağlantı kuruldu. İstemci, bağlantı koptuğu sürede kaçırdıklarını
     /// tamamlamak için verisini yeniden yükler.
-    Ready { me: Me },
+    /// `conn`: bu bağlantının numarası; sesli odalarda kişiyi tanıtır.
+    Ready {
+        me: Me,
+        #[serde(default)]
+        conn: u64,
+    },
 
     MessageCreated(Message),
     MessageUpdated(Message),
@@ -39,6 +44,10 @@ pub enum ServerEvent {
 
     /// Birebir aramanın sinyali; gönderenin kendi sekmelerine de gider.
     Call { conversation_id: Uuid, from: Uuid, message: CallMessage },
+    /// Sesli odada kimler var (biri katıldı, ayrıldı ya da mikrofonunu kapattı). Boş oda da gelir.
+    VoiceState(VoiceRoom),
+    /// Odadaki bir kişiden bu bağlantıya gelen bağlantı bilgisi.
+    VoiceSignal { room: Uuid, from: u64, signal: CallSignal },
 
     /// Kullanıcının başkalarına görünen durumu değişti (bağlandı, ayrıldı, durum seçti).
     PresenceUpdated { user_id: Uuid, presence: Presence, custom_status: Option<String> },

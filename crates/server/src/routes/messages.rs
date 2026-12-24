@@ -8,7 +8,7 @@ use axum::{
     http::StatusCode,
 };
 use shared::{
-    AROUND_PAGE, ATTACHMENTS_PER_MESSAGE, Channel, ChannelKind, ConversationKind, CreatePoll, EditMessage, MESSAGE_PAGE, POLL_OPTION_MAX,
+    AROUND_PAGE, ATTACHMENTS_PER_MESSAGE, AuditAction, Channel, ChannelKind, ConversationKind, CreatePoll, EditMessage, MESSAGE_PAGE, POLL_OPTION_MAX,
     POLL_OPTIONS, POLL_QUESTION_MAX, MarkRead, Message, MessageQuery, Perm, ReadReceipt,
     REACTIONS_PER_MESSAGE, Reaction, SendMessage, ServerEvent, ThreadState, TypingQuery, Unread, clean_message, is_reaction_emoji, markdown, role_handle,
 };
@@ -291,6 +291,7 @@ pub struct NewMessage {
     pub mentions_everyone: bool,
     pub forwarded: bool,
     pub poll: Option<CreatePoll>,
+    pub sticker: Option<String>,
 }
 
 /// Mesajı kaydeder, görenlere gönderir ve bağlantı önizlemelerini arka planda başlatır.
@@ -308,12 +309,15 @@ pub async fn create_message(state: &AppState, me: Uuid, place: &Place, new: NewM
         }
     };
 
+    let mentioned = new.mentions.len() + new.mention_roles.len() + new.mentions_everyone as usize;
+    super::audit::check(state, place, me, &new.content, mentioned).await?;
+
     let id = Uuid::now_v7();
     let mut tx = state.db.begin().await?;
     sqlx::query(
         "INSERT INTO messages (id, channel_id, conversation_id, author_id, content, nonce, reply_to, mentions, mentions_everyone,
-                               mention_roles, forwarded, thread_root)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                               mention_roles, forwarded, thread_root, sticker)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(id)
     .bind(channel)
@@ -327,6 +331,7 @@ pub async fn create_message(state: &AppState, me: Uuid, place: &Place, new: NewM
     .bind(&new.mention_roles)
     .bind(new.forwarded)
     .bind(new.thread)
+    .bind(&new.sticker)
     .execute(&mut *tx)
     .await?;
     if !new.attachments.is_empty() {
@@ -412,13 +417,21 @@ pub async fn send(
     if !req.attachments.is_empty() {
         check_perm(&place, Perm::AttachFiles, ts!("Bu kanala dosya gönderme iznin yok.", "You don't have permission to send files in this channel."))?;
     }
-    let content = clean_message(&req.content, !req.attachments.is_empty()).map_err(|m| AppError::bad_request("invalid_message", m))?;
+    let content = clean_message(&req.content, !req.attachments.is_empty() || req.sticker.is_some()).map_err(|m| AppError::bad_request("invalid_message", m))?;
     if req.attachments.len() > ATTACHMENTS_PER_MESSAGE {
         return Err(AppError::bad_request("too_many_files", t!("Bir mesaja en fazla {ATTACHMENTS_PER_MESSAGE} dosya eklenebilir.", "A message can have at most {ATTACHMENTS_PER_MESSAGE} files.")));
     }
     let poll = req.poll.map(|p| clean_poll(&content, p)).transpose()?;
     if poll.is_some() && (content.is_empty() || !req.attachments.is_empty()) {
         return Err(AppError::bad_request("invalid_poll", ts!("Anketin bir sorusu olmalı ve dosya eklenemez.", "A poll needs a question and can't have files.")));
+    }
+    if let Some(sticker) = &req.sticker {
+        if shared::Sticker::find(sticker).is_none() {
+            return Err(AppError::bad_request("invalid_sticker", ts!("Böyle bir çıkartma yok.", "There's no such sticker.")));
+        }
+        if !content.is_empty() || !req.attachments.is_empty() || poll.is_some() {
+            return Err(AppError::bad_request("invalid_sticker", ts!("Çıkartma tek başına gönderilir.", "A sticker is sent on its own.")));
+        }
     }
 
     // Aynı nonce ile daha önce kaydedilmişse onu döndür (tekrar deneme).
@@ -457,6 +470,7 @@ pub async fn send(
         mentions_everyone: everyone,
         forwarded: false,
         poll,
+        sticker: req.sticker,
     };
     Ok((StatusCode::CREATED, Json(create_message(&state, me, &place, new).await?)))
 }
@@ -482,7 +496,11 @@ pub async fn edit(
     if row.author_id != auth.user.id {
         return Err(AppError::forbidden(ts!("Sadece kendi mesajını düzenleyebilirsin.", "You can only edit your own messages.")));
     }
-    if load_one(&state, id).await?.poll.is_some() {
+    let current = load_one(&state, id).await?;
+    if current.sticker.is_some() {
+        return Err(AppError::bad_request("sticker", ts!("Çıkartmalar düzenlenemez.", "Stickers can't be edited.")));
+    }
+    if current.poll.is_some() {
         return Err(AppError::bad_request("poll", ts!("Anketler düzenlenemez.", "Polls can't be edited.")));
     }
     check_can_write(&state, &place).await?;
@@ -495,6 +513,8 @@ pub async fn edit(
         return Ok(Json(load_one(&state, id).await?));
     }
     let mentions = resolve_mentions(&state, &place, &content).await?;
+    let mentioned = mentions.users.len() + mentions.roles.len() + mentions.everyone as usize;
+    super::audit::check(&state, &place, auth.user.id, &content, mentioned).await?;
     // Yanıtlanan mesajın yazarı anılmış sayılmaya devam eder.
     sqlx::query(
         "UPDATE messages SET content = $2, mentions_everyone = $4, mention_roles = $5, edited_at = now(),
@@ -544,6 +564,10 @@ pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Pat
     }
 
     previews::clear(&state, id).await?;
+    if let (Place::Channel(channel, _), true) = (&place, row.author_id != auth.user.id) {
+        let target = format!("#{}", channel.name);
+        super::audit::log(&state, channel.server_id, Some(auth.user.id), AuditAction::MessageDeleted, Some(&target), Some(row.author_id), None).await;
+    }
     let channel_id = place.id();
     match messages::find_row_or_stub(&state.db, id).await? {
         // Altında yanıt dizisi var: yeri "silinmiş mesaj" olarak durur.

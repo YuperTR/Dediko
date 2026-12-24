@@ -61,6 +61,7 @@ pub fn MessageContent(message: Message) -> Element {
             }
         }
         if message.poll.is_some() { PollView { message: message.clone() } }
+        if let Some(id) = message.sticker.clone() { crate::components::StickerImage { id } }
         for p in message.previews.iter().cloned() { PreviewCard { key: "{p.url}", preview: p } }
     }
 }
@@ -282,7 +283,7 @@ pub fn MessageActions(message: Message, mine: bool) -> Element {
             if chat.thread.is_none() && (can_write || message.thread.is_some()) {
                 button { class: "icon-button", title: ts!("Dizide yanıtla", "Reply in thread"), onclick: move |_| store.open_thread(channel, id), Icon { glyph: Glyph::Thread, size: 18 } }
             }
-            if mine && can_write && message.poll.is_none() {
+            if mine && can_write && message.poll.is_none() && message.sticker.is_none() {
                 button { class: "icon-button", title: ts!("Düzenle", "Edit"), onclick: move |_| editing.set(Some(id)), Icon { glyph: Glyph::Pencil, size: 18 } }
             }
             button { class: "icon-button", title: ts!("Diğer işlemler", "More actions"),

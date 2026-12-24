@@ -73,6 +73,9 @@ pub async fn login(
     if !password::verify(req.password, user.password_hash.clone()).await? {
         return Err(invalid());
     }
+    if user.suspended_at.is_some() {
+        return Err(AppError::forbidden(ts!("Hesabın yönetici tarafından askıya alındı.", "Your account has been suspended by an administrator.")));
+    }
 
     let jar = start_session(&state, jar, &user, user_agent).await?;
     Ok((jar, Json(user.to_me())))

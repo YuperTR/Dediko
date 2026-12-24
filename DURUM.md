@@ -1,6 +1,6 @@
 # Dediko: Durum özeti
 
-> Son güncelleme: 18. günün sonu (1. dönem planı tamam, ek günler sürüyor).
+> Son güncelleme: 24. günün sonu (1. dönem planı tamam, sırada kapanış günü).
 > Yeni bir konuşmaya başlarken önce bu dosyayı, sonra [PROJE.md](PROJE.md)'yi oku.
 
 ## Kısaca
@@ -33,11 +33,15 @@
 | 16 | ✅ | Ekran paylaşımı, mikrofon ve kamera seçme |
 | 17 | ✅ | Yanıt dizileri (thread): veritabanı, API, canlı olaylar, yan panelde konuşma |
 | 18 | ✅ | Yanıt dizileri: takip, okunmamış, bildirim, dizi listesi, yazıyor, aramada etiket |
-| **19** | **sıradaki** | **Denetim kaydı ve otomatik moderasyon** |
-| 20-24 | | Süre kalırsa: keşfet, yönetici paneli, erişilebilirlik, sesli kanallar, grup araması |
-| 25 | | Kapanış: hata düzeltme, demo, prova (atlanmaz) |
+| 19 | ✅ | Denetim kaydı (kim ne yaptı) ve otomatik moderasyon (yasaklı kelime, bağlantı, anma sınırı, spam) |
+| 20 | ✅ | Keşfet (herkese açık sunucular, davetsiz katılma) ve hazır çıkartmalar |
+| 21 | ✅ | Yönetici paneli: istatistikler, hesap askıya alma, sunucu silme |
+| 22 | ✅ | Erişilebilirlik (yüksek kontrast tema, içeriğe atlama, ekran okuyucu için mesaj akışı, azaltılmış hareket) ve Sunucu düzeninin telefona uyması |
+| 23 | ✅ | Sesli kanallar: girip çıkma, içeride kimler var, konuşan kişi |
+| 24 | ✅ | Grup araması: sesli kanalda ve grup sohbetinde kamera ve ekran, bas-konuş (V) |
+| **25** | **sıradaki** | **Kapanış: hata düzeltme, demo verisi ve adımlarına yeni özellikler, prova (atlanmaz)** |
 
-15-25. günlerin ayrıntısı [PROJE.md](PROJE.md)'nin 8. bölümünde. Bilinen sınır: Sunucu düzeni telefon genişliğine uymuyor (Sohbet düzeni uyuyor).
+15-25. günlerin ayrıntısı [PROJE.md](PROJE.md)'nin 8. bölümünde. Üç düzen de telefon genişliğine uyuyor.
 
 Ayrıntılı özellik listesi ve öncelikler (P0/P1/P2) [PROJE.md](PROJE.md)'nin 4. bölümünde.
 
@@ -105,10 +109,18 @@ crates/
 - **Hesap silme:** kişi "Silinmiş kullanıcı" olur, mesajları kalır. Sunucu sahibiyse önce sunucuyu silmesi gerekir.
 - **Arama** ([crates/app/src/pages/call.rs](crates/app/src/pages/call.rs), [crates/app/assets/call.js](crates/app/assets/call.js)): kararlar Rust'ta, WebRTC'ye dokunan küçük kısım JS'te. Ses ve görüntü tarayıcılar arasında doğrudan akar; sunucu sadece sinyalleri taşır (`POST /api/calls/{sohbet}`, `ServerEvent::Call`), hiçbir şey saklamaz. Sadece birebir sohbette. STUN/TURN sunucusu tanımlı değil: aynı bilgisayarda ve aynı yerel ağda çalışır, internet üzerinden çalışması 2. dönemde yayınla birlikte eklenecek. Tarayıcı kamera ve mikrofonu sadece `localhost` ya da HTTPS'te açar.
 - **Ekran paylaşımı**: ses, kamera ve ekran için üç yol arama kurulurken baştan açılır; sonradan açıp kapatmak yeniden anlaşma gerektirmez. Kamera ve ekran birlikte açık kalabilir. Bilgisayarın sesi paylaşılmaz.
+- **Sesli odalar** ([crates/server/src/routes/voice.rs](crates/server/src/routes/voice.rs), [crates/app/src/pages/rooms.rs](crates/app/src/pages/rooms.rs), [crates/app/assets/room.js](crates/app/assets/room.js)): oda ya bir sesli kanal ya da bir grup sohbetidir (birebir sohbette arama var). Kim hangi odada, sadece sunucunun belleğinde (`Hub::voice`) durur; veritabanında tablo yok, sunucu kapanınca odalar boşalır. Odadaki her kişi bir WebSocket bağlantısıdır: numarası `Ready { conn }` ile gelir, bağlantı kopunca kişi odadan çıkar (sayfayı yenileyen de çıkar). Her katılımcı diğerleriyle ayrı bağlantı kurar (en fazla 8 kişi, `VOICE_ROOM_MAX`); teklifi numarası büyük olan taraf gönderir. Konuşan kişi ses yüksekliğinden bulunur. Bas-konuş tercihi `localStorage`'da (`dediko-ptt`), tuşu V; yazı kutusundayken sayılmaz. Birebir aramadayken odaya girilmez, aramaya geçen odadan çıkar.
 - **Mikrofon ve kamera seçimi** ([crates/app/src/pages/devices.rs](crates/app/src/pages/devices.rs), [crates/app/assets/devices.js](crates/app/assets/devices.js)): bilgisayara özel olduğu için hesapta değil `localStorage`'da durur; arama ve sesli mesaj aynı seçimi okur.
 - **Sesli mesaj** ([crates/app/src/pages/voice.rs](crates/app/src/pages/voice.rs), [crates/app/assets/voice.js](crates/app/assets/voice.js)): sıradan bir ses eki, ayrıca süresi ve dalga biçimi var (`Attachment.voice`). İkisini kaydeden tarayıcı ölçer; sunucu sadece biçimini denetler. En fazla 10 dakika. Kaydedilen dosyada konum dizini olmadığı için Firefox onu ileri saramaz; oynatırken WAV'a çevrilir ([crates/app/assets/voice-player.js](crates/app/assets/voice-player.js)).
 - **Yanıt dizisi (thread)**: ayrı tablosu yok, kök mesajın id'siyle tanınır. Yanıtlar sıradan mesajdır, `messages.thread_root` kökü gösterir; kanal, DM ve grupta aynı çalışır, tek kattır. Yanıtlar kanal listesinde, son mesajda ve okunmamış sayısında görünmez. Yanıt sayısı değişince `ThreadUpdated` gider. Kök silinirse yanıtı kaldıkça "Bu mesaj silindi" diye durur. Arayüzde mesaj önbellekleri kanal id'siyle değil `Spot::key()` ile (kök ya da kanal) tutulur; dizi, yan panelde ikinci bir `ChatView`'dır.
 - **Dizi takibi:** diziyi başlatan, yanıtlayan ya da orada anılan takip eder; başlıktaki zille elle değiştirilir (`notification_overrides`, hedef kök mesaj). Kural tek yerde, veritabanındaki `thread_followed` fonksiyonunda. Okunmamış yanıtlar kanalın sayısına girmez, `Unread.thread` dolu ayrı kayıttır ve "Diziler" düğmesinde görünür. Yeni yanıt herkese `MessageCreated`, takip edene ve anılana ayrıca `ThreadActivity` ile gider; sayaç ve bildirim yalnız ikincisinden beslenir. Dizilerde okundu bilgisi yoktur.
+- **Denetim kaydı** ([crates/server/src/routes/audit.rs](crates/server/src/routes/audit.rs)): sunucu, kategori, kanal, rol, üye cezası, davet, sabitleme, başkasının mesajını silme ve kural değişikliği `audit::log` ile `audit_log`'a yazılır; yazılamazsa işlem yine yapılır. `extra` dilden bağımsızdır (değişen alan adları, dakika, ban sebebi, `word:x` gibi kural); cümleyi arayüz kurar ([crates/app/src/pages/audit.rs](crates/app/src/pages/audit.rs)). Kaydı da kuralları da **Sunucuyu yönet** izni olan görür.
+- **Otomatik moderasyon:** kurallar `automod_rules`'ta; denetim `audit::check` ile `create_message` (gönderme, anket, iletme) ve düzenlemede çalışır. Kelimeler tam kelime eşleşir, büyük/küçük harf ve i/ı farkı yok, sondaki `*` uzun biçimleri de tutar. Spam: 5 sn'de 5 mesaj ya da 30 sn'de aynı metin 2 kez gönderilmişse sonraki engellenir. Kanalda **Mesajları yönet** izni olan muaftır, DM'de kural yoktur. Engellenen mesaj 400 `automod` döner ve kayda yazarı olmadan "Otomatik moderasyon" olarak düşer.
+- **Keşfet** ([crates/app/src/pages/discover.rs](crates/app/src/pages/discover.rs)): genel ayarlardaki "Herkese açık" seçili sunucular `GET /api/discover?q=` ile listelenir (üyesi çok olan önce, adda ve tanıtımda arar, yasaklı olduğun görünmez). `POST /api/servers/{id}/join` davetsiz katılır; davetle katılma da aynı `servers::announce_join`'i kullanır. Sunucunun kısa tanıtımı `servers.description` (en fazla 300 karakter).
+- **Çıkartmalar:** liste `shared::STICKERS`'ta, görseller `crates/app/assets/stickers/*.svg` (kendi çizimimiz). Mesajda `sticker` alanı; çıkartmalı mesajın metni, dosyası ve anketi olmaz, düzenlenemez, iletilebilir. Listelerde "Çıkartma: Selam" diye özetlenir.
+- **Yönetici paneli** ([crates/server/src/routes/admin.rs](crates/server/src/routes/admin.rs), [crates/app/src/pages/admin.rs](crates/app/src/pages/admin.rs)): yöneticiler veritabanında değil `.env`'deki `ADMIN_USERS` (virgülle kullanıcı adları) ayarında; arayüzden kimse yönetici yapılamaz. Başkası `/api/admin/*` uçlarında 404 alır. Panele Ayarlar > Hesap'taki karttan girilir. Askıya alınan hesabın (`users.suspended_at`) oturumları silinir, açık bağlantısı kapanır, giriş yapamaz; verisi durur. Yönetici kendini ya da başka bir yöneticiyi askıya alamaz. Sunucu silme, sahibinin silmesiyle aynı yoldan (`servers::remove`) gider.
+- **Erişilebilirlik:** "Yüksek kontrast" ayrı bir tema (`Theme::Contrast`); kökte `theme-dark theme-contrast` olur, koyu temanın kurallarının üstüne `.root.theme-dark.theme-contrast` değişkenleri yazılır (siyah zemin, beyaz çerçeve, sarı vurgu). İlk Tab'da "İçeriğe atla" düğmesi çıkar, yazma kutusuna götürür. Mesaj listesi `role="log"` ve `aria-live="polite"`: ekran okuyucu yeni mesajı okur. Mesaj işlemleri odakla da görünür. `prefers-reduced-motion` açıksa hareketler kapanır.
+- **Sunucu düzeni telefonda** (720 px altı, [crates/app/assets/server.css](crates/app/assets/server.css) sonu): bir seferde tek panel. Kanal ya da sohbet açıkken yalnız o görünür, başlıktaki geri düğmesi listeye döner; telefonda sunucuya girince ilk kanala atlanmaz (`layouts::narrow_screen`).
 - **Kısayollar** [crates/app/src/pages/shortcuts.rs](crates/app/src/pages/shortcuts.rs) içinde.
 - **Türkçe:** Kök elemana `lang` atanıyor, böylece CSS büyük harf dönüşümü "SESLİ" doğru çıkıyor. Kanal adları "Genel Sohbet" → "genel-sohbet" (I→ı, İ→i kuralıyla).
 
@@ -127,6 +139,12 @@ crates/
 | `0009_voice_messages.sql` | `attachments` içinde sesli mesajın süresi ve dalga biçimi |
 | `0010_threads.sql` | `messages.thread_root` |
 | `0011_thread_follow.sql` | `thread_followed` fonksiyonu (tablo yok) |
+| `0012_audit_automod.sql` | `audit_log`, `automod_rules`, yazarın son mesajları dizini |
+| `0013_discover_stickers.sql` | `servers.description`, `messages.sticker` |
+| `0014_admin.sql` | `users.suspended_at` |
+| `0015_contrast_theme.sql` | tema kısıtına `contrast` |
+
+Sesli odalar için migration yok (bellekte tutuluyor). Sıradaki migration: `0016_`.
 
 ## Bilinen tuzaklar
 
@@ -137,6 +155,8 @@ crates/
 - **gloo-net'in WebSocket'i drop edilince kapanmıyor.** `realtime.rs`'deki `Socket` sarmalayıcısı bunu çözüyor.
 - **`cargo add` workspace bağımlılıklarına özellik ekleyemiyor.** Kök `Cargo.toml`'u elle düzenle.
 - **WASM'da `getrandom` RUSTFLAGS istiyor.** Arayüzde rastgelelik için `js-sys` kullanılıyor.
+- **`pages/voice.rs` sesli mesaj, `pages/rooms.rs` sesli oda.** İsimleri karıştırma.
+- **Arayüz testinde `p.goto` sayfayı baştan yükler** ve sesli odadan çıkarır. Odada kalarak gezinmek için uygulamanın içindeki bir bağlantıya tıkla.
 - Sistemdeki Rust Arch paketinden geliyor (rustup yok). WASM hedefi `rust-wasm` paketiyle.
 
 ## Testler
@@ -148,7 +168,7 @@ tests/e2e/run.sh            # hepsi
 tests/e2e/run.sh --restart  # ayrıca sunucuyu kapatıp açar (kendi terminalindeki sunucu da kapanır)
 ```
 
-Yeni bir gün bitince o günün testi buraya eklenir.
+Demoyu bozmadan test etmek için `tests/e2e/test_server.sh` 3001 portunda `dediko_test` veritabanıyla ayrı sunucu açar (ayrıntı [tests/e2e/README.md](tests/e2e/README.md)). Yeni bir gün bitince o günün testi `run.sh` dosyasına eklenir.
 
 ## Bilgi grafı (graphify)
 

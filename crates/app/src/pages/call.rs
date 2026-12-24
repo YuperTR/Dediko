@@ -117,6 +117,12 @@ fn tell_engine(command: serde_json::Value) {
 /// Seçilen mikrofon ya da kamera değişti: süren aramada hemen kullanılır.
 pub fn use_device(kind: &str, id: &str) {
     tell_engine(serde_json::json!({ "t": "device", "kind": kind, "id": id }));
+    super::rooms::use_device(kind, id);
+}
+
+/// Birebir arama sürüyor ya da çalıyor mu?
+pub fn in_call() -> bool {
+    current().is_some()
 }
 
 fn close_engine() {
@@ -186,6 +192,8 @@ fn start(conversation: Uuid, peer: PublicUser, video: bool) {
     if current().is_some() {
         return;
     }
+    // Sesli odadaysam önce oradan çıkarım.
+    super::rooms::leave();
     let call = new_call(new_id(), conversation, peer, true, video);
     let id = call.id;
     *CALL.write() = Some(call);
@@ -204,6 +212,7 @@ fn accept(call: &Call, video: bool) {
         c.phase = Phase::Connecting;
         c.video = video;
     });
+    super::rooms::leave();
     run_engine(call.id, call.conversation, video, CallSignal::Accept);
 }
 

@@ -47,7 +47,9 @@ pub fn ServerPane(id: Uuid, channel: Option<Uuid>) -> Element {
     let store = use_store();
     let dialog = use_signal(|| None::<Dialog>);
     let nav = navigator();
-    let open_first = use_ui().opens_first_channel();
+    // Sunucu düzeni telefonda tek panel gösterir; ilk kanala atlanırsa kanal listesi hiç görünmez.
+    let ui = use_ui();
+    let open_first = ui.opens_first_channel() && !(ui == crate::layouts::Ui::Server && crate::layouts::narrow_screen());
 
     // Önbellekte yoksa yükle (ilk açılış, bağlantı yeniden kurulunca, sunucu değişince).
     use_effect(use_reactive!(|id| {

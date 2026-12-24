@@ -12,7 +12,7 @@ use shared::{Density, Theme};
 use uuid::Uuid;
 
 use layouts::{HomeLayout, Shell, Ui};
-use pages::{DmPage, FriendsPage, Home, InvitePage, Login, Register, ServerPage, ServerSettingsPage, Settings};
+use pages::{AdminPage, DiscoverPage, DmPage, FriendsPage, Home, InvitePage, Login, Register, ServerPage, ServerSettingsPage, Settings};
 use session::{ReturnTo, Session, use_return_to, use_session};
 use store::{Store, use_store};
 
@@ -46,6 +46,10 @@ pub enum Route {
         ServerSettingsPage { id: Uuid },
         #[route("/settings")]
         Settings {},
+        #[route("/admin")]
+        AdminPage {},
+        #[route("/discover")]
+        DiscoverPage {},
         #[route("/invite/:code")]
         InvitePage { code: String },
     #[end_layout]
@@ -91,7 +95,8 @@ fn App() -> Element {
     let (class, font, lang) = match session.read().me() {
         Some(me) => {
             let s = &me.settings;
-            let theme = match s.theme { Theme::Light => "light", Theme::Dark => "dark" };
+            // Yüksek kontrast koyu temanın üstüne kurulur; düzenlerin koyu kuralları da geçerli olur.
+            let theme = match s.theme { Theme::Light => "light", Theme::Dark => "dark", Theme::Contrast => "dark theme-contrast" };
             let density = match s.density { Density::Compact => "compact", Density::Cozy => "cozy" };
             (
                 format!("root theme-{theme} layout-{} {} density-{density}", s.layout.as_str(), Ui::of(s.layout).class()),
@@ -157,9 +162,15 @@ fn RequireAuth() -> Element {
 
     match &*session.read() {
         Session::User(_) => rsx! {
+            // Klavyeyle gezenler için ilk Tab: doğrudan yazma kutusuna ya da sayfanın içeriğine atlar.
+            button { class: "skip-link", r#type: "button",
+                onclick: move |_| { document::eval("(document.querySelector('.composer textarea') || document.querySelector('main, .channel-view, .page'))?.focus()"); },
+                {ts!("İçeriğe atla", "Skip to content")}
+            }
             Realtime {}
             pages::Shortcuts {}
             pages::CallOverlay {}
+            pages::rooms::VoiceBar {}
             Outlet::<Route> {}
         },
         Session::Error(msg) => rsx! {

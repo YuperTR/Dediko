@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use shared::{Perm, ServerDetail, UpdateServer};
 use uuid::Uuid;
 
-use super::{moderation::{BanSettings, MemberSettings}, roles::RoleSettings};
+use super::{audit::{AuditLog, AutomodSettings}, moderation::{BanSettings, MemberSettings}, roles::RoleSettings};
 use crate::{
     Route, api,
     components::{ErrorBox, Glyph, ServerIcon, copy_to_clipboard, local_time, read_image},
@@ -55,6 +55,8 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
         sections.push((Section::Bans, SettingsTab::new(ts!("Yasaklılar", "Bans"), ts!("Geri dönemeyen kişiler", "People who can't return"), Glyph::Ban)));
     }
     if rights.can(Perm::ManageServer) {
+        sections.push((Section::Automod, SettingsTab::new(ts!("Otomatik moderasyon", "Auto moderation"), ts!("Yasaklı kelime ve spam", "Blocked words and spam"), Glyph::Ban)));
+        sections.push((Section::Audit, SettingsTab::new(ts!("Denetim kaydı", "Audit log"), ts!("Kim ne yaptı", "Who did what"), Glyph::File)));
         sections.push((Section::Invites, SettingsTab::new(ts!("Davetler", "Invites"), ts!("Geçerli davet bağlantıları", "Active invite links"), Glyph::Invite)));
     }
     sections.push(if rights.is_owner {
@@ -80,6 +82,8 @@ pub fn ServerSettingsPage(id: Uuid) -> Element {
                 Section::Roles => rsx! { RoleSettings { server: server.clone() } },
                 Section::Members => rsx! { MemberSettings { server_id: id } },
                 Section::Bans => rsx! { BanSettings { server_id: id } },
+                Section::Automod => rsx! { AutomodSettings { key: "{id}", server_id: id } },
+                Section::Audit => rsx! { AuditLog { key: "{id}", server_id: id } },
                 Section::Invites => rsx! { InviteList { server_id: id } },
                 Section::Delete => rsx! { DeleteServer { server: server.clone() } },
                 Section::Leave => rsx! { LeaveServer { server: server.clone() } },
@@ -94,6 +98,8 @@ enum Section {
     Roles,
     Members,
     Bans,
+    Automod,
+    Audit,
     Invites,
     Delete,
     Leave,
@@ -109,6 +115,8 @@ fn GeneralSettings(server: ServerDetail) -> Element {
         store.details.write().insert(d.id, d);
     };
     let mut name = use_signal(|| server.name.clone());
+    let mut description = use_signal(|| server.description.clone());
+    let mut public = use_signal(|| server.is_public);
     let mut error = use_signal(|| None::<String>);
     let mut saved = use_signal(|| false);
     let id = server.id;
@@ -116,7 +124,7 @@ fn GeneralSettings(server: ServerDetail) -> Element {
     let save = move |evt: FormEvent| {
         evt.prevent_default();
         spawn(async move {
-            match api::update_server(id, &UpdateServer { name: Some(name()), is_public: None }).await {
+            match api::update_server(id, &UpdateServer { name: Some(name()), is_public: Some(public()), description: Some(description()) }).await {
                 Ok(d) => {
                     saved.set(true);
                     error.set(None);
@@ -166,6 +174,15 @@ fn GeneralSettings(server: ServerDetail) -> Element {
             }
             label { {t!("{0} adı", "{0} name", cap(w.base))}
                 input { value: "{name}", maxlength: 100, oninput: move |e| { name.set(e.value()); saved.set(false) } }
+            }
+            label { {ts!("Tanıtım", "Description")}
+                textarea { value: "{description}", rows: "3", maxlength: shared::SERVER_DESCRIPTION_MAX as i64,
+                    placeholder: ts!("Keşfet sayfasında görünür", "Shown on the Discover page"),
+                    oninput: move |e| { description.set(e.value()); saved.set(false) } }
+            }
+            label { class: "toggle",
+                input { r#type: "checkbox", checked: public(), onchange: move |e| { public.set(e.checked()); saved.set(false) } }
+                div { strong { {ts!("Herkese açık", "Public")} } small { class: "muted", {ts!("Keşfet sayfasında görünür, herkes davetsiz katılabilir.", "Shown on the Discover page; anyone can join without an invite.")} } }
             }
             p { class: "muted", {t!("{0} üye · Oluşturma: {1}", "{0} members · Created: {1}", server.member_count, local_time(server.created_at, "%d.%m.%Y"))} }
             ErrorBox { message: error() }

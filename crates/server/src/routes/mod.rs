@@ -1,4 +1,6 @@
+pub mod admin;
 mod attachments;
+mod audit;
 mod auth;
 mod calls;
 mod channels;
@@ -13,6 +15,7 @@ mod roles;
 mod servers;
 mod social;
 mod users;
+mod voice;
 pub mod ws;
 
 use axum::{
@@ -61,6 +64,18 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{id}/icon", put(servers::upload_icon).delete(servers::delete_icon).layer(image_limit()))
         .route("/servers/{id}/members", get(servers::members))
         .route("/servers/{id}/leave", post(servers::leave))
+        .route("/servers/{id}/join", post(servers::join))
+        .route("/discover", get(servers::discover))
+        .route("/voice", get(voice::rooms))
+        .route("/voice/{room}/join", post(voice::join))
+        .route("/voice/leave", post(voice::leave))
+        .route("/voice/media", put(voice::media))
+        .route("/voice/signal", post(voice::signal))
+        .route("/admin/stats", get(admin::stats))
+        .route("/admin/users", get(admin::users))
+        .route("/admin/users/{id}/suspend", put(admin::suspend).delete(admin::unsuspend))
+        .route("/admin/servers", get(admin::servers))
+        .route("/admin/servers/{id}", delete(admin::delete_server))
         .route("/servers/{id}/categories", post(channels::create_category))
         .route("/servers/{id}/channels", post(channels::create_channel))
         .route("/servers/{id}/invites", get(invites::list).post(invites::create))
@@ -72,6 +87,8 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{id}/members/{user}/roles/{role}", put(roles::assign).delete(roles::unassign))
         .route("/servers/{id}/members/{user}/mute", put(moderation::mute).delete(moderation::unmute))
         .route("/servers/{id}/bans", get(moderation::bans))
+        .route("/servers/{id}/audit", get(audit::list))
+        .route("/servers/{id}/automod", get(audit::get_automod).put(audit::set_automod))
         .route("/servers/{id}/bans/{user}", put(moderation::ban).delete(moderation::unban))
         // Kategoriler ve kanallar
         .route("/categories/{id}", patch(channels::update_category).delete(channels::delete_category))

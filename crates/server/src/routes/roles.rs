@@ -7,7 +7,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use shared::{
+use shared::{AuditAction, 
     CreateRole, Member, Perm, Permissions, ROLE_NAME_MAX, ROLES_PER_SERVER, Role, RoleOrder, ServerEvent, UpdateRole, is_color,
     role_handle,
 };
@@ -138,8 +138,10 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
+    let role = row.into_api();
+    super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::RoleCreated, Some(&role.name), None, None).await;
     broadcast_roles(&state, &access.server).await?;
-    Ok((StatusCode::CREATED, Json(row.into_api())))
+    Ok((StatusCode::CREATED, Json(role)))
 }
 
 /// `PATCH /api/roles/{id}`: varsayılan rolün sadece izinleri değişir.
@@ -171,8 +173,16 @@ pub async fn update(
     .bind(req.permissions.map(|p| p.0))
     .fetch_one(&state.db)
     .await?;
+    let new = row.into_api();
+    let changed: Vec<&str> = [(new.name != role.name, "name"), (new.color != role.color, "color"), (new.permissions != role.permissions, "permissions")]
+        .into_iter()
+        .filter_map(|(c, k)| c.then_some(k))
+        .collect();
+    if !changed.is_empty() {
+        super::audit::log(&state, access.server.id, Some(auth.user.id), AuditAction::RoleUpdated, Some(&new.name), None, Some(&changed.join(","))).await;
+    }
     broadcast_roles(&state, &access.server).await?;
-    Ok(Json(row.into_api()))
+    Ok(Json(new))
 }
 
 /// `DELETE /api/roles/{id}`
@@ -183,6 +193,7 @@ pub async fn delete(State(state): State<AppState>, auth: AuthUser, Path(id): Pat
     }
     check_above(&access, &role)?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(id).execute(&state.db).await?;
+    super::audit::log(&state, access.server.id, Some(auth.user.id), AuditAction::RoleDeleted, Some(&role.name), None, None).await;
     broadcast_roles(&state, &access.server).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -235,12 +246,16 @@ pub async fn assign(
     Path((server_id, user_id, role_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> AppResult<Json<Member>> {
     let access = check_assign(&state, auth.user.id, server_id, user_id, role_id).await?;
-    sqlx::query("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
+    let added = sqlx::query("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
         .bind(server_id)
         .bind(user_id)
         .bind(role_id)
         .execute(&state.db)
         .await?;
+    if added.rows_affected() > 0 {
+        let name = access.role(role_id)?.name.clone();
+        super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::RoleGiven, Some(&name), Some(user_id), None).await;
+    }
     let member = broadcast_member(&state, &access.server, user_id).await?;
     sync_channels(&state, &access.server, Some(user_id)).await?;
     Ok(Json(member))
@@ -253,11 +268,15 @@ pub async fn unassign(
     Path((server_id, user_id, role_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> AppResult<Json<Member>> {
     let access = check_assign(&state, auth.user.id, server_id, user_id, role_id).await?;
-    sqlx::query("DELETE FROM member_roles WHERE user_id = $1 AND role_id = $2")
+    let removed = sqlx::query("DELETE FROM member_roles WHERE user_id = $1 AND role_id = $2")
         .bind(user_id)
         .bind(role_id)
         .execute(&state.db)
         .await?;
+    if removed.rows_affected() > 0 {
+        let name = access.role(role_id)?.name.clone();
+        super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::RoleTaken, Some(&name), Some(user_id), None).await;
+    }
     let member = broadcast_member(&state, &access.server, user_id).await?;
     sync_channels(&state, &access.server, Some(user_id)).await?;
     Ok(Json(member))

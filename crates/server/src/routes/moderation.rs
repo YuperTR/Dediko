@@ -7,7 +7,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, Duration, Utc};
-use shared::{BAN_REASON_MAX, Ban, BanMember, Member, MessageAuthor, MuteMember, Perm, ServerEvent, TIMEOUT_MAX_MINUTES};
+use shared::{AuditAction, BAN_REASON_MAX, Ban, BanMember, Member, MessageAuthor, MuteMember, Perm, ServerEvent, TIMEOUT_MAX_MINUTES};
 use uuid::Uuid;
 
 use super::roles::broadcast_member;
@@ -60,6 +60,7 @@ pub async fn kick(
         return Err(not_member());
     }
     remove_member(&state, server_id, user_id).await?;
+    super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::MemberKicked, None, Some(user_id), None).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -91,6 +92,8 @@ pub async fn mute(
     .bind(until)
     .execute(&state.db)
     .await?;
+    let minutes = req.minutes.map(|m| m.to_string());
+    super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::MemberMuted, None, Some(user_id), minutes.as_deref()).await;
     Ok(Json(broadcast_member(&state, &access.server, user_id).await?))
 }
 
@@ -104,11 +107,14 @@ pub async fn unmute(
     if !is_member {
         return Err(not_member());
     }
-    sqlx::query("DELETE FROM server_mutes WHERE server_id = $1 AND user_id = $2")
+    let removed = sqlx::query("DELETE FROM server_mutes WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)
         .execute(&state.db)
         .await?;
+    if removed.rows_affected() > 0 {
+        super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::MemberUnmuted, None, Some(user_id), None).await;
+    }
     Ok(Json(broadcast_member(&state, &access.server, user_id).await?))
 }
 
@@ -159,6 +165,7 @@ pub async fn ban(
     if is_member {
         remove_member(&state, server_id, user_id).await?;
     }
+    super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::MemberBanned, None, Some(user_id), Some(reason).filter(|r| !r.is_empty())).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -169,10 +176,13 @@ pub async fn unban(
     Path((server_id, user_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<StatusCode> {
     Access::require(&state.db, server_id, auth.user.id, Perm::BanMembers).await?;
-    sqlx::query("DELETE FROM bans WHERE server_id = $1 AND user_id = $2")
+    let removed = sqlx::query("DELETE FROM bans WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)
         .execute(&state.db)
         .await?;
+    if removed.rows_affected() > 0 {
+        super::audit::log(&state, server_id, Some(auth.user.id), AuditAction::MemberUnbanned, None, Some(user_id), None).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

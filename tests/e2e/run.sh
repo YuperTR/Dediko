@@ -34,7 +34,7 @@ all() { # testler
   for t in "$@"; do one "$t" & pids+=($!); sleep .1; done
   for t in "$@"; do wait "${pids[$i]}"; report "$t" $?; i=$((i + 1)); done
 }
-all api_ws api_social api_messages api_threads api_roles api_extras api_settings api_calls api_voice
+all api_ws api_social api_messages api_threads api_roles api_extras api_settings api_calls api_voice api_audit api_discover api_admin api_rooms
 
 # Arayüz testleri dörderli gruplar halinde; her biri kendi tarayıcı portunu kullanır.
 all4() {
@@ -42,7 +42,7 @@ all4() {
   for t in "$@"; do CDP_PORT=$((9340 + i)) one "$t" & pids+=($!); i=$((i + 1)); sleep .3; done
   i=0; for t in "$@"; do wait "${pids[$i]}"; report "$t" $?; i=$((i + 1)); done
 }
-ui=(ui_account ui_servers ui_social ui_messages ui_threads ui_roles ui_extras ui_settings ui_calls ui_voice ui_layout_server ui_layout_chat ui_layout_workspace)
+ui=(ui_account ui_servers ui_social ui_messages ui_threads ui_roles ui_extras ui_settings ui_calls ui_voice ui_audit ui_discover ui_admin ui_a11y ui_rooms ui_layout_server ui_layout_chat ui_layout_workspace)
 for ((n = 0; n < ${#ui[@]}; n += 4)); do all4 "${ui[@]:n:4}"; done
 # `--restart` sunucuyu kapattığı için tek başına.
 all4 ui_realtime

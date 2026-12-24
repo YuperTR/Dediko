@@ -216,3 +216,7 @@
 .ui-chat .chat-row .badge { background: var(--accent); color: var(--accent-fg); }
 .ui-chat .chat-row:has(.badge) time { color: var(--accent); }
 .ui-chat .composer textarea::placeholder { white-space: nowrap; }
+
+/* Tek başına çıkartma balonsuz durur; saat altında küçük bir etikette. */
+.ui-chat .sticker-only .message-body { background: none; box-shadow: none; padding-inline: 0; }
+.ui-chat .sticker-only .bubble-meta { background: var(--bubble); border-radius: 8px; padding: 0 .4rem; }

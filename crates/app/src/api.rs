@@ -5,7 +5,7 @@ use reqwest::{Method, RequestBuilder};
 use serde::{Serialize, de::DeserializeOwned};
 use shared::{
     ApiError, Attachment, Ban, BanMember, Category, Channel, Conversation, CreateCategory, CreateChannel, CreateGroup, CreateInvite, CreateRole, CreateServer, CallMessage, DeleteAccount, EditMessage, ForwardMessage,
-    Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, MuteMember, NotifyLevel, NotifyOverride, OpenConversation, Poll, PublicUser, Reaction, ReadReceipt, RegisterRequest, Relationship,
+    AuditEntry, AuditQuery, Automod, Invite, InvitePreview, LoginRequest, MarkRead, Me, Member, Message, MessageQuery, MuteMember, NotifyLevel, NotifyOverride, OpenConversation, Poll, PublicUser, Reaction, ReadReceipt, RegisterRequest, Relationship,
     Role, RoleOrder, SearchQuery, SendMessage, ServerDetail, SetNotify, ServerSummary, ThreadState, TypingQuery, Unread,
     UpdateCategory, UpdateChannel, UpdateGroup, UpdateProfile, UpdateRole, UpdateServer, UpdateSettings, UpdateStatus, UploadQuery, UserSearchQuery, Vote,
 };
@@ -440,6 +440,18 @@ pub async fn unmute(server_id: Uuid, user_id: Uuid) -> ApiResult<Member> {
     send(request(Method::DELETE, &format!("/servers/{server_id}/members/{user_id}/mute"))).await
 }
 
+pub async fn audit(server_id: Uuid, q: &AuditQuery) -> ApiResult<Vec<AuditEntry>> {
+    send(request(Method::GET, &format!("/servers/{server_id}/audit")).query(q)).await
+}
+
+pub async fn automod(server_id: Uuid) -> ApiResult<Automod> {
+    send(request(Method::GET, &format!("/servers/{server_id}/automod"))).await
+}
+
+pub async fn set_automod(server_id: Uuid, rules: &Automod) -> ApiResult<Automod> {
+    send_json(Method::PUT, &format!("/servers/{server_id}/automod"), rules).await
+}
+
 pub async fn bans(server_id: Uuid) -> ApiResult<Vec<Ban>> {
     send(request(Method::GET, &format!("/servers/{server_id}/bans"))).await
 }
@@ -450,4 +462,53 @@ pub async fn ban(server_id: Uuid, user_id: Uuid, reason: String) -> ApiResult<()
 
 pub async fn unban(server_id: Uuid, user_id: Uuid) -> ApiResult<()> {
     send_empty(request(Method::DELETE, &format!("/servers/{server_id}/bans/{user_id}"))).await
+}
+
+pub async fn discover(q: &str) -> ApiResult<Vec<shared::DiscoverServer>> {
+    send(request(Method::GET, "/discover").query(&UserSearchQuery { q: q.into() })).await
+}
+
+pub async fn join_server(id: Uuid) -> ApiResult<ServerDetail> {
+    send(request(Method::POST, &format!("/servers/{id}/join"))).await
+}
+
+pub async fn admin_stats() -> ApiResult<shared::AdminStats> {
+    send(request(Method::GET, "/admin/stats")).await
+}
+
+pub async fn admin_users(q: &str) -> ApiResult<Vec<shared::AdminUser>> {
+    send(request(Method::GET, "/admin/users").query(&shared::AdminQuery { q: q.into() })).await
+}
+
+pub async fn admin_suspend(id: Uuid, suspend: bool) -> ApiResult<()> {
+    let method = if suspend { Method::PUT } else { Method::DELETE };
+    send_empty(request(method, &format!("/admin/users/{id}/suspend"))).await
+}
+
+pub async fn admin_servers(q: &str) -> ApiResult<Vec<shared::AdminServer>> {
+    send(request(Method::GET, "/admin/servers").query(&shared::AdminQuery { q: q.into() })).await
+}
+
+pub async fn admin_delete_server(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/admin/servers/{id}"))).await
+}
+
+pub async fn voice_rooms() -> ApiResult<Vec<shared::VoiceRoom>> {
+    send(request(Method::GET, "/voice")).await
+}
+
+pub async fn voice_join(room: Uuid, req: &shared::VoiceJoin) -> ApiResult<shared::VoiceRoom> {
+    send(request(Method::POST, &format!("/voice/{room}/join")).json(req)).await
+}
+
+pub async fn voice_leave(req: &shared::VoiceMedia) -> ApiResult<()> {
+    send_empty(request(Method::POST, "/voice/leave").json(req)).await
+}
+
+pub async fn voice_media(req: &shared::VoiceMedia) -> ApiResult<()> {
+    send_empty(request(Method::PUT, "/voice/media").json(req)).await
+}
+
+pub async fn voice_signal(req: &shared::VoiceSignal) -> ApiResult<()> {
+    send_empty(request(Method::POST, "/voice/signal").json(req)).await
 }

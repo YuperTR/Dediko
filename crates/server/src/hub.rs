@@ -11,7 +11,7 @@ use std::{
     },
 };
 
-use shared::ServerEvent;
+use shared::{ServerEvent, VoiceMember, VoiceRoom};
 use sqlx::PgPool;
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
@@ -30,16 +30,100 @@ pub struct Hub {
     /// Kullanıcı id → açık bağlantıları (her sekme bir bağlantı).
     connections: Mutex<HashMap<Uuid, Vec<Conn>>>,
     next_id: AtomicU64,
+    /// Sesli odalar: oda id → (sunucu, katılanlar). Bellekte durur; sunucu kapanınca boşalır.
+    voice: Mutex<HashMap<Uuid, Room>>,
 }
+
+/// Odanın sunucusu (grup odasında yok) ve içindekiler.
+type Room = (Option<Uuid>, Vec<VoiceMember>);
 
 impl Hub {
     /// Yeni bağlantıyı kaydeder. Kullanıcının ilk bağlantısıysa `first: true`.
-    pub fn register(&self, user_id: Uuid, session_id: Uuid, outbox: Outbox) -> (u64, bool) {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+    /// Yeni bağlantıya numara verir; `register`'dan önce, Ready olayına yazmak için.
+    pub fn next_conn_id(&self) -> u64 {
+        // 0 "bağlantı yok" demek, hiç verilmez.
+        self.next_id.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    pub fn register(&self, id: u64, user_id: Uuid, session_id: Uuid, outbox: Outbox) -> bool {
         let mut map = self.connections.lock().unwrap();
         let list = map.entry(user_id).or_default();
         list.push(Conn { id, session_id, outbox });
-        (id, list.len() == 1)
+        list.len() == 1
+    }
+
+    /// Bu bağlantı açık ve bu kullanıcının mı?
+    pub fn owns(&self, user_id: Uuid, conn_id: u64) -> bool {
+        self.connections.lock().unwrap().get(&user_id).is_some_and(|l| l.iter().any(|c| c.id == conn_id))
+    }
+
+    /// Olayı tek bir bağlantıya (sekmeye) gönderir.
+    pub fn send_to_conn(&self, user_id: Uuid, conn_id: u64, event: &ServerEvent) {
+        let Ok(json) = serde_json::to_string(event) else { return };
+        if let Some(c) = self.connections.lock().unwrap().get(&user_id).and_then(|l| l.iter().find(|c| c.id == conn_id)) {
+            let _ = c.outbox.send(json.into());
+        }
+    }
+
+    pub fn voice_room(&self, room: Uuid) -> Option<VoiceRoom> {
+        self.voice.lock().unwrap().get(&room).map(|(server_id, members)| VoiceRoom { room, server_id: *server_id, members: members.clone() })
+    }
+
+    pub fn voice_rooms(&self) -> Vec<VoiceRoom> {
+        let map = self.voice.lock().unwrap();
+        map.iter().map(|(room, (server_id, members))| VoiceRoom { room: *room, server_id: *server_id, members: members.clone() }).collect()
+    }
+
+    /// Bağlantının bulunduğu oda.
+    pub fn voice_room_of(&self, conn_id: u64) -> Option<(Uuid, VoiceMember)> {
+        let map = self.voice.lock().unwrap();
+        map.iter().find_map(|(room, (_, m))| m.iter().find(|x| x.conn == conn_id).map(|x| (*room, x.clone())))
+    }
+
+    /// Odaya ekler (aynı kişinin başka sekmesi ya da bu bağlantı başka odadaysa önce oradan çıkarır).
+    /// Dönen: çıkılan odalar ve oda doluysa `Err`.
+    pub fn voice_join(&self, room: Uuid, server_id: Option<Uuid>, member: VoiceMember, max: usize) -> Result<Vec<Uuid>, ()> {
+        let mut map = self.voice.lock().unwrap();
+        let full = map.get(&room).is_some_and(|(_, m)| m.iter().filter(|x| x.user_id != member.user_id).count() >= max);
+        if full {
+            return Err(());
+        }
+        let mut left = vec![];
+        for (id, (_, m)) in map.iter_mut() {
+            let before = m.len();
+            m.retain(|x| x.conn != member.conn && x.user_id != member.user_id);
+            if m.len() != before && *id != room {
+                left.push(*id);
+            }
+        }
+        map.entry(room).or_insert_with(|| (server_id, vec![])).1.push(member);
+        Ok(left)
+    }
+
+    /// Bağlantıyı bulunduğu odadan çıkarır; oda boşalırsa silinir. Dönen: çıkılan oda.
+    pub fn voice_leave(&self, conn_id: u64) -> Option<Uuid> {
+        let mut map = self.voice.lock().unwrap();
+        let room = map.iter().find(|(_, (_, m))| m.iter().any(|x| x.conn == conn_id)).map(|(r, _)| *r)?;
+        let empty = map.get_mut(&room).map(|(_, m)| {
+            m.retain(|x| x.conn != conn_id);
+            m.is_empty()
+        });
+        if empty == Some(true) {
+            map.remove(&room);
+        }
+        Some(room)
+    }
+
+    /// Mikrofon, kamera, ekran durumunu günceller. Dönen: odası.
+    pub fn voice_media(&self, conn_id: u64, mic: bool, camera: bool, screen: bool) -> Option<Uuid> {
+        let mut map = self.voice.lock().unwrap();
+        for (room, (_, m)) in map.iter_mut() {
+            if let Some(x) = m.iter_mut().find(|x| x.conn == conn_id) {
+                (x.mic, x.camera, x.screen) = (mic, camera, screen);
+                return Some(*room);
+            }
+        }
+        None
     }
 
     /// Bağlantıyı siler. Kullanıcının son bağlantısıysa `true` (artık çevrimdışı).

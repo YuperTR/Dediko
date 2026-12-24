@@ -81,6 +81,7 @@ pub fn DmPage(id: Uuid) -> Element {
                 }
                 HeaderTools {}
             }
+            if peer.is_none() { super::rooms::VoiceStage { room: c.id, server_id: None, compact: true } }
             ConversationChat { conversation: c.clone() }
         }
         match peer {

@@ -2,6 +2,9 @@
 //! Bu crate hem tarayıcıda (WASM) hem sunucuda derlenir, o yüzden
 //! sadece platformdan bağımsız bağımlılıklar kullanır.
 
+mod admin;
+mod audit;
+mod sticker;
 mod auth;
 mod call;
 mod double_option;
@@ -16,6 +19,9 @@ pub mod ws;
 
 use serde::{Deserialize, Serialize};
 
+pub use admin::*;
+pub use audit::*;
+pub use sticker::*;
 pub use auth::*;
 pub use call::*;
 pub use message::*;

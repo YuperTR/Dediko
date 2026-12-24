@@ -242,6 +242,7 @@ fn ChannelRow(channel: Channel, active: bool, rights: Rights, dialog: Signal<Opt
         Some(m) => format!("{}: {}", m.author.name(), m.summary()),
         None => channel.topic.clone().unwrap_or_else(|| channel.kind.label().into()),
     };
+    let (room_id, server_id, voice) = (channel.id, channel.server_id, channel.kind == shared::ChannelKind::Voice);
     rsx! {
         div { class: if active { "channel-item active" } else { "channel-item" },
             Link { class: "chat-row", to: Route::ChannelPage { id: channel.server_id, channel: channel.id },
@@ -264,5 +265,6 @@ fn ChannelRow(channel: Channel, active: bool, rights: Rights, dialog: Signal<Opt
                     Icon { glyph: Glyph::Pencil, size: 14 } }
             }
         }
+        if voice { crate::pages::rooms::VoiceMembers { room: room_id, server_id: Some(server_id) } }
     }
 }

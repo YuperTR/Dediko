@@ -50,6 +50,9 @@ pub struct ServerDetail {
     pub icon_url: Option<String>,
     pub owner_id: Uuid,
     pub is_public: bool,
+    /// Keşfet sayfasında görünen kısa tanıtım.
+    #[serde(default)]
+    pub description: String,
     pub member_count: i64,
     pub created_at: DateTime<Utc>,
     /// `position` sırasına göre
@@ -124,6 +127,22 @@ pub struct UpdateServer {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_public: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// Sunucu tanıtımının en uzun hali (karakter).
+pub const SERVER_DESCRIPTION_MAX: usize = 300;
+
+/// Keşfet sayfasındaki herkese açık bir sunucu.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DiscoverServer {
+    pub server: ServerSummary,
+    pub description: String,
+    pub member_count: i64,
+    pub created_at: DateTime<Utc>,
+    /// İsteyen kişi zaten üye.
+    pub joined: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

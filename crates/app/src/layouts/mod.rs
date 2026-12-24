@@ -168,3 +168,8 @@ fn message_class(extra: &[(bool, &str)]) -> String {
 fn channel_id(channel: &Option<Channel>) -> Option<Uuid> {
     channel.as_ref().map(|c| c.id)
 }
+
+/// Ekran telefon genişliğinde mi (düzenlerin tek panel gösterdiği genişlik)?
+pub fn narrow_screen() -> bool {
+    js_sys::eval("innerWidth <= 720").ok().and_then(|v| v.as_bool()).unwrap_or(false)
+}

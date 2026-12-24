@@ -2,7 +2,7 @@
 
 use shared::ts;
 use dioxus::prelude::*;
-use shared::{Category, Channel, Conversation, Perm, ServerDetail};
+use shared::{Category, Channel, ChannelKind, Conversation, Perm, ServerDetail};
 use uuid::Uuid;
 
 use super::super::ServerMenu;
@@ -166,6 +166,7 @@ fn CategoryGroup(
 fn ChannelItem(channel: Channel, active: Option<Uuid>, rights: Rights, dialog: Signal<Option<Dialog>>) -> Element {
     let (unread, mentions) = use_store().unread_in(channel.id);
     let class = super::super::channel_class(active == Some(channel.id), unread);
+    let (room_id, server_id, voice) = (channel.id, channel.server_id, channel.kind == ChannelKind::Voice);
     rsx! {
         div { class,
             Link { to: Route::ChannelPage { id: channel.server_id, channel: channel.id },
@@ -181,6 +182,7 @@ fn ChannelItem(channel: Channel, active: Option<Uuid>, rights: Rights, dialog: S
                     Icon { glyph: Glyph::Pencil, size: 14 } }
             }
         }
+        if voice { crate::pages::rooms::VoiceMembers { room: room_id, server_id: Some(server_id) } }
     }
 }
 

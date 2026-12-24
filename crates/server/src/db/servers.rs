@@ -19,6 +19,7 @@ pub struct ServerRow {
     pub icon_url: Option<String>,
     pub owner_id: Uuid,
     pub is_public: bool,
+    pub description: String,
     pub created_at: DateTime<Utc>,
 }
 
