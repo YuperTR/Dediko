@@ -322,8 +322,11 @@ CallSignal                    (WebRTC offer/answer/ICE, P2)
 | 23 ✅ | **Sesli kanallar:** kanala girip çıkma, içeride kimler var, konuşan kişi | 53 |
 | 24 ✅ | **Grup araması:** sesli kanalda ve grup sohbetinde kamera ve ekran; bas-konuş | 56, 58 |
 | 25 ✅ | **Kapanış:** hata düzeltme, demo verisi ve adımlarına yeni özellikler, prova | |
+| 26 ✅ | **Hesap güvenliği:** şifre değiştirme; yönetici panelinden şifre sıfırlama ("şifremi unuttum" e-posta servisi gerektirdiği için onun yerine); açık oturumlar listesi ve diğer cihazlardan çıkış; giriş denemesi sınırı | 8 |
+| 27 | **Sesli oda yetkileri:** sunucudan atılan, yasaklanan ya da gruptan çıkarılan kişi odadan düşer; yetkili odadakini susturur ve odadan çıkarır; kişi bazında ses seviyesi; gürültü engellemeyi açıp kapatma | 53, 58 |
 
 - **15-18 öncelikli.** Düzenleri en çok bunlar güçlendirir. 19-24 süre kalırsa yapılır, sırası değişebilir.
+- **26-27 teslimden sonra değil önce yapılır** (25. günün kullanıcı testinden çıkan eksikler). Yetişmezse 27 kısılır, 26 kısılmaz.
 - **25. gün atlanmaz.** Teslimden en az iki gün önce, o ana kadar ne bittiyse onunla yapılır.
 - **23 ve 24 ayrı dalda (branch) geliştirilir.** Çalışan birebir aramayı bozarsa `main`'e alınmaz.
 

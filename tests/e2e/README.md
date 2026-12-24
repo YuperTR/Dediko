@@ -47,6 +47,7 @@ API=http://localhost:3001/api APP=http://localhost:8081 tests/e2e/run.sh
 | `api_calls.mjs`, `ui_calls.mjs` | Sesli ve görüntülü arama, ekran paylaşımı, aygıt seçme (sahte kamera ve mikrofonla gerçek bağlantı) |
 | `ui_a11y.mjs` | Sunucu düzeni telefonda tek panel, geri düğmesi; klavyeyle içeriğe atlama; yüksek kontrast tema üç düzende |
 | `api_rooms.mjs`, `ui_rooms.mjs` | Sesli odalar: sesli kanal ve grup odası, kim görür, bağlantı numarası, oda değiştirme, bağlantı kopunca çıkma; üç kişi gerçek WebRTC ile, konuşan işareti, kamera, ekran (CANLI), bas-konuş, gezinirken odada kalma. Sahte mikrofon `fixtures/konusma.wav` çalar |
+| `api_account.mjs`, `ui_security.mjs` | Hesap güvenliği: şifre değiştirme (diğer oturumlar ve bağlantıları kapanır), açık oturumlar ve çıkış, 5 hatalı girişte bekleme (ad ve e-posta aynı sayılır), yöneticinin geçici şifresi |
 | `api_admin.mjs`, `ui_admin.mjs` | Yönetici paneli: yetki, istatistik, arama, askıya alma (oturum ve bağlantı kapanır), sunucu silme. Test sunucusu `ADMIN_USERS=yonetici` ile açılır |
 | `api_discover.mjs`, `ui_discover.mjs` | Keşfet (herkese açma, tanıtım, arama, davetsiz katılma, yasak) ve çıkartmalar (gönderme kuralları, yanıt özeti, iletme, seçici) |
 | `api_audit.mjs`, `ui_audit.mjs` | Denetim kaydı (yazılan işlemler, yetki, sayfalama, süzgeç) ve otomatik moderasyon (kelime, bağlantı, anma, spam, muafiyet) |

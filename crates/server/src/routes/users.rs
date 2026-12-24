@@ -7,14 +7,14 @@ use axum::{
 use shared::t;
 use shared::ts;
 use shared::{
-    ABOUT_MAX, CUSTOM_STATUS_MAX, DISPLAY_NAME_MAX, DeleteAccount, Me, PublicUser, ServerEvent,
+    ABOUT_MAX, CUSTOM_STATUS_MAX, ChangePassword, DISPLAY_NAME_MAX, DeleteAccount, Me, PublicUser, ServerEvent, SessionInfo, validate_password,
     UpdateProfile, UpdateSettings, UpdateStatus,
 };
 use uuid::Uuid;
 
 use crate::{
     AppState,
-    auth::{AuthUser, password},
+    auth::{AuthUser, limit, password},
     db::{social, users::UserRow},
     error::{AppError, AppResult, check_len},
     routes::ws::broadcast_presence,
@@ -251,5 +251,82 @@ pub async fn delete_account(
     state.hub.send_to(&friends, &ServerEvent::RelationRemoved { user_id: me });
     state.hub.send_to_related(&state.db, me, &ServerEvent::UserUpdated(user.to_public(&state.hub))).await;
     tracing::info!("bir hesap silindi");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `PUT /api/users/me/password`: şifreyi değiştirir; diğer cihazlardaki oturumlar kapanır.
+pub async fn change_password(State(state): State<AppState>, auth: AuthUser, Json(req): Json<ChangePassword>) -> AppResult<StatusCode> {
+    let key = auth.user.id.to_string();
+    limit::check(&key)?;
+    if !password::verify(req.current, auth.user.password_hash.clone()).await? {
+        limit::failed(&key);
+        return Err(AppError::bad_request("wrong_password", ts!("Şimdiki şifre hatalı.", "Your current password is wrong.")));
+    }
+    limit::succeeded(&key);
+    validate_password(&req.new).map_err(|m| AppError::bad_request("invalid_password", m))?;
+    let hash = password::hash(req.new).await?;
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1").bind(auth.user.id).bind(hash).execute(&mut *tx).await?;
+    let others = end_sessions(&mut tx, auth.user.id, Some(auth.session_id)).await?;
+    tx.commit().await?;
+    close_sessions(&state, auth.user.id, &others);
+    tracing::info!(user = %auth.user.username, kapanan = others.len(), "şifre değişti");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Kullanıcının oturumlarını (`keep` hariç) siler; silinenlerin id'leri.
+pub async fn end_sessions(tx: &mut sqlx::PgConnection, user: Uuid, keep: Option<Uuid>) -> AppResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar("DELETE FROM sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2 RETURNING id")
+        .bind(user)
+        .bind(keep)
+        .fetch_all(tx)
+        .await?)
+}
+
+/// Silinen oturumların açık sekmeleri de kapansın.
+pub fn close_sessions(state: &AppState, user: Uuid, sessions: &[Uuid]) {
+    for id in sessions {
+        state.hub.close_session(user, *id);
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    id: Uuid,
+    device: Option<String>,
+    created_at: chrono::DateTime<chrono::Utc>,
+    last_seen: chrono::DateTime<chrono::Utc>,
+}
+
+/// `GET /api/users/me/sessions`: açık oturumlarım, son kullanılan en üstte.
+pub async fn sessions(State(state): State<AppState>, auth: AuthUser) -> AppResult<Json<Vec<SessionInfo>>> {
+    let rows: Vec<SessionRow> = sqlx::query_as(
+        "SELECT id, device, created_at, last_seen FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY last_seen DESC",
+    )
+    .bind(auth.user.id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| SessionInfo { id: r.id, device: r.device, created_at: r.created_at, last_seen: r.last_seen, current: r.id == auth.session_id })
+            .collect(),
+    ))
+}
+
+/// `DELETE /api/users/me/sessions/{id}`: o cihazdan çıkış yapar.
+pub async fn end_session(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+    let done = sqlx::query("DELETE FROM sessions WHERE id = $1 AND user_id = $2").bind(id).bind(auth.user.id).execute(&state.db).await?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::not_found(ts!("Oturum bulunamadı.", "Session not found.")));
+    }
+    state.hub.close_session(auth.user.id, id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/users/me/sessions/others`: bu cihaz dışındaki her yerden çıkış.
+pub async fn end_other_sessions(State(state): State<AppState>, auth: AuthUser) -> AppResult<StatusCode> {
+    let mut conn = state.db.acquire().await?;
+    let others = end_sessions(&mut conn, auth.user.id, Some(auth.session_id)).await?;
+    close_sessions(&state, auth.user.id, &others);
     Ok(StatusCode::NO_CONTENT)
 }

@@ -512,3 +512,23 @@ pub async fn voice_media(req: &shared::VoiceMedia) -> ApiResult<()> {
 pub async fn voice_signal(req: &shared::VoiceSignal) -> ApiResult<()> {
     send_empty(request(Method::POST, "/voice/signal").json(req)).await
 }
+
+pub async fn change_password(current: String, new: String) -> ApiResult<()> {
+    send_empty(request(Method::PUT, "/users/me/password").json(&shared::ChangePassword { current, new })).await
+}
+
+pub async fn sessions() -> ApiResult<Vec<shared::SessionInfo>> {
+    send(request(Method::GET, "/users/me/sessions")).await
+}
+
+pub async fn end_session(id: Uuid) -> ApiResult<()> {
+    send_empty(request(Method::DELETE, &format!("/users/me/sessions/{id}"))).await
+}
+
+pub async fn end_other_sessions() -> ApiResult<()> {
+    send_empty(request(Method::POST, "/users/me/sessions/others")).await
+}
+
+pub async fn admin_reset_password(id: Uuid) -> ApiResult<shared::TempPassword> {
+    send(request(Method::POST, &format!("/admin/users/{id}/password"))).await
+}

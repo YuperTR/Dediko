@@ -114,7 +114,18 @@ fn Users() -> Element {
     let mut q = use_signal(String::new);
     let mut list = use_resource(move || async move { api::admin_users(&q()).await });
     let mut confirm = use_signal(|| None::<AdminUser>);
+    let mut reset = use_signal(|| None::<AdminUser>);
+    // Sıfırlanan şifre: kimin ve ne; pencere kapanınca unutulur.
+    let mut temp = use_signal(|| None::<(String, String)>);
     let mut error = use_signal(|| None::<String>);
+    let do_reset = move |u: AdminUser| {
+        spawn(async move {
+            match api::admin_reset_password(u.id).await {
+                Ok(t) => { error.set(None); temp.set(Some((u.name().to_string(), t.password))) }
+                Err(e) => error.set(Some(e.message)),
+            }
+        });
+    };
     let toggle = move |u: AdminUser, suspend: bool| {
         spawn(async move {
             match api::admin_suspend(u.id, suspend).await {
@@ -145,7 +156,10 @@ fn Users() -> Element {
                                 td { {local_time(u.created_at, "%d.%m.%Y")} }
                                 td { "{u.servers}" }
                                 td { "{u.messages}" }
-                                td {
+                                td { class: "admin-actions",
+                                    if !u.is_admin && Some(u.id) != me {
+                                        button { onclick: { let u = u.clone(); move |_| reset.set(Some(u.clone())) }, {ts!("Şifreyi sıfırla", "Reset password")} }
+                                    }
                                     if u.suspended {
                                         button { onclick: { let u = u.clone(); move |_| toggle(u.clone(), false) }, {ts!("Askıyı kaldır", "Unsuspend")} }
                                     } else if !u.is_admin && Some(u.id) != me {
@@ -166,6 +180,24 @@ fn Users() -> Element {
         }
         ErrorBox { message: error() }
         {rows}
+        if let Some(u) = reset() {
+            Modal { title: t!("{0} için yeni şifre verilsin mi?", "Give {0} a new password?", u.name()), on_close: move |_| reset.set(None),
+                p { {ts!("Şifresini unutan kişiye geçici bir şifre verilir. Şimdiki şifresi geçersiz olur ve bütün cihazlarından çıkış yapılır. Yeni şifreyi ona sen iletirsin; o da girdikten sonra Ayarlar > Hesap'tan değiştirir.", "Someone who forgot their password gets a temporary one. Their current password stops working and they're signed out everywhere. You pass the new password on; they change it in Settings > Account after signing in.")} }
+                div { class: "row modal-actions",
+                    button { onclick: move |_| reset.set(None), {ts!("Vazgeç", "Cancel")} }
+                    button { class: "danger", onclick: { let u = u.clone(); move |_| { reset.set(None); do_reset(u.clone()) } }, {ts!("Şifreyi sıfırla", "Reset password")} }
+                }
+            }
+        }
+        if let Some((name, password)) = temp() {
+            Modal { title: t!("{name} için geçici şifre", "Temporary password for {name}"), on_close: move |_| temp.set(None),
+                p { {ts!("Bu şifre bir kez gösterilir. Kişiye ilet:", "This password is shown only once. Pass it on:")} }
+                p { code { class: "temp-password", "{password}" } }
+                div { class: "row modal-actions",
+                    button { class: "primary", onclick: move |_| temp.set(None), {ts!("Tamam", "Done")} }
+                }
+            }
+        }
         if let Some(u) = confirm() {
             Modal { title: t!("{0} askıya alınsın mı?", "Suspend {0}?", u.name()), on_close: move |_| confirm.set(None),
                 p { {ts!("Hesaptan hemen çıkış yapılır ve tekrar giriş yapılamaz. Mesajları ve sunucuları silinmez; askıyı sonra kaldırabilirsin.", "They're signed out right away and can't sign in again. Their messages and servers stay; you can unsuspend later.")} }

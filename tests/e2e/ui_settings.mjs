@@ -74,8 +74,8 @@ try {
     await press(a, 'button', 'Appearance'); await press(a, 'button', 'Türkçe'); await a.waitText('Yazı boyutu'); }, a);
   await step('Hesap silme: yanlış şifre, sonra silinir', async () => {
     await uc.call('PATCH', '/users/me/settings', { locale: 'tr' }); await c.goto(`${APP}/settings`); await c.click('Hesap', 'button'); await press(c, 'button', 'Hesabı sil...');
-    await c.type('input[type=password]', 'yanlis-sifre'); await press(c, 'button', 'kalıcı olarak sil'); await c.waitFor('.error-box'); await c.shot('ayar-11-hesap-sil');
-    await c.type('input[type=password]', PASSWORD); await press(c, 'button', 'kalıcı olarak sil'); await at(c, '/login');
+    await c.type('input[type=password]:not(.password-card input)', 'yanlis-sifre'); await press(c, 'button', 'kalıcı olarak sil'); await c.waitFor('.error-box'); await c.shot('ayar-11-hesap-sil');
+    await c.type('input[type=password]:not(.password-card input)', PASSWORD); await press(c, 'button', 'kalıcı olarak sil'); await at(c, '/login');
     await a.goto(`${APP}/dm/${dmc}`); await a.waitText('Silinmiş kullanıcı'); await a.waitText('Merhaba'); await a.shot('ayar-12-silinmis'); }, c);
   for (const p of [a, b, c]) if (p.logs.length) fail(`[${p.name}] konsol: ` + p.logs.join(' | '));
   console.log('\nHepsi geçti');

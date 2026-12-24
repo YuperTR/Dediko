@@ -867,3 +867,11 @@ img.sticker { display: block; width: 150px; height: 150px; margin: .2rem 0; user
   .voice-bar { left: .5rem; right: .5rem; width: auto; bottom: .5rem; }
   .voice-tile.sharing { grid-column: auto; }
 }
+
+/* ---------- Açık oturumlar ---------- */
+.session-list { list-style: none; margin: .4rem 0 .8rem; padding: 0; display: grid; gap: .4rem; }
+.session-row { display: flex; align-items: center; gap: .7rem; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: 8px; }
+.session-row .member-text { flex: 1; min-width: 0; display: grid; }
+.session-row.current { border-color: var(--accent); }
+.admin-actions { display: flex; gap: .4rem; justify-content: flex-end; flex-wrap: wrap; }
+.temp-password { display: inline-block; font-size: 1.25rem; letter-spacing: .08em; padding: .4rem .7rem; border-radius: 8px; background: var(--surface-2); user-select: all; }

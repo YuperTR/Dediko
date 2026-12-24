@@ -9,7 +9,7 @@ use shared::{LoginRequest, Me, RegisterRequest, validate_email, validate_passwor
 
 use crate::{
     AppState,
-    auth::{AuthUser, password, session},
+    auth::{AuthUser, limit, password, session},
     db::users::UserRow,
     error::{AppError, AppResult},
 };
@@ -67,12 +67,22 @@ pub async fn login(
         ts!("Kullanıcı adı, e-posta ya da şifre hatalı.", "Wrong username, email or password."),
     );
 
-    let user = UserRow::find_by_login(&state.db, req.login.trim())
-        .await?
-        .ok_or_else(invalid)?;
+    // Denemeler hesaba göre sayılır (kullanıcı adı ve e-posta aynı sayaca gider).
+    let found = UserRow::find_by_login(&state.db, req.login.trim()).await?;
+    let key = match &found {
+        Some(u) => u.id.to_string(),
+        None => req.login.trim().to_lowercase(),
+    };
+    limit::check(&key)?;
+    let Some(user) = found else {
+        limit::failed(&key);
+        return Err(invalid());
+    };
     if !password::verify(req.password, user.password_hash.clone()).await? {
+        limit::failed(&key);
         return Err(invalid());
     }
+    limit::succeeded(&key);
     if user.suspended_at.is_some() {
         return Err(AppError::forbidden(ts!("Hesabın yönetici tarafından askıya alındı.", "Your account has been suspended by an administrator.")));
     }

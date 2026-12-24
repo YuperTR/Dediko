@@ -37,7 +37,7 @@ impl Tab {
             Tab::Notifications => SettingsTab::new(t!("Bildirimler", "Notifications"), ts!("Tarayıcı bildirimleri", "Browser notifications"), Glyph::Bell),
             Tab::Media => SettingsTab::new(ts!("Ses ve görüntü", "Voice and video"), ts!("Mikrofon ve kamera seçimi", "Microphone and camera"), Glyph::Mic),
             Tab::Shortcuts => SettingsTab::new(t!("Kısayollar", "Shortcuts"), ts!("Klavye kısayolları", "Keyboard shortcuts"), Glyph::Keyboard),
-            Tab::Account => SettingsTab::new(ts!("Hesap", "Account"), ts!("Hesap bilgileri ve çıkış", "Account details and log out"), Glyph::Gear),
+            Tab::Account => SettingsTab::new(ts!("Hesap", "Account"), ts!("Şifre, oturumlar ve çıkış", "Password, sessions and log out"), Glyph::Gear),
         }
     }
 }
@@ -78,7 +78,7 @@ pub fn Settings() -> Element {
                 Tab::Notifications => rsx! { NotificationSettings {} },
                 Tab::Media => rsx! { DeviceSettings {} },
                 Tab::Shortcuts => rsx! { section { class: "card", ShortcutList {} } },
-                Tab::Account => rsx! { if me.is_admin { AdminCard {} } AccountSettings {} DeleteAccountCard {} },
+                Tab::Account => rsx! { if me.is_admin { AdminCard {} } AccountSettings {} PasswordCard {} SessionsCard {} DeleteAccountCard {} },
             }
         }
     }
@@ -328,6 +328,116 @@ fn AccountSettings() -> Element {
             p { class: "muted", {t!("Hesap oluşturma: {0}", "Account created: {0}", local_time(me.created_at, "%d.%m.%Y"))} }
             button { class: "danger", onclick: logout, {ts!("Çıkış yap", "Log out")} }
             ErrorBox { message: error() }
+        }
+    }
+}
+
+/// Şifre değiştirme. Başarılı olunca diğer cihazlardaki oturumlar kapanır.
+#[component]
+fn PasswordCard() -> Element {
+    let mut current = use_signal(String::new);
+    let mut new = use_signal(String::new);
+    let mut again = use_signal(String::new);
+    let mut error = use_signal(|| None::<String>);
+    let mut done = use_signal(|| false);
+    let mut busy = use_signal(|| false);
+    let submit = move |e: FormEvent| async move {
+        e.prevent_default();
+        if busy() {
+            return;
+        }
+        done.set(false);
+        if new() != again() {
+            error.set(Some(ts!("Yeni şifreler aynı değil.", "The new passwords don't match.").into()));
+            return;
+        }
+        if let Err(m) = shared::validate_password(&new()) {
+            error.set(Some(m.into()));
+            return;
+        }
+        busy.set(true);
+        match api::change_password(current(), new()).await {
+            Ok(()) => {
+                error.set(None);
+                done.set(true);
+                for mut s in [current, new, again] {
+                    s.set(String::new());
+                }
+            }
+            Err(e) => error.set(Some(e.message)),
+        }
+        busy.set(false);
+    };
+    let ready = !current.read().is_empty() && !new.read().is_empty() && !again.read().is_empty();
+    rsx! {
+        section { class: "card password-card",
+            h3 { {ts!("Şifre", "Password")} }
+            form { class: "stack", onsubmit: submit,
+                label { {ts!("Şimdiki şifre", "Current password")}
+                    input { r#type: "password", value: "{current}", autocomplete: "current-password", oninput: move |e| current.set(e.value()) } }
+                label { {ts!("Yeni şifre", "New password")}
+                    input { r#type: "password", value: "{new}", autocomplete: "new-password", oninput: move |e| new.set(e.value()) } }
+                label { {ts!("Yeni şifre (tekrar)", "New password (again)")}
+                    input { r#type: "password", value: "{again}", autocomplete: "new-password", oninput: move |e| again.set(e.value()) } }
+                ErrorBox { message: error() }
+                if done() { p { class: "ok", role: "status", {ts!("Şifren değişti. Diğer cihazlardaki oturumların kapatıldı.", "Your password was changed. You were logged out on your other devices.")} } }
+                div { class: "row",
+                    button { class: "primary", r#type: "submit", disabled: busy() || !ready, {ts!("Şifreyi değiştir", "Change password")} }
+                }
+            }
+        }
+    }
+}
+
+/// Açık oturumlar: hangi cihazlarda giriş yapılmış; tek tek ya da topluca çıkış.
+#[component]
+fn SessionsCard() -> Element {
+    let mut list = use_signal(Vec::<shared::SessionInfo>::new);
+    let mut error = use_signal(|| None::<String>);
+    use_future(move || async move {
+        match api::sessions().await {
+            Ok(l) => list.set(l),
+            Err(e) => error.set(Some(e.message)),
+        }
+    });
+    let end = move |id: uuid::Uuid| async move {
+        match api::end_session(id).await {
+            Ok(()) => list.write().retain(|s| s.id != id),
+            Err(e) => error.set(Some(e.message)),
+        }
+    };
+    let end_others = move |_| async move {
+        match api::end_other_sessions().await {
+            Ok(()) => list.write().retain(|s| s.current),
+            Err(e) => error.set(Some(e.message)),
+        }
+    };
+    let others = list.read().iter().filter(|s| !s.current).count();
+    rsx! {
+        section { class: "card sessions-card",
+            h3 { {ts!("Açık oturumlar", "Active sessions")} }
+            p { class: "muted", {ts!("Hesabına giriş yapılmış cihazlar ve tarayıcılar.", "Devices and browsers signed in to your account.")} }
+            ul { class: "session-list",
+                for s in list.read().clone() {
+                    li { key: "{s.id}", class: if s.current { "session-row current" } else { "session-row" },
+                        Icon { glyph: Glyph::Screen }
+                        div { class: "member-text",
+                            strong { {s.label()} }
+                            small { class: "muted",
+                                if s.current { {ts!("Bu cihaz", "This device")} } else { {t!("Son görülme: {0}", "Last active: {0}", local_time(s.last_seen, "%d.%m.%Y %H:%M"))} }
+                                {t!(" · Giriş: {0}", " · Signed in: {0}", local_time(s.created_at, "%d.%m.%Y"))}
+                            }
+                        }
+                        if !s.current {
+                            button { class: "secondary", onclick: move |_| end(s.id), {ts!("Çıkış yap", "Log out")} }
+                        }
+                    }
+                }
+            }
+            ErrorBox { message: error() }
+            if others > 0 {
+                button { class: "danger", onclick: end_others, {t!("Diğer {others} cihazdan çıkış yap", "Log out of {others} other devices")} }
+            }
         }
     }
 }

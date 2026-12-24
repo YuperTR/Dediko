@@ -9,7 +9,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::NaiveDate;
-use shared::{ADMIN_DAYS, ADMIN_PAGE, AdminQuery, AdminServer, AdminStats, AdminUser, DayCount, ServerSummary, ts};
+use shared::{ADMIN_DAYS, ADMIN_PAGE, AdminQuery, AdminServer, AdminStats, AdminUser, DayCount, ServerSummary, TempPassword, ts};
 use uuid::Uuid;
 
 use crate::{
@@ -155,6 +155,38 @@ pub async fn suspend(State(state): State<AppState>, auth: AuthUser, Path(id): Pa
     state.hub.close_user(id);
     tracing::info!(%username, yönetici = %auth.user.username, "hesap askıya alındı");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/admin/users/{id}/password`: geçici şifre verir (kişi şifresini unuttuysa).
+/// Bütün oturumları kapanır; yönetici şifreyi kişiye kendisi iletir.
+pub async fn reset_password(State(state): State<AppState>, auth: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<TempPassword>> {
+    require(&auth)?;
+    let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = $1 AND deleted_at IS NULL")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::not_found(ts!("Kullanıcı bulunamadı.", "User not found.")))?;
+    if id == auth.user.id || is_admin(&username) {
+        return Err(AppError::bad_request("admin", ts!("Yöneticilerin şifresi buradan sıfırlanamaz.", "Administrators' passwords can't be reset here.")));
+    }
+    let temp = temp_password()?;
+    let hash = crate::auth::password::hash(temp.clone()).await?;
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1").bind(id).bind(hash).execute(&mut *tx).await?;
+    super::users::end_sessions(&mut tx, id, None).await?;
+    tx.commit().await?;
+    state.hub.close_user(id);
+    crate::auth::limit::succeeded(&id.to_string());
+    tracing::info!(%username, yönetici = %auth.user.username, "şifre sıfırlandı");
+    Ok(Json(TempPassword { password: temp }))
+}
+
+/// Okunması kolay 12 karakterlik şifre (0/O, 1/l gibi karışanlar yok).
+fn temp_password() -> AppResult<String> {
+    const CHARS: &[u8] = b"abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut bytes = [0u8; 12];
+    getrandom::fill(&mut bytes).map_err(AppError::internal)?;
+    Ok(bytes.iter().map(|b| CHARS[*b as usize % CHARS.len()] as char).collect())
 }
 
 /// `DELETE /api/admin/users/{id}/suspend`

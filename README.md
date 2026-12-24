@@ -40,7 +40,8 @@ Aynı kanal, üç farklı kullanıcının ekranında:
 - Yanıt dizileri (thread): bir mesajın altında, yan panelde ayrı konuşma; takip etme, okunmamış sayısı ve bildirim
 - Denetim kaydı (kim ne yaptı) ve otomatik moderasyon: yasaklı kelime, bağlantı, anma sınırı ve spam engelleme
 - Keşfet: herkese açık sunuculara davetsiz katılma; hazır çıkartmalar
-- Yönetici paneli: uygulama geneli istatistikler, hesap askıya alma, sunucu silme (`ADMIN_USERS` ayarı)
+- Yönetici paneli: uygulama geneli istatistikler, hesap askıya alma, geçici şifre verme, sunucu silme (`ADMIN_USERS` ayarı)
+- Hesap güvenliği: şifre değiştirme, açık oturumlar ve diğer cihazlardan çıkış, hatalı giriş denemesi sınırı
 - Erişilebilirlik: yüksek kontrast tema, klavyeyle içeriğe atlama, ekran okuyucu desteği; üç düzen de telefona uyar
 - Sesli mesaj: kaydetme, göndermeden dinleme, hızlı oynatma
 - Resim, video ve dosya gönderme; sürükleyip bırakarak da eklenir
